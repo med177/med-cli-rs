@@ -36,6 +36,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-jq")
+                        .cursor_pointer()
                         .primary()
                         .label("Sorgula")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -71,6 +72,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("sql-format")
+                            .cursor_pointer()
                             .primary()
                             .label("Formatla")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -86,6 +88,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("sql-minify")
+                            .cursor_pointer()
                             .outline()
                             .label("Tek Satıra İndir")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -117,6 +120,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-curl")
+                        .cursor_pointer()
                         .primary()
                         .label("Çevir")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -145,6 +149,7 @@ impl MedCliApp {
                     .gap_2()
                     .children(kinds.into_iter().map(|k| {
                         let btn = Button::new(SharedString::from(format!("esc-{}", k.as_str())))
+                            .cursor_pointer()
                             .small()
                             .label(k.as_str())
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -172,6 +177,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("esc-do")
+                            .cursor_pointer()
                             .primary()
                             .label("Escape")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -186,6 +192,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("esc-undo")
+                            .cursor_pointer()
                             .outline()
                             .label("Unescape")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -244,6 +251,7 @@ impl MedCliApp {
                             .gap_2()
                             .children(actions.into_iter().map(|act| {
                                 Button::new(SharedString::from(format!("txt-{}", act.as_str())))
+                                    .cursor_pointer()
                                     .small()
                                     .outline()
                                     .label(act.as_str())
@@ -272,6 +280,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-md")
+                        .cursor_pointer()
                         .primary()
                         .label("HTML'e Dönüştür")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -308,6 +317,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("jwts-sign")
+                            .cursor_pointer()
                             .primary()
                             .label("HS256 İmzala")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -323,6 +333,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("jwts-verify")
+                            .cursor_pointer()
                             .outline()
                             .label("İmza Doğrula")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -362,6 +373,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-chmod")
+                        .cursor_pointer()
                         .primary()
                         .label("Hesapla")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -400,6 +412,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-semver")
+                        .cursor_pointer()
                         .primary()
                         .label("Karşılaştır")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -441,6 +454,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-hexdump")
+                        .cursor_pointer()
                         .primary()
                         .label("Görüntüle")
                         .on_click(cx.listener(|this, _, window, cx| {

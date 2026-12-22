@@ -27,6 +27,7 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().child(
                     Checkbox::new("copy-recursive")
+                        .cursor_pointer()
                         .label("Dizinleri özyinelemeli kopyala (--recursive)")
                         .checked(self.copy_recursive)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -38,6 +39,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-copy")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Kopyalanıyor..."
@@ -84,6 +90,7 @@ impl MedCliApp {
                                             "hash-algo-{}",
                                             a.as_str()
                                         )))
+                                        .cursor_pointer()
                                         .small()
                                         .label(a.as_str())
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -115,6 +122,7 @@ impl MedCliApp {
                                     .gap_2()
                                     .child({
                                         let b = Button::new("hash-mode-file")
+                                            .cursor_pointer()
                                             .small()
                                             .label("Dosya")
                                             .on_click(cx.listener(|this, _, _, cx| {
@@ -129,6 +137,7 @@ impl MedCliApp {
                                     })
                                     .child({
                                         let b = Button::new("hash-mode-text")
+                                            .cursor_pointer()
                                             .small()
                                             .label("Metin")
                                             .on_click(cx.listener(|this, _, _, cx| {
@@ -159,6 +168,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-hash")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Hesaplanıyor..."
@@ -212,6 +226,7 @@ impl MedCliApp {
             )
             .child(
                 Checkbox::new("search-case")
+                    .cursor_pointer()
                     .label("Büyük/küçük harf duyarlı")
                     .checked(self.search_case_sensitive)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -222,6 +237,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-search")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Aranıyor..."
@@ -261,6 +281,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-du")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Hesaplanıyor..."
@@ -291,6 +316,7 @@ impl MedCliApp {
                                 "arch-{}",
                                 a.as_str()
                             )))
+                            .cursor_pointer()
                             .small()
                             .label(a.as_str())
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -326,6 +352,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-archive")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "İşleniyor..."
@@ -349,6 +380,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-dedup")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Taranıyor..."
@@ -401,6 +437,7 @@ impl MedCliApp {
             )
             .child(
                 Checkbox::new("rename-numbered")
+                    .cursor_pointer()
                     .label("Başa sıra numarası ekle (001_, 002_...)")
                     .checked(self.rename_numbered)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -415,6 +452,11 @@ impl MedCliApp {
                     .pt_2()
                     .child(
                         Button::new("rename-preview")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .outline()
                             .label("Önizle (Dry-Run)")
                             .disabled(self.is_running)
@@ -424,6 +466,11 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("rename-apply")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .primary()
                             .label("Uygula")
                             .disabled(self.is_running)
@@ -470,6 +517,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-watch")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "İzleniyor..."
@@ -488,6 +540,11 @@ impl MedCliApp {
         div().flex().flex_col().gap_4().child(
             div().pt_1().child(
                 Button::new("run-sysinfo")
+                    .cursor(if self.is_running {
+                        CursorStyle::Arrow
+                    } else {
+                        CursorStyle::PointingHand
+                    })
                     .primary()
                     .label(if self.is_running {
                         "Toplanıyor..."

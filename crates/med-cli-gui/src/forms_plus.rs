@@ -23,6 +23,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-url-parse")
+                        .cursor_pointer()
                         .primary()
                         .label("URL Ayrıştır")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -53,6 +54,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-cert")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Okunuyor..."
@@ -119,6 +125,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-unit")
+                        .cursor_pointer()
                         .primary()
                         .label("Dönüştür")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -171,6 +178,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-gitignore")
+                        .cursor_pointer()
                         .primary()
                         .label(".gitignore Oluştur")
                         .on_click(cx.listener(|this, _, window, cx| {

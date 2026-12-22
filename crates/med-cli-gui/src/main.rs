@@ -597,6 +597,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new(btn_id.into())
+                            .cursor_pointer()
                             .outline()
                             .small()
                             .label("Dosyadan Yükle...")
@@ -689,6 +690,7 @@ impl MedCliApp {
                     .child(div().flex_1().child(Input::new(input_state)))
                     .child(
                         Button::new(btn_id.into())
+                            .cursor_pointer()
                             .outline()
                             .label("Seç...")
                             .on_click(cx.listener(move |_, _, window, cx| {
@@ -719,6 +721,7 @@ impl MedCliApp {
 
     fn sidebar_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
         SidebarMenuItem::new(page.sidebar_label())
+            .cursor_pointer()
             .icon(page.icon())
             .active(self.active_page == page)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -783,6 +786,7 @@ impl MedCliApp {
                             )
                             .child(
                                 Button::new("open-palette-btn")
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label("Ctrl+K")
@@ -848,6 +852,7 @@ impl MedCliApp {
                     )
                     .child(
                         Switch::new("theme-switch")
+                            .cursor_pointer()
                             .checked(dark_mode)
                             .on_change(cx.listener(|this, checked: &bool, window, cx| {
                                 this.toggle_theme(*checked, window, cx);
@@ -880,6 +885,7 @@ impl MedCliApp {
             )
             .child(
                 Button::new("copy-cli-cmd")
+                    .cursor_pointer()
                     .ghost()
                     .small()
                     .label("Komutu Kopyala")
@@ -933,6 +939,7 @@ impl MedCliApp {
                             )
                             .child(
                                 Button::new("close-palette")
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label("Kapat (Esc)")
@@ -952,6 +959,7 @@ impl MedCliApp {
                             .children(results.into_iter().map(|page| {
                                 let label = format!("{}  —  {}", page.title(), page.description());
                                 Button::new(SharedString::from(format!("pal-{}", page.id())))
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label(label)
@@ -1017,6 +1025,7 @@ impl MedCliApp {
                                 let status = entry.status.clone();
                                 let is_err = entry.is_error;
                                 Button::new(SharedString::from(format!("hist-{}", idx)))
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label(label)
@@ -1069,6 +1078,7 @@ impl MedCliApp {
                             .gap_1()
                             .child(
                                 Button::new("toggle-history")
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label(format!("Geçmiş ({})", self.history.len()))
@@ -1079,6 +1089,7 @@ impl MedCliApp {
                             )
                             .child(
                                 Button::new("copy-output")
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label("Kopyala")
@@ -1088,6 +1099,7 @@ impl MedCliApp {
                             )
                             .child(
                                 Button::new("clear-output")
+                                    .cursor_pointer()
                                     .ghost()
                                     .small()
                                     .label("Temizle")
@@ -1111,6 +1123,7 @@ impl MedCliApp {
                     .child(div().w(px(260.)).child(Input::new(&self.save_path).small()))
                     .child(
                         Button::new("save-output")
+                            .cursor_pointer()
                             .outline()
                             .small()
                             .label("Dosyaya Kaydet")
@@ -1260,6 +1273,7 @@ impl Render for MedCliApp {
                                     )
                                     .child(
                                         Button::new("toggle-favorite")
+                                            .cursor_pointer()
                                             .outline()
                                             .small()
                                             .label(if is_fav { "★ Favoride" } else { "☆ Favorile" })

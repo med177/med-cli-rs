@@ -51,6 +51,7 @@ impl MedCliApp {
                             let is_active = method == current_method;
                             let id = format!("method-{}", method.as_str());
                             let btn = Button::new(SharedString::from(id))
+                                .cursor_pointer()
                                 .small()
                                 .label(method.as_str())
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -82,6 +83,11 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
                     Button::new("run-request")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Gönderiliyor..."
@@ -127,6 +133,11 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
                     Button::new("run-ping")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Pingleniyor..."
@@ -169,6 +180,11 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
                     Button::new("run-port")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Kontrol ediliyor..."
@@ -199,6 +215,11 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
                     Button::new("run-download")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "İndiriliyor..."
@@ -258,6 +279,7 @@ impl MedCliApp {
                         types.into_iter().map(|rt| {
                             let id = format!("dns-{}", rt.as_str());
                             let btn = Button::new(SharedString::from(id))
+                                .cursor_pointer()
                                 .small()
                                 .label(rt.as_str())
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -275,6 +297,11 @@ impl MedCliApp {
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
                     Button::new("run-dns")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Sorgulanıyor..."
@@ -312,6 +339,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-tls")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Kontrol ediliyor..."
@@ -335,6 +367,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-headers")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "İnceleniyor..."
@@ -356,6 +393,7 @@ impl MedCliApp {
             .gap_4()
             .child(
                 Checkbox::new("ip-public")
+                    .cursor_pointer()
                     .label("Genel (Public) IP adresini de sorgula (api.ipify.org)")
                     .checked(self.ip_include_public)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -366,6 +404,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-ip")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Alınıyor..."
@@ -393,6 +436,7 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-subnet")
+                        .cursor_pointer()
                         .primary()
                         .label("Hesapla")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -425,6 +469,11 @@ impl MedCliApp {
             .child(
                 div().pt_2().child(
                     Button::new("run-whois")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Sorgulanıyor..."
@@ -468,6 +517,11 @@ impl MedCliApp {
                     .pt_2()
                     .child(
                         Button::new("serve-start")
+                            .cursor(if server_active {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .primary()
                             .label("Sunucuyu Başlat")
                             .disabled(server_active)
@@ -477,6 +531,11 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("serve-stop")
+                            .cursor(if server_active {
+                                CursorStyle::PointingHand
+                            } else {
+                                CursorStyle::Arrow
+                            })
                             .outline()
                             .label("Durdur")
                             .disabled(!server_active)

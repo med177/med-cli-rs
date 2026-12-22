@@ -38,6 +38,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-bench")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Test çalışıyor..."
@@ -65,6 +70,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-lookup")
+                        .cursor_pointer()
                         .primary()
                         .label("Sorgula")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -107,6 +113,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("mac-format")
+                            .cursor_pointer()
                             .primary()
                             .label("Biçimlendir")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -123,6 +130,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("mac-gen")
+                            .cursor_pointer()
                             .outline()
                             .label("Rastgele MAC Üret")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -159,6 +167,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-probe")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Kontrol ediliyor..."
@@ -189,6 +202,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-ws")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Bağlanıyor..."
@@ -236,6 +254,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("crypto-hmac")
+                            .cursor_pointer()
                             .primary()
                             .label("HMAC-SHA256")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -247,6 +266,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("crypto-pbkdf2")
+                            .cursor_pointer()
                             .outline()
                             .label("PBKDF2 Türet")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -269,6 +289,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("crypto-strength")
+                            .cursor_pointer()
                             .outline()
                             .label("Şifre Gücü Ölç")
                             .on_click(cx.listener(|this, _, window, cx| {

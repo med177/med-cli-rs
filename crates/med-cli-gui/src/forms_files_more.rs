@@ -30,6 +30,7 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-env")
+                        .cursor_pointer()
                         .primary()
                         .label("Kontrol Et")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -61,6 +62,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("eol-detect")
+                            .cursor_pointer()
                             .primary()
                             .label("Tespit Et")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -75,6 +77,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("eol-lf")
+                            .cursor_pointer()
                             .outline()
                             .label("LF Yap (Unix)")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -89,6 +92,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("eol-crlf")
+                            .cursor_pointer()
                             .outline()
                             .label("CRLF Yap (Windows)")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -113,6 +117,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-loc")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label(if self.is_running {
                             "Sayılıyor..."
@@ -169,6 +178,11 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("split-run")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .primary()
                             .label("Böl (Split)")
                             .disabled(self.is_running)
@@ -194,6 +208,11 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("join-run")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .outline()
                             .label("Birleştir (Join)")
                             .disabled(self.is_running)
@@ -236,6 +255,11 @@ impl MedCliApp {
             .child(
                 div().pt_1().child(
                     Button::new("run-ps")
+                        .cursor(if self.is_running {
+                            CursorStyle::Arrow
+                        } else {
+                            CursorStyle::PointingHand
+                        })
                         .primary()
                         .label("Süreçleri Listele")
                         .disabled(self.is_running)
@@ -281,6 +305,11 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("clean-scan")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .primary()
                             .label("Tara (Dry-Run)")
                             .disabled(self.is_running)
@@ -298,6 +327,11 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("clean-apply")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
                             .outline()
                             .label("Artıkları Sil")
                             .disabled(self.is_running)
@@ -335,6 +369,7 @@ impl MedCliApp {
                     .pt_1()
                     .child(
                         Button::new("clip-read")
+                            .cursor_pointer()
                             .primary()
                             .label("Panoyu Oku")
                             .on_click(cx.listener(|this, _, window, cx| match run_clip_read() {
@@ -346,6 +381,7 @@ impl MedCliApp {
                     )
                     .child(
                         Button::new("clip-write")
+                            .cursor_pointer()
                             .outline()
                             .label("Panoya Yaz")
                             .on_click(cx.listener(|this, _, window, cx| {
