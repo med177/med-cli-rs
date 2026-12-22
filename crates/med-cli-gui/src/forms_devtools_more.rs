@@ -1,7 +1,7 @@
 use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
-        input::{Input, Textarea},
+        input::Input,
         label::Label,
         ActiveTheme as _, Sizable as _,
     },
@@ -26,9 +26,11 @@ impl MedCliApp {
                 Input::new(&self.jq_query),
                 cx,
             ))
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-jq-file",
                 "JSON Verisi",
-                Textarea::new(&self.jq_input).h(px(160.)),
+                &self.jq_input,
+                px(160.),
                 cx,
             ))
             .child(
@@ -55,9 +57,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-sql-file",
                 "SQL Sorgusu",
-                Textarea::new(&self.sql_input).h(px(160.)),
+                &self.sql_input,
+                px(160.),
                 cx,
             ))
             .child(
@@ -103,9 +107,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-curl-file",
                 "cURL Komutu",
-                Textarea::new(&self.curl_input).h(px(140.)),
+                &self.curl_input,
+                px(140.),
                 cx,
             ))
             .child(
@@ -152,9 +158,11 @@ impl MedCliApp {
                         }
                     })),
             )
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-escape-file",
                 "Metin",
-                Textarea::new(&self.escape_input).h(px(140.)),
+                &self.escape_input,
+                px(140.),
                 cx,
             ))
             .child(
@@ -211,9 +219,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-text-file",
                 "Metin",
-                Textarea::new(&self.text_input).h(px(150.)),
+                &self.text_input,
+                px(150.),
                 cx,
             ))
             .child(
@@ -252,9 +262,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-md-file",
                 "Markdown Metni",
-                Textarea::new(&self.md_input).h(px(170.)),
+                &self.md_input,
+                px(170.),
                 cx,
             ))
             .child(
@@ -282,9 +294,11 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field("Secret Anahtar", Input::new(&self.jwt_sign_secret), cx))
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-jwts-file",
                 "Payload JSON (imzalamak için) veya JWT Token (doğrulamak için)",
-                Textarea::new(&self.jwt_sign_input).h(px(140.)),
+                &self.jwt_sign_input,
+                px(140.),
                 cx,
             ))
             .child(

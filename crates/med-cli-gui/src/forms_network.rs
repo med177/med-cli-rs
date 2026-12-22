@@ -5,7 +5,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
-        input::{Input, Textarea},
+        input::Input,
         label::Label,
         ActiveTheme as _, Disableable as _, Sizable as _,
     },
@@ -65,14 +65,18 @@ impl MedCliApp {
                         },
                     ))),
             )
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-req-headers",
                 "Başlıklar (Headers - opsiyonel, her satırda Key: Value)",
-                Textarea::new(&self.req_headers).h(px(88.)),
+                &self.req_headers,
+                px(88.),
                 cx,
             ))
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-req-body",
                 "Gövde (Body - opsiyonel, varsayılan Content-Type: application/json)",
-                Textarea::new(&self.req_body).h(px(110.)),
+                &self.req_body,
+                px(110.),
                 cx,
             ))
             .child(

@@ -1,7 +1,7 @@
 use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
-        input::{Input, Textarea},
+        input::Input,
         Disableable as _,
     },
     *,
@@ -149,9 +149,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-probe-file",
                 "URL Listesi (her satıra bir URL)",
-                Textarea::new(&self.probe_urls).h(px(140.)),
+                &self.probe_urls,
+                px(140.),
                 cx,
             ))
             .child(
@@ -177,9 +179,11 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field("WebSocket URL (ws:// / wss://)", Input::new(&self.ws_url), cx))
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-ws-file",
                 "Gönderilecek Mesaj",
-                Textarea::new(&self.ws_message).h(px(100.)),
+                &self.ws_message,
+                px(100.),
                 cx,
             ))
             .child(

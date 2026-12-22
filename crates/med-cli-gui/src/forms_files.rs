@@ -2,7 +2,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
-        input::{Input, Textarea},
+        input::Input,
         label::Label,
         ActiveTheme as _, Disableable as _, Sizable as _,
     },
@@ -148,7 +148,7 @@ impl MedCliApp {
                 self.path_field("pick-hash-file", "Dosya Yolu", &self.hash_file, false, cx)
                     .into_any_element()
             } else {
-                self.form_field("Metin", Textarea::new(&self.hash_text).h(px(100.)), cx)
+                self.textarea_with_file("load-hash-text", "Metin", &self.hash_text, px(100.), cx)
                     .into_any_element()
             })
             .child(self.form_field(

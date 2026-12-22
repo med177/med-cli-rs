@@ -7,6 +7,7 @@ mod forms_network;
 mod forms_network_more;
 mod forms_plus;
 mod page;
+mod theme;
 
 use std::fs;
 use std::sync::Arc;
@@ -205,16 +206,7 @@ impl MedCliApp {
         );
 
         let saved = load_gui_config();
-        let dark_mode = saved.dark_mode;
-        Theme::change(
-            if dark_mode {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            Some(window),
-            cx,
-        );
+        let dark_mode = theme::sync_initial_theme(window, cx);
         let favorites: Vec<Page> = saved
             .favorites
             .iter()
@@ -575,6 +567,92 @@ impl MedCliApp {
                     .text_color(cx.theme().foreground),
             )
             .child(control)
+    }
+
+    /// Çok satırlı metin alanı ve sağ üstünde native "Dosyadan Yükle..." seçicisi.
+    pub(crate) fn textarea_with_file(
+        &self,
+        btn_id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        state: &Entity<TextareaState>,
+        height: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let target = state.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        Label::new(label)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(cx.theme().foreground),
+                    )
+                    .child(
+                        Button::new(btn_id.into())
+                            .outline()
+                            .small()
+                            .label("Dosyadan Yükle...")
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                let rx = cx.prompt_for_paths(PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: Some("Metin girdisi için dosya seçin".into()),
+                                });
+                                let target = target.clone();
+                                cx.spawn_in(window, async move |this, cx| {
+                                    if let Ok(Ok(Some(paths))) = rx.await {
+                                        if let Some(first) = paths.into_iter().next() {
+                                            let file_name = first
+                                                .file_name()
+                                                .map(|n| n.to_string_lossy().into_owned())
+                                                .unwrap_or_else(|| {
+                                                    first.to_string_lossy().into_owned()
+                                                });
+                                            match fs::read_to_string(&first) {
+                                                Ok(content) => {
+                                                    let _ = this.update_in(cx, |app, window, cx| {
+                                                        target.update(cx, |st, cx| {
+                                                            st.set_value(content, window, cx);
+                                                        });
+                                                        app.last_status = Some((
+                                                            false,
+                                                            format!("Yüklendi: {}", file_name)
+                                                                .into(),
+                                                        ));
+                                                        cx.notify();
+                                                    });
+                                                }
+                                                Err(err) => {
+                                                    let _ = this.update_in(cx, |app, _, cx| {
+                                                        app.last_status = Some((
+                                                            true,
+                                                            format!(
+                                                                "Dosya okunamadı ({}): {}",
+                                                                file_name, err
+                                                            )
+                                                            .into(),
+                                                        ));
+                                                        cx.notify();
+                                                    });
+                                                }
+                                            }
+                                        }
+                                    }
+                                })
+                                .detach();
+                            })),
+                    ),
+            )
+            .child(Textarea::new(state).h(height))
     }
 
     /// Yerel dosya veya klasör seçme diyaloğu (`Seç...`) içeren yol alanı.
@@ -1205,6 +1283,7 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
+            theme::install_vscode_dark_theme(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", OpenPalette, None),
                 KeyBinding::new("escape", ClosePalette, None),

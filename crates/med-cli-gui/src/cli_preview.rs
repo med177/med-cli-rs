@@ -233,13 +233,13 @@ impl MedCliApp {
             }
             Page::Clean => format!("med-cli-rs clean {}", q(&self.clean_dir.read(cx).value())),
             Page::Clip => "med-cli-rs clip".to_string(),
-            Page::Json => "med-cli-rs json '<json>' --action format".to_string(),
+            Page::Json => "med-cli-rs json --file veri.json --action format".to_string(),
             Page::Encode => format!(
-                "med-cli-rs encode '<metin>' --kind {}",
+                "med-cli-rs encode --file girdi.txt --kind {}",
                 self.encode_kind.as_str().to_ascii_lowercase()
             ),
-            Page::Jwt => "med-cli-rs jwt '<token>'".to_string(),
-            Page::JwtSign => "med-cli-rs jwt-sign sign '<payload>' '<secret>'".to_string(),
+            Page::Jwt => "med-cli-rs jwt --file token.txt".to_string(),
+            Page::JwtSign => "med-cli-rs jwt-sign sign '<secret>' --file payload.json".to_string(),
             Page::Gen => format!(
                 "med-cli-rs gen uuid --count {}",
                 self.gen_count.read(cx).value().trim()
@@ -277,7 +277,8 @@ impl MedCliApp {
                 self.cron_count.read(cx).value().trim()
             ),
             Page::Format => format!(
-                "med-cli-rs format '<veri>' --from {} --to {}",
+                "med-cli-rs format --file veri.{} --from {} --to {}",
+                self.format_from.as_str().to_ascii_lowercase(),
                 self.format_from.as_str().to_ascii_lowercase(),
                 self.format_to.as_str().to_ascii_lowercase()
             ),
@@ -294,17 +295,17 @@ impl MedCliApp {
                 self.mock_count.read(cx).value().trim()
             ),
             Page::Jq => format!(
-                "med-cli-rs jq '<json>' {}",
+                "med-cli-rs jq {} --file veri.json",
                 q(&self.jq_query.read(cx).value())
             ),
-            Page::Sql => "med-cli-rs sql '<sorgu>'".to_string(),
-            Page::Curl => "med-cli-rs curl '<komut>'".to_string(),
+            Page::Sql => "med-cli-rs sql --file sorgu.sql".to_string(),
+            Page::Curl => "med-cli-rs curl --file istek.sh".to_string(),
             Page::Escape => format!(
-                "med-cli-rs escape '<metin>' --kind {}",
+                "med-cli-rs escape --file girdi.txt --kind {}",
                 self.escape_kind.as_str().to_ascii_lowercase()
             ),
-            Page::Text => "med-cli-rs text '<metin>' --action stats".to_string(),
-            Page::Md => "med-cli-rs md '<markdown>'".to_string(),
+            Page::Text => "med-cli-rs text --file metin.txt --action stats".to_string(),
+            Page::Md => "med-cli-rs md --file README.md".to_string(),
             Page::Chmod => format!("med-cli-rs chmod {}", q(&self.chmod_input.read(cx).value())),
             Page::Semver => format!(
                 "med-cli-rs semver {} {}",

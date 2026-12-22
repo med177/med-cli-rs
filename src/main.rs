@@ -3,7 +3,8 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::{generate, Shell};
 use med_cli_rs::{
     format_bench_report, format_bytes, format_dedup_report, format_headers_report,
-    format_ip_report, format_rename_plan, format_subnet_report, format_tls_report, run_archive,
+    format_ip_report, format_rename_plan, format_subnet_report, format_tls_report,
+    resolve_text_or_file, run_archive,
     run_batch_rename, run_bench, run_cert_inspect, run_chmod, run_clean_scan, run_clip_read,
     run_clip_write, run_convert_color, run_convert_number, run_copy, run_cron_explain,
     run_curl_parse, run_dedup, run_diff_files, run_diff_texts, run_dns, run_download, run_du,
@@ -40,6 +41,8 @@ enum Commands {
         method: HttpMethod,
         #[clap(long)]
         body: Option<String>,
+        #[clap(long)]
+        body_file: Option<String>,
         #[clap(short, long)]
         header: Vec<String>,
     },
@@ -115,11 +118,15 @@ enum Commands {
     },
     Probe {
         urls: Vec<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     Ws {
         url: String,
-        #[clap(short, long, default_value = "")]
-        message: String,
+        #[clap(short, long)]
+        message: Option<String>,
+        #[clap(long)]
+        message_file: Option<String>,
         #[clap(short, long, default_value = "5")]
         wait_secs: u64,
     },
@@ -235,22 +242,30 @@ enum Commands {
     Clip {
         /// Yazılacak metin; boş bırakılırsa pano okunur
         text: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     // Geliştirici Araçları
     Json {
-        input: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long, value_enum, default_value = "format")]
         action: JsonAction,
     },
     Encode {
-        input: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long, value_enum, default_value = "base64")]
         kind: EncodeKind,
         #[clap(short, long, value_enum, default_value = "encode")]
         action: EncodeAction,
     },
     Jwt {
-        token: String,
+        token: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     JwtSign {
         #[clap(subcommand)]
@@ -265,7 +280,9 @@ enum Commands {
     },
     Regex {
         pattern: String,
-        text: String,
+        text: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short = 'i', long)]
         ignore_case: bool,
     },
@@ -285,14 +302,18 @@ enum Commands {
         next: usize,
     },
     Format {
-        input: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long, value_enum)]
         from: DataFormat,
         #[clap(short, long, value_enum)]
         to: DataFormat,
     },
     Qr {
-        content: String,
+        content: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long)]
         svg: Option<String>,
     },
@@ -303,31 +324,45 @@ enum Commands {
         count: usize,
     },
     Jq {
-        json: String,
-        query: String,
+        /// JSON metni (veya --file kullanıldığında doğrudan sorgu)
+        json_or_query: String,
+        /// Sorgu (JSON doğrudan argüman olarak verildiğinde)
+        query: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     Sql {
-        query: String,
+        query: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(long)]
         minify: bool,
     },
     Curl {
-        command: String,
+        command: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     Escape {
-        input: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long, value_enum, default_value = "json")]
         kind: EscapeKind,
         #[clap(short, long)]
         unescape: bool,
     },
     Text {
-        input: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
         #[clap(short, long, value_enum, default_value = "stats")]
         action: TextAction,
     },
     Md {
-        markdown: String,
+        markdown: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
     },
     Chmod {
         value: String,
@@ -384,7 +419,12 @@ enum ConvertTarget {
 
 #[derive(Subcommand)]
 enum CryptoTarget {
-    Hmac { secret: String, message: String },
+    Hmac {
+        secret: String,
+        message: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+    },
     Pbkdf2 {
         password: String,
         salt: String,
@@ -411,8 +451,18 @@ enum SplitTarget {
 
 #[derive(Subcommand)]
 enum JwtSignTarget {
-    Sign { payload_json: String, secret: String },
-    Verify { token: String, secret: String },
+    Sign {
+        secret: String,
+        payload_json: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+    },
+    Verify {
+        secret: String,
+        token: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -422,8 +472,13 @@ async fn main() -> Result<()> {
         Commands::Copy { source, destination, recursive } => {
             println!("{}", run_copy(&source, &destination, recursive)?);
         }
-        Commands::Request { url, method, body, header } => {
-            let response = run_request(&url, method, body, header).await?;
+        Commands::Request { url, method, body, body_file, header } => {
+            let final_body = if body_file.is_some() || body.is_some() {
+                Some(resolve_text_or_file(body, body_file.as_deref(), "body")?)
+            } else {
+                None
+            };
+            let response = run_request(&url, method, final_body, header).await?;
             println!("Status: {}", response.status_display);
             println!("Body:\n{}", response.body);
         }
@@ -467,13 +522,26 @@ async fn main() -> Result<()> {
             Some(raw) => println!("{}", run_mac_format(&raw)?),
             None => println!("{}", run_mac_generate(count)?),
         },
-        Commands::Probe { urls } => println!("{}", run_probe(&urls.join("\n")).await?),
-        Commands::Ws { url, message, wait_secs } => {
-            println!("{}", run_ws_send(&url, &message, wait_secs).await?);
+        Commands::Probe { urls, file } => {
+            let raw = if let Some(path) = file.as_deref() {
+                resolve_text_or_file(None, Some(path), "URL listesi")?
+            } else {
+                urls.join("\n")
+            };
+            println!("{}", run_probe(&raw).await?);
+        }
+        Commands::Ws { url, message, message_file, wait_secs } => {
+            let msg = if message_file.is_some() || message.is_some() {
+                resolve_text_or_file(message, message_file.as_deref(), "mesaj")?
+            } else {
+                String::new()
+            };
+            println!("{}", run_ws_send(&url, &msg, wait_secs).await?);
         }
         Commands::Crypto { target } => match target {
-            CryptoTarget::Hmac { secret, message } => {
-                println!("HMAC-SHA256: {}", run_hmac_sha256_hex(&secret, &message));
+            CryptoTarget::Hmac { secret, message, file } => {
+                let msg = resolve_text_or_file(message, file.as_deref(), "mesaj")?;
+                println!("HMAC-SHA256: {}", run_hmac_sha256_hex(&secret, &msg));
             }
             CryptoTarget::Pbkdf2 { password, salt, iterations } => {
                 println!("PBKDF2-HMAC-SHA256: {}", run_pbkdf2_sha256_hex(&password, &salt, iterations));
@@ -535,14 +603,25 @@ async fn main() -> Result<()> {
         },
         Commands::Ps { filter, limit } => println!("{}", run_ps(filter.as_deref(), limit)),
         Commands::Clean { dir, apply } => println!("{}", run_clean_scan(&dir, apply)?),
-        Commands::Clip { text } => match text {
-            Some(t) => println!("{}", run_clip_write(&t)?),
-            None => println!("{}", run_clip_read()?),
-        },
-        Commands::Json { input, action } => println!("{}", run_json(&input, action)?),
-        Commands::Encode { input, kind, action } => println!("{}", run_encode(&input, kind, action)?),
-        Commands::Jwt { token } => {
-            let decoded = run_jwt_decode(&token)?;
+        Commands::Clip { text, file } => {
+            if file.is_some() || text.is_some() {
+                let data = resolve_text_or_file(text, file.as_deref(), "pano metni")?;
+                println!("{}", run_clip_write(&data)?);
+            } else {
+                println!("{}", run_clip_read()?);
+            }
+        }
+        Commands::Json { input, file, action } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "JSON")?;
+            println!("{}", run_json(&raw, action)?);
+        }
+        Commands::Encode { input, file, kind, action } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
+            println!("{}", run_encode(&raw, kind, action)?);
+        }
+        Commands::Jwt { token, file } => {
+            let raw = resolve_text_or_file(token, file.as_deref(), "JWT token")?;
+            let decoded = run_jwt_decode(&raw)?;
             println!("Header:\n{}\n\nPayload:\n{}", decoded.header_pretty, decoded.payload_pretty);
             if !decoded.time_notes.is_empty() {
                 println!("\nZaman Bilgisi:");
@@ -553,9 +632,13 @@ async fn main() -> Result<()> {
             println!("\nSignature:\n{}", decoded.signature);
         }
         Commands::JwtSign { target } => match target {
-            JwtSignTarget::Sign { payload_json, secret } => println!("{}", run_jwt_sign(&payload_json, &secret)?),
-            JwtSignTarget::Verify { token, secret } => {
-                println!("İmza: {}", if run_jwt_verify(&token, &secret)? { "✓ Geçerli" } else { "✗ Geçersiz" });
+            JwtSignTarget::Sign { secret, payload_json, file } => {
+                let raw = resolve_text_or_file(payload_json, file.as_deref(), "payload JSON")?;
+                println!("{}", run_jwt_sign(&raw, &secret)?);
+            }
+            JwtSignTarget::Verify { secret, token, file } => {
+                let raw = resolve_text_or_file(token, file.as_deref(), "JWT token")?;
+                println!("İmza: {}", if run_jwt_verify(&raw, &secret)? { "✓ Geçerli" } else { "✗ Geçersiz" });
             }
         },
         Commands::Gen { target } => match target {
@@ -580,7 +663,10 @@ async fn main() -> Result<()> {
             };
             println!("Unix (sn): {}\nUnix (ms): {}\nUTC ISO  : {}\nUTC      : {}", res.unix_seconds, res.unix_millis, res.utc_iso, res.utc_readable);
         }
-        Commands::Regex { pattern, text, ignore_case } => println!("{}", run_regex_test(&pattern, &text, ignore_case)?),
+        Commands::Regex { pattern, text, file, ignore_case } => {
+            let raw = resolve_text_or_file(text, file.as_deref(), "test metni")?;
+            println!("{}", run_regex_test(&pattern, &raw, ignore_case)?);
+        }
         Commands::Diff { left, right, files } => {
             if files {
                 println!("{}", run_diff_files(&left, &right)?);
@@ -593,15 +679,46 @@ async fn main() -> Result<()> {
             ConvertTarget::Color { value } => println!("{}", run_convert_color(&value)?),
         },
         Commands::Cron { expression, next } => println!("{}", run_cron_explain(&expression, next)?),
-        Commands::Format { input, from, to } => println!("{}", run_format_convert(&input, from, to)?),
-        Commands::Qr { content, svg } => println!("{}", run_qr(&content, svg.as_deref())?),
+        Commands::Format { input, file, from, to } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "veri")?;
+            println!("{}", run_format_convert(&raw, from, to)?);
+        }
+        Commands::Qr { content, file, svg } => {
+            let raw = resolve_text_or_file(content, file.as_deref(), "QR içeriği")?;
+            println!("{}", run_qr(&raw, svg.as_deref())?);
+        }
         Commands::Mock { kind, count } => println!("{}", run_mock(kind, count)?),
-        Commands::Jq { json, query } => println!("{}", run_jq(&json, &query)?),
-        Commands::Sql { query, minify } => println!("{}", run_sql_format(&query, minify)),
-        Commands::Curl { command } => println!("{}", run_curl_parse(&command)?),
-        Commands::Escape { input, kind, unescape } => println!("{}", run_escape(&input, kind, unescape)?),
-        Commands::Text { input, action } => println!("{}", run_text_tool(&input, action)),
-        Commands::Md { markdown } => println!("{}", run_markdown_to_html(&markdown)),
+        Commands::Jq { json_or_query, query, file } => {
+            let (json_raw, jq_query) = if let Some(path) = file.as_deref() {
+                (resolve_text_or_file(None, Some(path), "JSON")?, json_or_query)
+            } else {
+                let q = query.ok_or_else(|| {
+                    anyhow::anyhow!("JSON doğrudan verildiğinde sorgu argümanı da gereklidir (ör. jq '<json>' 'users[0].email' veya jq 'users[0].email' --file veri.json).")
+                })?;
+                (json_or_query, q)
+            };
+            println!("{}", run_jq(&json_raw, &jq_query)?);
+        }
+        Commands::Sql { query, file, minify } => {
+            let raw = resolve_text_or_file(query, file.as_deref(), "SQL sorgusu")?;
+            println!("{}", run_sql_format(&raw, minify));
+        }
+        Commands::Curl { command, file } => {
+            let raw = resolve_text_or_file(command, file.as_deref(), "cURL komutu")?;
+            println!("{}", run_curl_parse(&raw)?);
+        }
+        Commands::Escape { input, file, kind, unescape } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
+            println!("{}", run_escape(&raw, kind, unescape)?);
+        }
+        Commands::Text { input, file, action } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
+            println!("{}", run_text_tool(&raw, action));
+        }
+        Commands::Md { markdown, file } => {
+            let raw = resolve_text_or_file(markdown, file.as_deref(), "Markdown")?;
+            println!("{}", run_markdown_to_html(&raw));
+        }
         Commands::Chmod { value } => println!("{}", run_chmod(&value)?),
         Commands::Semver { version, other_or_range } => println!("{}", run_semver_compare(&version, &other_or_range)?),
         Commands::Hexdump { file, max_bytes } => println!("{}", run_hexdump_file(&file, max_bytes)?),

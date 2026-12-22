@@ -1,5 +1,7 @@
 pub mod tools;
 
+pub use tools::resolve_text_or_file;
+
 pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
     GuiConfig, SavedHistoryEntry,
@@ -555,6 +557,28 @@ mod tests {
         assert!(loaded.dark_mode);
         assert_eq!(loaded.favorites.len(), 2);
         assert_eq!(loaded.history.len(), 1);
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_text_or_file_handles_both_modes() -> Result<()> {
+        assert_eq!(
+            resolve_text_or_file(Some("merhaba".into()), None, "test")?,
+            "merhaba"
+        );
+        assert!(resolve_text_or_file(None, None, "test").is_err());
+
+        let temp_root = unique_temp_dir("resolve_input");
+        fs::create_dir_all(&temp_root)?;
+        let f = temp_root.join("girdi.txt");
+        fs::write(&f, "dosyadan okundu")?;
+        let loaded = resolve_text_or_file(
+            Some("yoksayilacak".into()),
+            Some(f.to_str().unwrap_or_default()),
+            "test",
+        )?;
+        assert_eq!(loaded, "dosyadan okundu");
         fs::remove_dir_all(&temp_root)?;
         Ok(())
     }

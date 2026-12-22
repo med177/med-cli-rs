@@ -1,7 +1,7 @@
 use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
-        input::{Input, Textarea},
+        input::Input,
         Disableable as _,
     },
     *,
@@ -321,9 +321,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-clip-file",
                 "Panoya Yazılacak Metin",
-                Textarea::new(&self.clip_text).h(px(140.)),
+                &self.clip_text,
+                px(140.),
                 cx,
             ))
             .child(

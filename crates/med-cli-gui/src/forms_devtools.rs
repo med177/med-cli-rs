@@ -2,7 +2,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
-        input::{Input, Textarea},
+        input::Input,
         label::Label,
         ActiveTheme as _, Sizable as _,
     },
@@ -23,9 +23,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-json-file",
                 "JSON Girdisi",
-                Textarea::new(&self.json_input).h(px(180.)),
+                &self.json_input,
+                px(180.),
                 cx,
             ))
             .child(
@@ -100,9 +102,11 @@ impl MedCliApp {
                         },
                     ))),
             )
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-encode-file",
                 "Metin",
-                Textarea::new(&self.encode_input).h(px(140.)),
+                &self.encode_input,
+                px(140.),
                 cx,
             ))
             .child(
@@ -134,9 +138,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-jwt-file",
                 "JWT Token (opsiyonel 'Bearer ' önekiyle)",
-                Textarea::new(&self.jwt_input).h(px(140.)),
+                &self.jwt_input,
+                px(140.),
                 cx,
             ))
             .child(
@@ -278,9 +284,11 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field("Regex Deseni", Input::new(&self.regex_pattern), cx))
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-regex-file",
                 "Test Metni",
-                Textarea::new(&self.regex_text).h(px(140.)),
+                &self.regex_text,
+                px(140.),
                 cx,
             ))
             .child(
@@ -323,14 +331,18 @@ impl MedCliApp {
                 div()
                     .flex()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().child(self.path_field(
+                        "pick-diff-left",
                         "İlk Dosya",
-                        Input::new(&self.diff_left_file),
+                        &self.diff_left_file,
+                        false,
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().child(self.path_field(
+                        "pick-diff-right",
                         "İkinci Dosya",
-                        Input::new(&self.diff_right_file),
+                        &self.diff_right_file,
+                        false,
                         cx,
                     )))
                     .into_any_element()
@@ -338,14 +350,18 @@ impl MedCliApp {
                 div()
                     .flex()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().child(self.textarea_with_file(
+                        "load-diff-left",
                         "Sol Metin",
-                        Textarea::new(&self.diff_left_text).h(px(140.)),
+                        &self.diff_left_text,
+                        px(140.),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().child(self.textarea_with_file(
+                        "load-diff-right",
                         "Sağ Metin",
-                        Textarea::new(&self.diff_right_text).h(px(140.)),
+                        &self.diff_right_text,
+                        px(140.),
                         cx,
                     )))
                     .into_any_element()
@@ -510,9 +526,11 @@ impl MedCliApp {
                             ))),
                     ),
             )
-            .child(self.form_field(
+            .child(self.textarea_with_file(
+                "load-format-file",
                 "Girdi Verisi",
-                Textarea::new(&self.format_input).h(px(160.)),
+                &self.format_input,
+                px(160.),
                 cx,
             ))
             .child(
