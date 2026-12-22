@@ -10,7 +10,7 @@ mod forms_vector;
 mod page;
 mod theme;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -54,21 +54,43 @@ const SPLIT_BREAKPOINT_PX: f32 = 1000.;
 const COMPACT_BREAKPOINT_PX: f32 = 720.;
 const WIDE_PADDING_BREAKPOINT_PX: f32 = 1400.;
 
+type GroupToggleFn = std::rc::Rc<dyn Fn(&'static str, &mut Window, &mut App) + 'static>;
+
 #[derive(Clone)]
 struct IconSidebarGroup {
+    group_key: &'static str,
     icon: IconName,
     label: SharedString,
+    count: usize,
+    expanded: bool,
     collapsed: bool,
+    show_divider: bool,
     menu: SidebarMenu,
+    on_toggle: GroupToggleFn,
 }
 
 impl IconSidebarGroup {
-    fn new(icon: IconName, label: impl Into<SharedString>, menu: SidebarMenu) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        group_key: &'static str,
+        icon: IconName,
+        label: impl Into<SharedString>,
+        count: usize,
+        expanded: bool,
+        show_divider: bool,
+        menu: SidebarMenu,
+        on_toggle: GroupToggleFn,
+    ) -> Self {
         Self {
+            group_key,
             icon,
             label: label.into(),
+            count,
+            expanded,
             collapsed: false,
+            show_divider,
             menu,
+            on_toggle,
         }
     }
 }
@@ -92,34 +114,92 @@ impl SidebarItem for IconSidebarGroup {
         cx: &mut App,
     ) -> impl IntoElement {
         let id = id.into();
-        let fg = cx.theme().sidebar_foreground.opacity(0.75);
+        let fg = cx.theme().sidebar_foreground;
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let header_bg = cx.theme().muted.opacity(0.45);
+        let hover_bg = cx.theme().muted.opacity(0.8);
+        let chevron = if self.expanded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+        let key = self.group_key;
+        let on_toggle = self.on_toggle;
+
         div()
             .id(id.clone())
             .flex()
             .flex_col()
+            .gap_1()
+            .when(self.show_divider && !self.collapsed, |this| {
+                this.mt_2().pt_2().border_t_1().border_color(border)
+            })
             .relative()
             .when(!self.collapsed, |this| {
                 this.child(
                     div()
+                        .id(SharedString::from(format!("{}-header", id)))
+                        .cursor_pointer()
                         .flex()
                         .flex_shrink_0()
                         .items_center()
+                        .justify_between()
                         .gap_1p5()
                         .px_2()
-                        .h_8()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(fg)
-                        .child(Icon::new(self.icon).small().text_color(fg))
-                        .child(self.label),
+                        .py_1p5()
+                        .rounded_md()
+                        .bg(header_bg)
+                        .hover(move |st| st.bg(hover_bg))
+                        .on_click(move |_, window, cx| {
+                            on_toggle(key, window, cx);
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .min_w_0()
+                                .child(Icon::new(self.icon).small().text_color(fg))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(fg)
+                                        .truncate()
+                                        .child(self.label),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(format!("{}", self.count)),
+                                )
+                                .child(Icon::new(chevron).small().text_color(muted)),
+                        ),
                 )
             })
-            .child(
-                self.menu
-                    .collapsed(self.collapsed)
-                    .render(format!("{}-menu", id), window, cx)
-                    .into_any_element(),
-            )
+            .when(self.expanded || self.collapsed, |this| {
+                this.child(
+                    div()
+                        .when(!self.collapsed, |d| {
+                            d.ml_3().pl_2().border_l_1().border_color(border).text_xs()
+                        })
+                        .child(
+                            self.menu
+                                .collapsed(self.collapsed)
+                                .render(format!("{}-menu", id), window, cx)
+                                .into_any_element(),
+                        ),
+                )
+            })
     }
 }
 
@@ -156,6 +236,7 @@ pub(crate) struct MedCliApp {
 
     // Sidebar arama, komut paleti ve geçmiş
     pub(crate) sidebar_filter: Entity<InputState>,
+    pub(crate) collapsed_groups: HashSet<&'static str>,
     pub(crate) palette_open: bool,
     pub(crate) palette_query: Entity<InputState>,
     pub(crate) show_history: bool,
@@ -436,12 +517,21 @@ impl MedCliApp {
             replace_source: vec_replace_source,
         };
 
-        Self {
+        let initial_page = favorites.first().copied().unwrap_or(Page::Request);
+        let mut initial_collapsed: HashSet<&'static str> =
+            ["net", "files", "dev", "vec"].into_iter().collect();
+        // Favori yoksa Ağ & Güvenlik açık gelsin ki başlangıç ekranı boş kalmasın
+        if favorites.is_empty() {
+            initial_collapsed.remove("net");
+        }
+
+        let mut app = Self {
             runtime,
-            active_page: Page::Request,
+            active_page: initial_page,
             dark_mode,
             favorites,
             sidebar_filter,
+            collapsed_groups: initial_collapsed,
             palette_open: false,
             palette_query,
             show_history: false,
@@ -617,10 +707,17 @@ impl MedCliApp {
             page_outputs: HashMap::new(),
             qr_preview: None,
             color_preview: None,
-            output_state: ta(Page::Request.output_placeholder(), window, cx),
+            output_state: ta(initial_page.output_placeholder(), window, cx),
             output_markdown: None,
             _subscriptions: vec![filter_sub, palette_sub],
+        };
+        if matches!(
+            initial_page,
+            Page::VectorChat | Page::VectorIngest | Page::VectorManage
+        ) {
+            app.auto_fetch_vector_metadata(window, cx);
         }
+        app
     }
 
     pub(crate) fn persist_config(&self) {
@@ -1068,7 +1165,6 @@ impl MedCliApp {
     fn sidebar_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
         SidebarMenuItem::new(page.sidebar_label())
             .cursor_pointer()
-            .icon(page.icon())
             .active(self.active_page == page)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.switch_page(page, window, cx);
@@ -1155,55 +1251,55 @@ impl MedCliApp {
             ),
         );
 
-        if !fav_items.is_empty() {
-            let mut menu = SidebarMenu::new();
-            for page in fav_items {
-                menu = menu.child(self.sidebar_item(page, cx));
-            }
-            sidebar = sidebar.child(IconSidebarGroup::new(IconName::Star, "Favoriler", menu));
-        }
+        let has_filter = !filter.trim().is_empty();
+        let weak_self = cx.entity().downgrade();
+        let on_group_toggle: GroupToggleFn =
+            std::rc::Rc::new(move |key: &'static str, _, cx: &mut App| {
+                let _ = weak_self.update(cx, |this, cx| {
+                    if !this.collapsed_groups.remove(key) {
+                        this.collapsed_groups.insert(key);
+                    }
+                    cx.notify();
+                });
+            });
+        let mut group_idx = 0usize;
+        let mut add_group =
+            |sidebar: Sidebar<IconSidebarGroup>, key: &'static str, icon: IconName, label: &'static str, pages: Vec<Page>, cx: &mut Context<Self>| -> Sidebar<IconSidebarGroup> {
+                if pages.is_empty() {
+                    return sidebar;
+                }
+                let count = pages.len();
+                let expanded = has_filter || !self.collapsed_groups.contains(key);
+                let show_divider = group_idx > 0;
+                group_idx += 1;
+                let mut menu = SidebarMenu::new();
+                for page in pages {
+                    menu = menu.child(self.sidebar_item(page, cx));
+                }
+                sidebar.child(IconSidebarGroup::new(
+                    key,
+                    icon,
+                    label,
+                    count,
+                    expanded,
+                    show_divider,
+                    menu,
+                    on_group_toggle.clone(),
+                ))
+            };
 
-        if !network_items.is_empty() {
-            let mut menu = SidebarMenu::new();
-            for page in network_items {
-                menu = menu.child(self.sidebar_item(page, cx));
-            }
-            sidebar =
-                sidebar.child(IconSidebarGroup::new(IconName::Globe, "Ağ & Güvenlik", menu));
-        }
-
-        if !file_items.is_empty() {
-            let mut menu = SidebarMenu::new();
-            for page in file_items {
-                menu = menu.child(self.sidebar_item(page, cx));
-            }
-            sidebar =
-                sidebar.child(IconSidebarGroup::new(IconName::Folder, "Dosya & Sistem", menu));
-        }
-
-        if !dev_items.is_empty() {
-            let mut menu = SidebarMenu::new();
-            for page in dev_items {
-                menu = menu.child(self.sidebar_item(page, cx));
-            }
-            sidebar = sidebar.child(IconSidebarGroup::new(
-                IconName::SquareTerminal,
-                "Geliştirici Araçları",
-                menu,
-            ));
-        }
-
-        if !vector_items.is_empty() {
-            let mut menu = SidebarMenu::new();
-            for page in vector_items {
-                menu = menu.child(self.sidebar_item(page, cx));
-            }
-            sidebar = sidebar.child(IconSidebarGroup::new(
-                IconName::Database,
-                "Vektör DB (RAG)",
-                menu,
-            ));
-        }
+        sidebar = add_group(sidebar, "fav", IconName::Star, "Favoriler", fav_items, cx);
+        sidebar = add_group(sidebar, "net", IconName::Globe, "Ağ & Güvenlik", network_items, cx);
+        sidebar = add_group(sidebar, "files", IconName::Folder, "Dosya & Sistem", file_items, cx);
+        sidebar = add_group(
+            sidebar,
+            "dev",
+            IconName::SquareTerminal,
+            "Geliştirici Araçları",
+            dev_items,
+            cx,
+        );
+        sidebar = add_group(sidebar, "vec", IconName::Bot, "Vektör DB (RAG)", vector_items, cx);
 
         sidebar.footer(
             SidebarFooter::new().child(

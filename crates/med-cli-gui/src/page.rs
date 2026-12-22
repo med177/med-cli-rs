@@ -377,6 +377,7 @@ impl Page {
         }
     }
 
+    #[allow(dead_code)]
     pub fn icon(self) -> IconName {
         match self {
             Page::Request => IconName::Globe,
