@@ -6,33 +6,58 @@ mod forms_files_more;
 mod forms_network;
 mod forms_network_more;
 mod forms_plus;
+mod forms_vector;
 mod page;
 mod theme;
 
+use std::collections::HashMap;
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::{
+    assets::IconName,
     component::{
         button::{Button, ButtonVariants as _},
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
         label::Label,
+        resizable::{h_resizable, resizable_panel},
         scroll::ScrollableElement as _,
         separator::Separator,
-        sidebar::{Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem},
+        sidebar::{
+            Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu,
+            SidebarMenuItem, SidebarToggleButton,
+        },
         switch::Switch,
         ActiveTheme as _, Sizable as _, Theme, ThemeMode,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 use med_cli_rs::{
-    load_gui_config, run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType,
-    EncodeKind, EscapeKind, GuiConfig, HashAlgorithm, HttpMethod, MockKind, SavedHistoryEntry,
+    load_gui_config, resolve_absolute_path, run_time_now, save_gui_config, ArchiveAction,
+    DataFormat, DnsRecordType, EncodeKind, EscapeKind, GuiConfig, HashAlgorithm, HttpMethod,
+    MockKind, QrPreview, SavedHistoryEntry, VectorDistance, DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_URL, DEFAULT_QDRANT_URL,
 };
 use page::Page;
 use tokio::sync::watch;
 
 actions!(med_cli_gui, [OpenPalette, ClosePalette]);
+
+/// Responsive yerleşim kırılım noktaları (mantıksal piksel).
+const SIDEBAR_WIDTH_PX: f32 = 255.;
+const SIDEBAR_AUTO_COLLAPSE_PX: f32 = 860.;
+const SPLIT_BREAKPOINT_PX: f32 = 1000.;
+const COMPACT_BREAKPOINT_PX: f32 = 720.;
+const WIDE_PADDING_BREAKPOINT_PX: f32 = 1400.;
+
+#[derive(Clone, Default)]
+pub(crate) struct PageOutput {
+    pub text: String,
+    pub status: Option<(bool, SharedString)>,
+    pub output_path: Option<PathBuf>,
+}
 
 #[derive(Clone)]
 pub(crate) struct HistoryEntry {
@@ -56,6 +81,10 @@ pub(crate) struct MedCliApp {
     pub(crate) show_history: bool,
     pub(crate) history: Vec<HistoryEntry>,
     pub(crate) save_path: Entity<InputState>,
+    /// `None`: pencere genişliğine göre otomatik gizle/göster.
+    pub(crate) sidebar_collapsed: Option<bool>,
+    /// `None`: içerik genişliğine göre otomatik yan yana / alt alta yerleşim.
+    pub(crate) split_layout: Option<bool>,
 
     // Ağ & Güvenlik alanları
     pub(crate) req_url: Entity<InputState>,
@@ -189,9 +218,29 @@ pub(crate) struct MedCliApp {
     pub(crate) unit_to: Entity<InputState>,
     pub(crate) gitignore_templates: Entity<InputState>,
 
+    // Vektör DB (Qdrant) alanları
+    pub(crate) vec_qdrant_url: Entity<InputState>,
+    pub(crate) vec_qdrant_key: Entity<InputState>,
+    pub(crate) vec_collection: Entity<InputState>,
+    pub(crate) vec_embed_url: Entity<InputState>,
+    pub(crate) vec_embed_model: Entity<InputState>,
+    pub(crate) vec_embed_key: Entity<InputState>,
+    pub(crate) vec_size: Entity<InputState>,
+    pub(crate) vec_limit: Entity<InputState>,
+    pub(crate) vec_chunk_size: Entity<InputState>,
+    pub(crate) vec_overlap: Entity<InputState>,
+    pub(crate) vec_distance: VectorDistance,
+    pub(crate) vec_ids: Entity<InputState>,
+    pub(crate) vec_filter: Entity<InputState>,
+    pub(crate) vec_input: Entity<TextareaState>,
+
     // Çıktı ve çalışma durumu
     pub(crate) is_running: bool,
     pub(crate) last_status: Option<(bool, SharedString)>,
+    pub(crate) last_output_path: Option<PathBuf>,
+    pub(crate) page_outputs: HashMap<Page, PageOutput>,
+    pub(crate) qr_preview: Option<QrPreview>,
+    pub(crate) color_preview: Option<(u8, u8, u8)>,
     pub(crate) output_state: Entity<TextareaState>,
     _subscriptions: Vec<Subscription>,
 }
@@ -263,7 +312,9 @@ impl MedCliApp {
             palette_query,
             show_history: false,
             history,
-            save_path: inp("cikti.txt", "", window, cx),
+            save_path: inp("./cikti.txt", "", window, cx),
+            sidebar_collapsed: None,
+            split_layout: None,
 
             req_url: inp("https://httpbin.org/get", "https://httpbin.org/get", window, cx),
             req_method: HttpMethod::Get,
@@ -394,9 +445,28 @@ impl MedCliApp {
             unit_to: inp("MiB", "MiB", window, cx),
             gitignore_templates: inp("rust,vscode,windows", "rust,vscode,windows", window, cx),
 
+            vec_qdrant_url: inp(DEFAULT_QDRANT_URL, DEFAULT_QDRANT_URL, window, cx),
+            vec_qdrant_key: inp("Opsiyonel (Qdrant Cloud)", "", window, cx),
+            vec_collection: inp("ornek_koleksiyon", "docs", window, cx),
+            vec_embed_url: inp(DEFAULT_EMBEDDING_URL, DEFAULT_EMBEDDING_URL, window, cx),
+            vec_embed_model: inp(DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_MODEL, window, cx),
+            vec_embed_key: inp("Opsiyonel (Bearer token)", "", window, cx),
+            vec_size: inp("768", "768", window, cx),
+            vec_limit: inp("5", "5", window, cx),
+            vec_chunk_size: inp("800", "800", window, cx),
+            vec_overlap: inp("100", "100", window, cx),
+            vec_distance: VectorDistance::Cosine,
+            vec_ids: inp("1,2 veya uuid (ingest için kaynak adı)", "", window, cx),
+            vec_filter: inp("{\"must\":[{\"key\":\"source\",\"match\":{\"value\":\"not.md\"}}]}", "", window, cx),
+            vec_input: ta("Metin, arama sorgusu, [0.1, 0.2] vektör veya JSON/JSONL noktaları...", window, cx),
+
             is_running: false,
             last_status: None,
-            output_state: ta("Komut çıktıları burada görünecek...", window, cx),
+            last_output_path: None,
+            page_outputs: HashMap::new(),
+            qr_preview: None,
+            color_preview: None,
+            output_state: ta(Page::Request.output_placeholder(), window, cx),
             _subscriptions: vec![filter_sub, palette_sub],
         }
     }
@@ -431,8 +501,40 @@ impl MedCliApp {
         cx.notify();
     }
 
-    pub(crate) fn set_output(
+    pub(crate) fn switch_page(
         &mut self,
+        next_page: Page,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_page == next_page {
+            return;
+        }
+        // Geçerli sayfanın çıktısını ve durumunu sakla
+        let cur_text = self.output_state.read(cx).value().to_string();
+        self.page_outputs.insert(
+            self.active_page,
+            PageOutput {
+                text: cur_text,
+                status: self.last_status.clone(),
+                output_path: self.last_output_path.clone(),
+            },
+        );
+
+        self.active_page = next_page;
+        let saved = self.page_outputs.get(&next_page).cloned().unwrap_or_default();
+        self.last_status = saved.status;
+        self.last_output_path = saved.output_path;
+
+        self.output_state.update(cx, |state, cx| {
+            state.set_value(saved.text, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn set_output_for_page(
+        &mut self,
+        page: Page,
         is_error: bool,
         status: impl Into<SharedString>,
         text: impl Into<SharedString>,
@@ -442,14 +544,13 @@ impl MedCliApp {
         let status_s: SharedString = status.into();
         let text_s: SharedString = text.into();
         self.is_running = false;
-        self.last_status = Some((is_error, status_s.clone()));
         let now = run_time_now().utc_readable;
         let short_time = now.split(' ').nth(1).unwrap_or(&now).to_string();
 
         self.history.insert(
             0,
             HistoryEntry {
-                page: self.active_page,
+                page,
                 time: short_time,
                 status: status_s.to_string(),
                 is_error,
@@ -459,10 +560,41 @@ impl MedCliApp {
         self.history.truncate(25);
         self.persist_config();
 
-        self.output_state.update(cx, |state, cx| {
-            state.set_value(text_s, window, cx);
-        });
+        let path_for_page = if page == self.active_page {
+            self.last_output_path.clone()
+        } else {
+            self.page_outputs
+                .get(&page)
+                .and_then(|po| po.output_path.clone())
+        };
+
+        self.page_outputs.insert(
+            page,
+            PageOutput {
+                text: text_s.to_string(),
+                status: Some((is_error, status_s.clone())),
+                output_path: path_for_page,
+            },
+        );
+
+        if page == self.active_page {
+            self.last_status = Some((is_error, status_s));
+            self.output_state.update(cx, |state, cx| {
+                state.set_value(text_s, window, cx);
+            });
+        }
         cx.notify();
+    }
+
+    pub(crate) fn set_output(
+        &mut self,
+        is_error: bool,
+        status: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_output_for_page(self.active_page, is_error, status, text, window, cx);
     }
 
     pub(crate) fn run_blocking_task<F>(
@@ -476,8 +608,20 @@ impl MedCliApp {
     ) where
         F: FnOnce() -> anyhow::Result<String> + Send + 'static,
     {
+        let target_page = self.active_page;
+        let running_s: SharedString = running_label.into();
         self.is_running = true;
-        self.last_status = Some((false, running_label.into()));
+        self.last_status = Some((false, running_s.clone()));
+        if let Some(out_path) = self.last_output_path.clone() {
+            self.page_outputs.insert(
+                target_page,
+                PageOutput {
+                    text: self.output_state.read(cx).value().to_string(),
+                    status: Some((false, running_s)),
+                    output_path: Some(out_path),
+                },
+            );
+        }
         cx.notify();
 
         let runtime = self.runtime.clone();
@@ -494,8 +638,10 @@ impl MedCliApp {
                 .await;
 
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(text) => this.set_output(false, ok_label, text, window, cx),
-                Err(err) => this.set_output(true, err_label, err.to_string(), window, cx),
+                Ok(text) => this.set_output_for_page(target_page, false, ok_label, text, window, cx),
+                Err(err) => {
+                    this.set_output_for_page(target_page, true, err_label, err.to_string(), window, cx)
+                }
             });
         })
         .detach();
@@ -503,6 +649,14 @@ impl MedCliApp {
 
     fn clear_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.last_status = None;
+        self.last_output_path = None;
+        if self.active_page == Page::Qr {
+            self.qr_preview = None;
+        }
+        if self.active_page == Page::Convert {
+            self.color_preview = None;
+        }
+        self.page_outputs.remove(&self.active_page);
         self.output_state.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
@@ -520,15 +674,25 @@ impl MedCliApp {
     }
 
     fn save_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.save_path.read(cx).value().trim().to_string();
+        let path_raw = self.save_path.read(cx).value().trim().to_string();
         let text = self.output_state.read(cx).value().to_string();
-        if path.is_empty() {
+        if path_raw.is_empty() {
             self.last_status = Some((true, "Kaydedilecek dosya adı girin".into()));
             cx.notify();
             return;
         }
-        match fs::write(&path, &text) {
-            Ok(()) => self.last_status = Some((false, format!("Kaydedildi: {}", path).into())),
+        let target = std::path::Path::new(&path_raw);
+        if let Some(parent) = target.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = fs::create_dir_all(parent);
+            }
+        }
+        match fs::write(target, &text) {
+            Ok(()) => {
+                let abs = resolve_absolute_path(target);
+                self.last_status = Some((false, format!("Kaydedildi: {}", abs.display()).into()));
+                self.last_output_path = Some(abs);
+            }
             Err(err) => self.last_status = Some((true, format!("Kayıt hatası: {}", err).into())),
         }
         let _ = window;
@@ -586,6 +750,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -687,7 +852,9 @@ impl MedCliApp {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(input_state)))
+                    .w_full()
+                    .min_w_0()
+                    .child(div().flex_1().min_w_0().child(Input::new(input_state)))
                     .child(
                         Button::new(btn_id.into())
                             .cursor_pointer()
@@ -724,13 +891,12 @@ impl MedCliApp {
             .cursor_pointer()
             .icon(page.icon())
             .active(self.active_page == page)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.active_page = page;
-                cx.notify();
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.switch_page(page, window, cx);
             }))
     }
 
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(&self, collapsed: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let dark_mode = self.dark_mode;
         let filter = self.sidebar_filter.read(cx).value().to_string();
 
@@ -753,7 +919,10 @@ impl MedCliApp {
             .filter(|p| p.matches_filter(&filter))
             .collect();
 
-        let mut sidebar = Sidebar::new("main-sidebar").header(
+        let mut sidebar = Sidebar::new("main-sidebar")
+            .collapsible(SidebarCollapsible::Offcanvas)
+            .collapsed(collapsed)
+            .header(
             SidebarHeader::new().child(
                 div()
                     .flex()
@@ -781,7 +950,7 @@ impl MedCliApp {
                                         div()
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("59 Araçlı Masaüstü Kutusu"),
+                                            .child("60 Araçlı Masaüstü Kutusu"),
                                     ),
                             )
                             .child(
@@ -867,6 +1036,7 @@ impl MedCliApp {
         let preview_copy = preview.clone();
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()
@@ -878,7 +1048,8 @@ impl MedCliApp {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(160.))
+                    .overflow_hidden()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("$ {}", preview)),
@@ -897,13 +1068,15 @@ impl MedCliApp {
             )
     }
 
-    fn render_command_palette(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_command_palette(&self, viewport_h: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.palette_query.read(cx).value().to_string();
         let results: Vec<Page> = Page::all_pages()
             .into_iter()
             .filter(|p| p.matches_filter(&query))
             .take(12)
             .collect();
+        let top_pad = px((viewport_h * 0.1).clamp(24., 88.));
+        let max_h = px((viewport_h - 104.).clamp(240., 520.));
 
         div()
             .absolute()
@@ -914,11 +1087,13 @@ impl MedCliApp {
             .flex()
             .items_start()
             .justify_center()
-            .pt(px(80.))
+            .px_4()
+            .pt(top_pad)
             .child(
                 div()
-                    .w(px(560.))
-                    .max_h(px(480.))
+                    .w_full()
+                    .max_w(px(640.))
+                    .max_h(max_h)
                     .p_4()
                     .rounded_lg()
                     .border_1()
@@ -963,17 +1138,403 @@ impl MedCliApp {
                                     .ghost()
                                     .small()
                                     .label(label)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.active_page = page;
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.palette_open = false;
-                                        cx.notify();
+                                        this.switch_page(page, window, cx);
                                     }))
                             })),
                     ),
             )
     }
 
-    fn render_output_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_file_action_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let path = self.last_output_path.clone()?;
+        let display = path.display().to_string();
+        let open_path = path.clone();
+        let reveal_path = path;
+
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(cx.theme().foreground)
+                        .child(format!("Dosya: {}", display)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("open-output-file")
+                                .outline()
+                                .small()
+                                .label("Dosyayı Aç")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.open_with_system(&open_path);
+                                })),
+                        )
+                        .child(
+                            Button::new("reveal-output-file")
+                                .outline()
+                                .small()
+                                .label("Klasörde Göster")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.reveal_path(&reveal_path);
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_visual_preview(
+        &self,
+        is_split: bool,
+        is_compact: bool,
+        viewport_h: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        match self.active_page {
+            Page::Qr => {
+                let preview = self.qr_preview.as_ref()?;
+                let width = preview.width;
+                let modules = preview.modules.clone();
+                let qr_size = px(if is_compact { 176. } else { 220. });
+                let saved_info = preview
+                    .saved_path
+                    .as_ref()
+                    .map(|p| format!("SVG kaydedildi: {}", p.display()))
+                    .unwrap_or_else(|| "Henüz dosyaya kaydedilmedi (SVG çıktı yolu boş)".to_string());
+
+                Some(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_4()
+                        .p_4()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .p_2()
+                                .rounded_md()
+                                .bg(rgb(0xffffff))
+                                .child(
+                                    canvas(
+                                        move |_, _, _| (),
+                                        move |bounds, _, window, _| {
+                                            if width == 0 {
+                                                return;
+                                            }
+                                            let cell_w = bounds.size.width / width as f32;
+                                            let cell_h = bounds.size.height / width as f32;
+                                            let black = hsla(0.0, 0.0, 0.0, 1.0);
+                                            for y in 0..width {
+                                                for x in 0..width {
+                                                    if modules[y * width + x] {
+                                                        let rect = Bounds {
+                                                            origin: point(
+                                                                bounds.origin.x
+                                                                    + cell_w * x as f32,
+                                                                bounds.origin.y
+                                                                    + cell_h * y as f32,
+                                                            ),
+                                                            size: size(
+                                                                cell_w + px(0.4),
+                                                                cell_h + px(0.4),
+                                                            ),
+                                                        };
+                                                        window.paint_quad(fill(rect, black));
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                    .w(qr_size)
+                                    .h(qr_size),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(180.))
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    Label::new("QR Kod Önizlemesi")
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(format!("Boyut: {} × {} modül", width, width)),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().foreground)
+                                        .child(saved_info),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            }
+            Page::Convert => {
+                let (r, g, b) = self.color_preview?;
+                let hex_color = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+                Some(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .w(px(56.))
+                                .h(px(56.))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .bg(rgb(hex_color)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(160.))
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    Label::new("Renk Önizlemesi")
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(format!(
+                                            "#{:02X}{:02X}{:02X}  •  rgb({}, {}, {})",
+                                            r, g, b, r, g, b
+                                        )),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            }
+            Page::Diff => {
+                let text = self.output_state.read(cx).value().to_string();
+                if text.trim().is_empty() {
+                    return None;
+                }
+                let lines: Vec<String> = text.lines().take(200).map(ToOwned::to_owned).collect();
+                let is_dark = self.dark_mode;
+                let max_h = px(if is_split {
+                    (viewport_h * 0.36).clamp(220., 460.)
+                } else {
+                    260.
+                });
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .max_h(max_h)
+                        .overflow_y_scrollbar()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .p_2()
+                        .gap_0p5()
+                        .children(lines.into_iter().map(|line| {
+                            let (bg, fg) = if line.starts_with("+ ") {
+                                (
+                                    if is_dark {
+                                        hsla(0.36, 0.45, 0.16, 1.0)
+                                    } else {
+                                        hsla(0.36, 0.55, 0.90, 1.0)
+                                    },
+                                    if is_dark {
+                                        hsla(0.36, 0.70, 0.78, 1.0)
+                                    } else {
+                                        hsla(0.36, 0.65, 0.25, 1.0)
+                                    },
+                                )
+                            } else if line.starts_with("- ") {
+                                (
+                                    if is_dark {
+                                        hsla(0.0, 0.45, 0.18, 1.0)
+                                    } else {
+                                        hsla(0.0, 0.65, 0.92, 1.0)
+                                    },
+                                    if is_dark {
+                                        hsla(0.0, 0.75, 0.80, 1.0)
+                                    } else {
+                                        hsla(0.0, 0.65, 0.32, 1.0)
+                                    },
+                                )
+                            } else {
+                                (hsla(0.0, 0.0, 0.0, 0.0), cx.theme().foreground)
+                            };
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(bg)
+                                .text_xs()
+                                .text_color(fg)
+                                .child(line)
+                        }))
+                        .into_any_element(),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    fn render_header(
+        &self,
+        page: Page,
+        is_fav: bool,
+        sidebar_collapsed: bool,
+        is_split: bool,
+        is_compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let layout_btn = Button::new("toggle-layout")
+            .cursor_pointer()
+            .outline()
+            .small()
+            .icon(if is_split {
+                IconName::Rows2
+            } else {
+                IconName::Columns2
+            })
+            .when(!is_compact, |btn| {
+                btn.label(if is_split { "Alt Alta" } else { "Yan Yana" })
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.split_layout = Some(!is_split);
+                cx.notify();
+            }));
+
+        div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .justify_between()
+            .gap_3()
+            .w_full()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .flex()
+                    .items_start()
+                    .gap_2p5()
+                    .child(
+                        SidebarToggleButton::new()
+                            .collapsed(sidebar_collapsed)
+                            .accessibility_label("Kenar çubuğunu aç/kapat")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.sidebar_collapsed = Some(!sidebar_collapsed);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(page.title()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(page.description()),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .when(sidebar_collapsed, |row| {
+                        row.child(
+                            Button::new("header-open-palette")
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label("Ctrl+K")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.palette_open = true;
+                                    this.palette_query.update(cx, |s, cx| {
+                                        s.set_value("", window, cx);
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(layout_btn)
+                    .child(
+                        Button::new("toggle-favorite")
+                            .cursor_pointer()
+                            .outline()
+                            .small()
+                            .label(if is_fav {
+                                if is_compact { "★" } else { "★ Favoride" }
+                            } else if is_compact {
+                                "☆"
+                            } else {
+                                "☆ Favorile"
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_favorite(page, cx);
+                            })),
+                    ),
+            )
+    }
+
+    fn render_output_panel(
+        &self,
+        is_split: bool,
+        is_compact: bool,
+        viewport_h: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let status_badge = self.last_status.as_ref().map(|(is_error, label)| {
             let color = if *is_error {
                 cx.theme().danger
@@ -993,56 +1554,96 @@ impl MedCliApp {
         });
 
         let history_panel = if self.show_history {
-            Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .child(if self.history.is_empty() {
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Henüz geçmiş kaydı yok.")
-                            .into_any_element()
-                    } else {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .children(self.history.iter().enumerate().map(|(idx, entry)| {
-                                let label = format!(
-                                    "[{}] {} — {}",
-                                    entry.time,
-                                    entry.page.sidebar_label(),
-                                    entry.status
-                                );
-                                let page = entry.page;
-                                let output = entry.output.clone();
-                                let status = entry.status.clone();
-                                let is_err = entry.is_error;
-                                Button::new(SharedString::from(format!("hist-{}", idx)))
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label(label)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.active_page = page;
-                                        this.last_status = Some((is_err, status.clone().into()));
-                                        this.output_state.update(cx, |state, cx| {
-                                            state.set_value(output.clone(), window, cx);
-                                        });
-                                        cx.notify();
-                                    }))
-                            }))
-                            .into_any_element()
-                    }),
-            )
+            let panel = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(if self.history.is_empty() {
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Henüz geçmiş kaydı yok.")
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children(self.history.iter().enumerate().map(|(idx, entry)| {
+                            let label = format!(
+                                "[{}] {} — {}",
+                                entry.time,
+                                entry.page.sidebar_label(),
+                                entry.status
+                            );
+                            let page = entry.page;
+                            let output = entry.output.clone();
+                            let status = entry.status.clone();
+                            let is_err = entry.is_error;
+                            Button::new(SharedString::from(format!("hist-{}", idx)))
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.page_outputs.insert(
+                                        page,
+                                        PageOutput {
+                                            text: output.clone(),
+                                            status: Some((is_err, status.clone().into())),
+                                            output_path: None,
+                                        },
+                                    );
+                                    this.active_page = page;
+                                    this.last_status = Some((is_err, status.clone().into()));
+                                    this.last_output_path = None;
+                                    this.output_state.update(cx, |state, cx| {
+                                        state.set_value(output.clone(), window, cx);
+                                    });
+                                    cx.notify();
+                                }))
+                        }))
+                        .into_any_element()
+                });
+            Some(if is_split {
+                panel.max_h(px(180.)).overflow_y_scrollbar().into_any_element()
+            } else {
+                panel.into_any_element()
+            })
         } else {
             None
+        };
+
+        let is_output_empty = self.output_state.read(cx).value().is_empty();
+        let output_body = if is_output_empty {
+            div()
+                .w_full()
+                .when(is_split, |el| el.flex_1().min_h(px(180.)))
+                .px_3()
+                .py_4()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(self.active_page.output_placeholder())
+                .into_any_element()
+        } else if is_split {
+            div()
+                .flex_1()
+                .min_h(px(180.))
+                .w_full()
+                .child(Textarea::new(&self.output_state).readonly(true).h(relative(1.0)))
+                .into_any_element()
+        } else {
+            Textarea::new(&self.output_state)
+                .readonly(true)
+                .h(px(self.active_page.output_height_px()))
+                .into_any_element()
         };
 
         div()
@@ -1050,6 +1651,7 @@ impl MedCliApp {
             .flex_col()
             .gap_2()
             .w_full()
+            .when(is_split, |el| el.h_full().min_h_0())
             .child(self.render_cli_preview_bar(cx))
             .child(
                 div()
@@ -1061,10 +1663,11 @@ impl MedCliApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .child(
-                                Label::new("Çıktı / Log")
+                                Label::new(self.active_page.output_title())
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground),
@@ -1074,6 +1677,7 @@ impl MedCliApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_1()
                             .child(
@@ -1110,38 +1714,67 @@ impl MedCliApp {
                     ),
             )
             .children(history_panel)
-            .child(
-                Textarea::new(&self.output_state)
-                    .readonly(true)
-                    .h(px(230.)),
-            )
+            .children(self.render_visual_preview(is_split, is_compact, viewport_h, cx))
+            .children(self.render_file_action_bar(cx))
+            .child(output_body)
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(div().w(px(260.)).child(Input::new(&self.save_path).small()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(160.))
+                            .max_w(px(360.))
+                            .child(Input::new(&self.save_path).small()),
+                    )
                     .child(
                         Button::new("save-output")
                             .cursor_pointer()
                             .outline()
                             .small()
-                            .label("Dosyaya Kaydet")
+                            .label("Logu Dosyaya Kaydet")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_output(window, cx);
                             })),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("Öneri: {}", self.active_page.save_filename_hint())),
                     ),
             )
     }
 }
 
 impl Render for MedCliApp {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let viewport_w = viewport.width.as_f32();
+        let viewport_h = viewport.height.as_f32();
+        let sidebar_collapsed = self
+            .sidebar_collapsed
+            .unwrap_or(viewport_w < SIDEBAR_AUTO_COLLAPSE_PX);
+        let content_w = (viewport_w - if sidebar_collapsed { 0. } else { SIDEBAR_WIDTH_PX }).max(0.);
+        let is_compact = viewport_w < COMPACT_BREAKPOINT_PX;
+        let is_split = self
+            .split_layout
+            .unwrap_or(content_w >= SPLIT_BREAKPOINT_PX);
+        let pad = if is_compact {
+            px(16.)
+        } else if content_w >= WIDE_PADDING_BREAKPOINT_PX {
+            px(28.)
+        } else {
+            px(24.)
+        };
+
         let page = self.active_page;
         let is_fav = self.favorites.contains(&page);
         let bg = cx.theme().background;
         let fg = cx.theme().foreground;
-        let muted = cx.theme().muted_foreground;
 
         let form_content = match page {
             Page::Request => self.render_request_form(cx).into_any_element(),
@@ -1203,12 +1836,111 @@ impl Render for MedCliApp {
             Page::Cert => self.render_cert_form(cx).into_any_element(),
             Page::Unit => self.render_unit_form(cx).into_any_element(),
             Page::Gitignore => self.render_gitignore_form(cx).into_any_element(),
+            Page::Vector => self.render_vector_form(cx).into_any_element(),
         };
 
         let palette_overlay = if self.palette_open {
-            Some(self.render_command_palette(cx))
+            Some(self.render_command_palette(viewport_h, cx))
         } else {
             None
+        };
+
+        let header = self.render_header(page, is_fav, sidebar_collapsed, is_split, is_compact, cx);
+
+        let main_pane = if is_split {
+            let form_initial_w = (content_w * 0.45).clamp(360., 760.);
+            let output_initial_w = (content_w - form_initial_w).max(360.);
+            let form_panel = resizable_panel()
+                .size(px(form_initial_w))
+                .size_range(px(340.)..px(960.))
+                .child(
+                    div()
+                        .size_full()
+                        .min_w_0()
+                        .overflow_y_scrollbar()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_4()
+                                .w_full()
+                                .p(pad)
+                                .child(form_content),
+                        ),
+                );
+            let output_panel = resizable_panel()
+                .size(px(output_initial_w))
+                .size_range(px(360.)..px(2400.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .size_full()
+                        .min_w_0()
+                        .min_h_0()
+                        .p(pad)
+                        .child(self.render_output_panel(true, is_compact, viewport_h, cx)),
+                );
+
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .min_h_0()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex_none()
+                        .px(pad)
+                        .pt(px(20.))
+                        .pb(px(16.))
+                        .child(header),
+                )
+                .child(Separator::horizontal())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(
+                            h_resizable("main-split")
+                                .child(form_panel)
+                                .child(output_panel),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            let output_section = self.render_output_panel(false, is_compact, viewport_h, cx);
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scrollbar()
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_5()
+                                .p(pad)
+                                .w_full()
+                                .when(content_w >= SPLIT_BREAKPOINT_PX, |el| {
+                                    el.max_w(px(1160.))
+                                })
+                                .child(header)
+                                .child(Separator::horizontal())
+                                .child(form_content)
+                                .child(Separator::horizontal())
+                                .child(output_section),
+                        ),
+                )
+                .into_any_element()
         };
 
         div()
@@ -1232,62 +1964,8 @@ impl Render for MedCliApp {
                     cx.notify();
                 }
             }))
-            .child(self.render_sidebar(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scrollbar()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_5()
-                            .p_6()
-                            .max_w(px(960.))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_start()
-                                    .justify_between()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .text_2xl()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child(page.title()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(muted)
-                                                    .child(page.description()),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new("toggle-favorite")
-                                            .cursor_pointer()
-                                            .outline()
-                                            .small()
-                                            .label(if is_fav { "★ Favoride" } else { "☆ Favorile" })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.toggle_favorite(page, cx);
-                                            })),
-                                    ),
-                            )
-                            .child(Separator::horizontal())
-                            .child(form_content)
-                            .child(Separator::horizontal())
-                            .child(self.render_output_panel(cx)),
-                    ),
-            )
+            .child(self.render_sidebar(sidebar_collapsed, cx))
+            .child(main_pane)
             .children(palette_overlay)
     }
 }
@@ -1309,8 +1987,9 @@ fn main() {
                     size(px(1240.), px(860.)),
                     cx,
                 ))),
+                window_min_size: Some(size(px(480.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("med-cli-rs — 59 Araçlı Masaüstü Kutusu".into()),
+                    title: Some("med-cli-rs — 60 Araçlı Masaüstü Kutusu".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

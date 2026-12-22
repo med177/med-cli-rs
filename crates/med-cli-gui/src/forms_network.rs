@@ -46,7 +46,7 @@ impl MedCliApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
-                    .child(div().flex().gap_2().children(methods.into_iter().map(
+                    .child(div().flex().flex_wrap().gap_2().children(methods.into_iter().map(
                         |method| {
                             let is_active = method == current_method;
                             let id = format!("method-{}", method.as_str());
@@ -110,8 +110,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Host / IP Adresi",
                         Input::new(&self.ping_host),
                         cx,
@@ -160,8 +161,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Host / IP Adresi",
                         Input::new(&self.port_host),
                         cx,
@@ -252,8 +254,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Alan Adı",
                         Input::new(&self.dns_domain),
                         cx,
@@ -324,8 +327,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Alan Adı",
                         Input::new(&self.tls_host),
                         cx,
@@ -454,8 +458,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Alan Adı veya IP",
                         Input::new(&self.whois_query),
                         cx,
@@ -498,8 +503,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Bind Adresi",
                         Input::new(&self.serve_bind),
                         cx,
@@ -730,6 +736,7 @@ impl MedCliApp {
                         res.path.display(),
                         format_bytes(res.bytes)
                     );
+                    this.last_output_path = Some(res.path);
                     this.set_output(false, "İndirildi", msg, window, cx);
                 }
                 Err(err) => this.set_output(true, "İndirme Hatası", err.to_string(), window, cx),

@@ -23,6 +23,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
                     .child(div().w(px(160.)).child(self.form_field(
                         "Toplam İstek",
@@ -94,8 +95,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "MAC Adresi (biçimlendirmek için)",
                         Input::new(&self.mac_input),
                         cx,
@@ -109,6 +111,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_1()
                     .child(
@@ -234,8 +237,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Secret / Salt",
                         Input::new(&self.crypto_secret),
                         cx,

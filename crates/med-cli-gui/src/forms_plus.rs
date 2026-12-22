@@ -99,8 +99,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(140.)).child(self.form_field(
                         "Değer",
                         Input::new(&self.unit_value),
                         cx,

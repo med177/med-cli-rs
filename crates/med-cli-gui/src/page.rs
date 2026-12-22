@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     // Ağ & Güvenlik (17)
     Request,
@@ -64,6 +64,7 @@ pub enum Page {
     Cert,
     Unit,
     Gitignore,
+    Vector,
 }
 
 impl Page {
@@ -106,7 +107,7 @@ impl Page {
         Page::Clip,
     ];
 
-    pub const DEVTOOLS_PAGES: [Page; 26] = [
+    pub const DEVTOOLS_PAGES: [Page; 27] = [
         Page::Json,
         Page::Encode,
         Page::Jwt,
@@ -133,6 +134,7 @@ impl Page {
         Page::Cert,
         Page::Unit,
         Page::Gitignore,
+        Page::Vector,
     ];
 
     pub fn all_pages() -> Vec<Page> {
@@ -206,6 +208,7 @@ impl Page {
             Page::Cert => "cert",
             Page::Unit => "unit",
             Page::Gitignore => "gitignore",
+            Page::Vector => "vector",
         }
     }
 
@@ -284,6 +287,7 @@ impl Page {
             Page::Cert => "Yerel Sertifika İnceleyici",
             Page::Unit => "Birim Dönüştürücü",
             Page::Gitignore => ".gitignore Üretici",
+            Page::Vector => "Vektör DB (Qdrant)",
         }
     }
 
@@ -348,6 +352,7 @@ impl Page {
             Page::Cert => "PEM/CRT İncele",
             Page::Unit => "Birim Çevirici",
             Page::Gitignore => ".gitignore",
+            Page::Vector => "Vektör DB",
         }
     }
 
@@ -412,6 +417,7 @@ impl Page {
             Page::Cert => IconName::FileBadge,
             Page::Unit => IconName::Ruler,
             Page::Gitignore => IconName::FileCode,
+            Page::Vector => IconName::Database,
         }
     }
 
@@ -476,6 +482,120 @@ impl Page {
             Page::Cert => "Diskteki .pem/.crt/.der X.509 sertifikalarını çevrimdışı çözümleyin.",
             Page::Unit => "Veri boyutu, süre, uzunluk ve sıcaklık birimleri arasında dönüşüm yapın.",
             Page::Gitignore => "Farklı diller ve işletim sistemleri için hazır .gitignore şablonları üretin.",
+            Page::Vector => "Qdrant REST okuma/yazma, çevrimdışı chunking ve OpenAI uyumlu embedding işlemleri.",
+        }
+    }
+
+    pub fn output_title(self) -> &'static str {
+        match self {
+            Page::Request => "HTTP Yanıtı",
+            Page::Ping => "Ping Sonucu",
+            Page::Port => "Port Durumları",
+            Page::Download => "İndirme Sonucu",
+            Page::Dns => "DNS Kayıtları",
+            Page::Tls => "Sertifika Bilgileri",
+            Page::Headers => "Başlık & Yönlendirme Raporu",
+            Page::Ip => "Ağ Bilgileri",
+            Page::Subnet => "Alt Ağ Hesabı",
+            Page::Whois => "WHOIS Kaydı",
+            Page::Serve => "Sunucu Günlüğü",
+            Page::Bench => "Benchmark Sonuçları",
+            Page::Lookup => "Sözlük Sonucu",
+            Page::Mac => "MAC Çıktısı",
+            Page::Probe => "URL Sağlık Raporu",
+            Page::Ws => "WebSocket Mesajları",
+            Page::Crypto => "Kripto Çıktısı",
+            Page::Copy => "Kopyalama Sonucu",
+            Page::Hash => "Hash Özeti",
+            Page::Search => "Arama Sonuçları",
+            Page::Du => "Disk Boyut Raporu",
+            Page::Archive => "Arşiv Sonucu",
+            Page::Dedup => "Tekrarlayan Dosya Raporu",
+            Page::Rename => "Adlandırma Planı / Sonucu",
+            Page::Watch => "Dosya Olayları",
+            Page::Sysinfo => "Sistem Özeti",
+            Page::Env => ".env Kontrol Raporu",
+            Page::Eol => "Satır Sonu Raporu",
+            Page::Loc => "Satır Sayım Tablosu",
+            Page::Split => "Bölme / Birleştirme Sonucu",
+            Page::Ps => "Süreç Listesi",
+            Page::Clean => "Temizlik Raporu",
+            Page::Clip => "Pano İçeriği",
+            Page::Json => "JSON Çıktısı",
+            Page::Encode => "Dönüştürülmüş Metin",
+            Page::Jwt => "Çözümlenmiş JWT",
+            Page::JwtSign => "İmza / Token Çıktısı",
+            Page::Gen => "Üretilen Değerler",
+            Page::Time => "Zaman Dönüşümü",
+            Page::Regex => "Regex Eşleşmeleri",
+            Page::Diff => "Fark Görünümü (Diff)",
+            Page::Convert => "Dönüşüm Sonucu",
+            Page::Cron => "Cron Açıklaması",
+            Page::Format => "Dönüştürülmüş Veri",
+            Page::Qr => "QR Kod Özeti",
+            Page::Mock => "Üretilen Veri",
+            Page::Jq => "Sorgu Sonucu",
+            Page::Sql => "Formatlanmış SQL",
+            Page::Curl => "Oluşturulan Komut",
+            Page::Escape => "Escape / Unescape Çıktısı",
+            Page::Text => "Metin Çıktısı",
+            Page::Md => "HTML Çıktısı",
+            Page::Chmod => "İzin Açıklaması",
+            Page::Semver => "Sürüm Karşılaştırması",
+            Page::Hexdump => "HEX Dump Çıktısı",
+            Page::Url => "Ayrıştırılmış URL",
+            Page::Cert => "Yerel Sertifika Bilgileri",
+            Page::Unit => "Birim Dönüşümü",
+            Page::Gitignore => ".gitignore İçeriği",
+            Page::Vector => "Qdrant / Embedding Çıktısı",
+        }
+    }
+
+    pub fn output_placeholder(self) -> &'static str {
+        match self {
+            Page::Request => "HTTP durum kodu ve yanıt gövdesi burada görünecek...",
+            Page::Qr => "QR kod üretildiğinde önizleme yukarıda, dosya yolu özeti burada görünecek...",
+            Page::Diff => "İki metin veya dosyayı karşılaştırdığınızda renkli farklar yukarıda görünecek...",
+            Page::Convert => "Sayı tabanı veya renk dönüşüm sonucu burada görünecek...",
+            Page::Serve => "Sunucu başlatıldığında durum ve istek günlüğü burada görünecek...",
+            Page::Json | Page::Format | Page::Jq => "Formatlanmış/dönüştürülmüş veri burada görünecek...",
+            Page::Vector => "Qdrant yanıtı, chunk JSONL veya embedding vektörleri burada görünecek...",
+            Page::Hexdump => "Dosyanın offset, HEX ve ASCII dökümü burada görünecek...",
+            Page::Md => "Üretilen HTML kodu burada görünecek...",
+            Page::Ps | Page::Loc | Page::Du => "Tablo raporu burada görünecek...",
+            _ => "Bu araç çalıştırıldığında çıktı burada görünecek...",
+        }
+    }
+
+    pub fn output_height_px(self) -> f32 {
+        match self {
+            Page::Qr => 104.,
+            Page::Chmod | Page::Semver | Page::Unit | Page::Lookup | Page::Eol | Page::Subnet => {
+                130.
+            }
+            Page::Request
+            | Page::Whois
+            | Page::Json
+            | Page::Format
+            | Page::Hexdump
+            | Page::Diff
+            | Page::Ps
+            | Page::Search
+            | Page::Jwt
+            | Page::Vector => 270.,
+            _ => 190.,
+        }
+    }
+
+    pub fn save_filename_hint(self) -> &'static str {
+        match self {
+            Page::Json | Page::Jq | Page::Jwt | Page::Vector => "./cikti.json",
+            Page::Md => "./cikti.html",
+            Page::Sql => "./sorgu.sql",
+            Page::Gitignore => "./.gitignore",
+            Page::Format => "./veri.out",
+            Page::Mock => "./mock.txt",
+            _ => "./log.txt",
         }
     }
 }

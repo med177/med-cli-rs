@@ -82,7 +82,7 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().gap_2().children(
+                            .child(div().flex().flex_wrap().gap_2().children(
                                 [HashAlgorithm::Sha256, HashAlgorithm::Md5]
                                     .into_iter()
                                     .map(|a| {
@@ -195,8 +195,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.path_field(
+                    .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-search-root",
                         "Başlangıç Dizini",
                         &self.search_root,
@@ -212,13 +213,14 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Dosya Adı İçeriği (opsiyonel)",
                         Input::new(&self.search_name),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Dosya İçi Metin (opsiyonel)",
                         Input::new(&self.search_content),
                         cx,
@@ -264,8 +266,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.path_field(
+                    .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-du-path",
                         "Dizin veya Dosya Yolu",
                         &self.du_path,
@@ -408,13 +411,14 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Ön Ek (prefix)",
                         Input::new(&self.rename_prefix),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Son Ek (suffix)",
                         Input::new(&self.rename_suffix),
                         cx,
@@ -423,13 +427,14 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Bul",
                         Input::new(&self.rename_find),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Değiştir",
                         Input::new(&self.rename_replace),
                         cx,
@@ -448,6 +453,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_2()
                     .child(
@@ -496,6 +502,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
                     .child(div().w(px(160.)).child(self.form_field(
                         "Aralık (ms)",
@@ -576,6 +583,8 @@ impl MedCliApp {
             );
             return;
         }
+        let abs_dest = med_cli_rs::resolve_absolute_path(std::path::Path::new(&destination));
+        self.last_output_path = Some(abs_dest);
         self.run_blocking_task(
             "Kopyalanıyor...",
             "Tamamlandı",
@@ -756,6 +765,8 @@ impl MedCliApp {
             );
             return;
         }
+        let abs_dest = med_cli_rs::resolve_absolute_path(std::path::Path::new(&dest));
+        self.last_output_path = Some(abs_dest);
         self.run_blocking_task(
             "Arşiv işleniyor...",
             "Tamamlandı",

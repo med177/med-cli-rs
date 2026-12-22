@@ -1,6 +1,6 @@
 pub mod tools;
 
-pub use tools::resolve_text_or_file;
+pub use tools::{resolve_absolute_path, resolve_text_or_file};
 
 pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
@@ -13,8 +13,9 @@ pub use tools::devtools::{
     PasswordOptions, TimeResult,
 };
 pub use tools::devtools_extra::{
-    run_convert_color, run_convert_number, run_cron_explain, run_diff_files, run_diff_texts,
-    run_format_convert, run_mock, run_qr, run_regex_test, DataFormat, MockKind,
+    parse_color_to_rgb, run_convert_color, run_convert_number, run_cron_explain, run_diff_files,
+    run_diff_texts, run_format_convert, run_mock, run_qr, run_qr_detailed, run_regex_test,
+    DataFormat, MockKind, QrPreview,
 };
 pub use tools::devtools_more::{
     run_chmod, run_curl_parse, run_escape, run_hexdump_bytes, run_hexdump_file, run_jq,
@@ -51,6 +52,16 @@ pub use tools::network_more::{
     constant_time_eq, format_bench_report, hmac_sha256, run_bench, run_hmac_sha256_hex, run_lookup,
     run_mac_format, run_mac_generate, run_password_strength, run_pbkdf2_sha256_hex, run_probe,
     run_ws_send, BenchReport,
+};
+pub use tools::vector::{
+    chunk_text, cosine_similarity, deterministic_uuid_from_seed, embed_texts, format_chunks_jsonl,
+    format_vector_json, format_vector_pretty, is_valid_uuid, normalize_embeddings_url,
+    normalize_qdrant_url, parse_float_vector, parse_points_input, parse_single_vector_id,
+    parse_vector_ids, qdrant_collection_exists, qdrant_collection_info, qdrant_create_collection,
+    qdrant_delete_collection, qdrant_delete_points, qdrant_get_points, qdrant_ingest_text,
+    qdrant_list_collections, qdrant_scroll_points, qdrant_search, qdrant_search_text,
+    qdrant_upsert_points, EmbeddingConfig, IngestReport, QdrantConfig, TextChunk, VectorDistance,
+    VectorId, VectorPoint, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_QDRANT_URL,
 };
 
 #[cfg(test)]
@@ -580,6 +591,98 @@ mod tests {
         )?;
         assert_eq!(loaded, "dosyadan okundu");
         fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn vector_url_normalization_and_ids() -> Result<()> {
+        assert_eq!(normalize_qdrant_url(""), DEFAULT_QDRANT_URL);
+        assert_eq!(
+            normalize_qdrant_url("http://127.0.0.1:6333///"),
+            "http://127.0.0.1:6333"
+        );
+        assert_eq!(
+            normalize_embeddings_url("http://localhost:11434"),
+            "http://localhost:11434/v1/embeddings"
+        );
+        assert_eq!(
+            normalize_embeddings_url("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1/embeddings"
+        );
+        assert_eq!(
+            normalize_embeddings_url("http://localhost:11434/v1/embeddings"),
+            "http://localhost:11434/v1/embeddings"
+        );
+
+        let uuid1 = deterministic_uuid_from_seed("doc-1");
+        let uuid2 = deterministic_uuid_from_seed("doc-1");
+        assert_eq!(uuid1, uuid2);
+        assert!(is_valid_uuid(&uuid1));
+        assert!(!is_valid_uuid("not-a-uuid"));
+
+        let ids = parse_vector_ids("42, ozel-id, 550e8400-e29b-41d4-a716-446655440000")?;
+        assert_eq!(ids.len(), 3);
+        assert_eq!(ids[0], VectorId::Number(42));
+        match &ids[1] {
+            VectorId::String(s) => assert!(is_valid_uuid(s)),
+            VectorId::Number(_) => anyhow::bail!("ozel-id UUID string olmalıydı"),
+        }
+        assert_eq!(
+            ids[2],
+            VectorId::String("550e8400-e29b-41d4-a716-446655440000".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn vector_chunking_handles_turkish_utf8_and_overlap() -> Result<()> {
+        let sample = "Türkçe metin parçalama testi: ğüşiöç karakterleri güvenli bölünmeli ve örtüşme düzgün çalışmalı.";
+        let chunks = chunk_text(sample, 32, 8, Some("not.md"))?;
+        assert!(chunks.len() >= 3);
+        for (i, c) in chunks.iter().enumerate() {
+            assert_eq!(c.index, i);
+            assert!(is_valid_uuid(&c.id));
+            assert_eq!(c.source.as_deref(), Some("not.md"));
+            assert!(!c.text.is_empty());
+        }
+        let jsonl = format_chunks_jsonl(&chunks)?;
+        assert_eq!(jsonl.lines().count(), chunks.len());
+        assert!(chunk_text("deneme", 0, 0, None).is_err());
+        assert!(chunk_text("deneme", 10, 10, None).is_err());
+        assert!(chunk_text("   ", 10, 2, None)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn vector_points_parsing_and_cosine() -> Result<()> {
+        let wrapped = r#"{"points":[{"id":1,"vector":[1.0,0.0],"payload":{"a":1}},{"id":"dok-2","vector":[0.0,1.0]}]}"#;
+        let pts = parse_points_input(wrapped)?;
+        assert_eq!(pts.len(), 2);
+        assert_eq!(pts[0].id, VectorId::Number(1));
+        assert!(matches!(pts[1].id, VectorId::String(ref s) if is_valid_uuid(s)));
+
+        let jsonl = r#"{"id":10,"vector":[0.5,0.5]}
+{"id":11,"vector":[0.1,0.9],"payload":{"tag":"test"}}"#;
+        assert_eq!(parse_points_input(jsonl)?.len(), 2);
+
+        // Windows PowerShell / Notepad UTF-8 BOM desteği
+        let with_bom = "\u{feff}[{\"id\":7,\"vector\":[0.2,0.8]}]";
+        assert_eq!(parse_points_input(with_bom)?[0].id, VectorId::Number(7));
+
+        // Vektör boyut uyuşmazlığı
+        let mismatch = r#"[{"id":1,"vector":[1.0,0.0]},{"id":2,"vector":[1.0,0.0,0.0]}]"#;
+        assert!(parse_points_input(mismatch).is_err());
+
+        let v = parse_float_vector("[1, 0, -1.5]")?;
+        assert_eq!(v, vec![1.0, 0.0, -1.5]);
+        assert_eq!(parse_float_vector("0.5, 0.25")?, vec![0.5, 0.25]);
+        assert!(parse_float_vector("abc").is_err());
+
+        let sim_same = cosine_similarity(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0])?;
+        assert!((sim_same - 1.0).abs() < 1e-6);
+        let sim_orth = cosine_similarity(&[1.0, 0.0], &[0.0, 1.0])?;
+        assert!(sim_orth.abs() < 1e-6);
+        assert!(cosine_similarity(&[1.0], &[1.0, 2.0]).is_err());
         Ok(())
     }
 }

@@ -9,9 +9,33 @@ pub mod files_more;
 pub mod network;
 pub mod network_extra;
 pub mod network_more;
+pub mod vector;
 
 use anyhow::Result;
 use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Verilen yolu mümkünse tam (mutlak) yola çevirir.
+/// Kullanıcıya kaydedilen dosyanın tam olarak nerede olduğunu göstermek için kullanılır.
+pub fn resolve_absolute_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = fs::canonicalize(path) {
+        #[cfg(target_os = "windows")]
+        {
+            let s = canon.to_string_lossy();
+            if let Some(stripped) = s.strip_prefix(r"\\?\") {
+                return PathBuf::from(stripped);
+            }
+        }
+        return canon;
+    }
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => cwd.join(path),
+        Err(_) => path.to_path_buf(),
+    }
+}
 
 /// Metin parametresi veya dosya yolundan girdi içeriğini okur.
 /// Dosya yolu verilirse öncelikle dosyadan UTF-8 olarak okunur.

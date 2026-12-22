@@ -146,6 +146,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .children(kinds.into_iter().map(|k| {
                         let btn = Button::new(SharedString::from(format!("esc-{}", k.as_str())))
@@ -173,6 +174,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_1()
                     .child(
@@ -397,13 +399,14 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Sürüm (ör. 1.5.3)",
                         Input::new(&self.semver_left),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
                         "Sürüm veya Aralık (ör. ^1.2.0)",
                         Input::new(&self.semver_right),
                         cx,
@@ -437,8 +440,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.path_field(
+                    .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-hexdump-file",
                         "Dosya Yolu",
                         &self.hexdump_file,

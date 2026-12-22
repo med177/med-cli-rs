@@ -5,9 +5,10 @@ use qrcode::QrCode;
 use regex::RegexBuilder;
 use serde_json::{Map, Value};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::tools::devtools::{format_unix_utc, run_time_now};
+use crate::tools::resolve_absolute_path;
 
 // ---------- Regex Test Edici ----------
 
@@ -171,10 +172,11 @@ pub fn run_convert_number(input: &str) -> Result<String> {
     ))
 }
 
-pub fn run_convert_color(input: &str) -> Result<String> {
+/// Renk dizesini (`#hex`, `rgb(...)`, `hsl(...)`) `(r, g, b)` üçlüsüne çözer.
+pub fn parse_color_to_rgb(input: &str) -> Result<(u8, u8, u8)> {
     let s = input.trim();
-    let (r, g, b) = if let Some(hex) = s.strip_prefix('#') {
-        parse_hex_rgb(hex)?
+    if let Some(hex) = s.strip_prefix('#') {
+        parse_hex_rgb(hex)
     } else if let Some(inner) = s
         .to_ascii_lowercase()
         .strip_prefix("rgb(")
@@ -184,11 +186,11 @@ pub fn run_convert_color(input: &str) -> Result<String> {
         if parts.len() != 3 {
             anyhow::bail!("RGB biçimi: rgb(255, 128, 0)");
         }
-        (
+        Ok((
             parts[0].trim().parse::<u8>()?,
             parts[1].trim().parse::<u8>()?,
             parts[2].trim().parse::<u8>()?,
-        )
+        ))
     } else if let Some(inner) = s
         .to_ascii_lowercase()
         .strip_prefix("hsl(")
@@ -201,10 +203,14 @@ pub fn run_convert_color(input: &str) -> Result<String> {
         let h: f64 = parts[0].trim().parse()?;
         let sat: f64 = parts[1].trim().trim_end_matches('%').parse::<f64>()? / 100.0;
         let l: f64 = parts[2].trim().trim_end_matches('%').parse::<f64>()? / 100.0;
-        hsl_to_rgb(h, sat.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+        Ok(hsl_to_rgb(h, sat.clamp(0.0, 1.0), l.clamp(0.0, 1.0)))
     } else {
-        parse_hex_rgb(s)?
-    };
+        parse_hex_rgb(s)
+    }
+}
+
+pub fn run_convert_color(input: &str) -> Result<String> {
+    let (r, g, b) = parse_color_to_rgb(input)?;
 
     let (h, sat, l) = rgb_to_hsl(r, g, b);
     Ok(format!(
@@ -586,15 +592,30 @@ fn escape_csv_cell(s: &str) -> String {
     }
 }
 
-// ---------- QR Kod Üretici (Unicode terminal + opsiyonel SVG dosyası) ----------
+// ---------- QR Kod Üretici (Unicode terminal + vektör matris + opsiyonel SVG) ----------
 
-pub fn run_qr(content: &str, svg_output: Option<&str>) -> Result<String> {
+#[derive(Debug, Clone)]
+pub struct QrPreview {
+    pub width: usize,
+    pub modules: Vec<bool>,
+    pub saved_path: Option<PathBuf>,
+    pub ascii: String,
+}
+
+pub fn run_qr_detailed(content: &str, svg_output: Option<&str>) -> Result<QrPreview> {
     let text = content.trim();
     if text.is_empty() {
         anyhow::bail!("Lütfen QR kod için bir metin veya URL girin.");
     }
     let code = QrCode::new(text.as_bytes())
         .map_err(|e| anyhow::anyhow!("QR kod üretilemedi: {}", e))?;
+
+    let width = code.width();
+    let modules: Vec<bool> = code
+        .to_colors()
+        .into_iter()
+        .map(|c| c == qrcode::Color::Dark)
+        .collect();
 
     let ascii = code
         .render::<char>()
@@ -604,10 +625,10 @@ pub fn run_qr(content: &str, svg_output: Option<&str>) -> Result<String> {
         .light_color(' ')
         .build();
 
-    if let Some(path_str) = svg_output.map(str::trim).filter(|s| !s.is_empty()) {
+    let saved_path = if let Some(path_str) = svg_output.map(str::trim).filter(|s| !s.is_empty()) {
         let svg_data = code
             .render()
-            .min_dimensions(240, 240)
+            .min_dimensions(320, 320)
             .dark_color(svg::Color("#000000"))
             .light_color(svg::Color("#ffffff"))
             .build();
@@ -618,13 +639,29 @@ pub fn run_qr(content: &str, svg_output: Option<&str>) -> Result<String> {
             }
         }
         fs::write(out_path, svg_data)?;
+        Some(resolve_absolute_path(out_path))
+    } else {
+        None
+    };
+
+    Ok(QrPreview {
+        width,
+        modules,
+        saved_path,
+        ascii,
+    })
+}
+
+pub fn run_qr(content: &str, svg_output: Option<&str>) -> Result<String> {
+    let preview = run_qr_detailed(content, svg_output)?;
+    if let Some(path) = preview.saved_path {
         Ok(format!(
             "✓ QR SVG kaydedildi: {}\n\n{}",
-            out_path.display(),
-            ascii
+            path.display(),
+            preview.ascii
         ))
     } else {
-        Ok(ascii)
+        Ok(preview.ascii)
     }
 }
 

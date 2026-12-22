@@ -217,9 +217,10 @@ pub async fn run_download(url: &str, output: &str) -> Result<DownloadResult> {
 
     let bytes = response.bytes().await?;
     fs::write(&target_path, &bytes)?;
+    let abs_path = crate::tools::resolve_absolute_path(&target_path);
 
     Ok(DownloadResult {
-        path: target_path,
+        path: abs_path,
         bytes: bytes.len() as u64,
         status_display,
     })

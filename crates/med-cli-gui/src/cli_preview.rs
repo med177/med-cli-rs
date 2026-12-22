@@ -329,6 +329,23 @@ impl MedCliApp {
                 "med-cli-rs gitignore {}",
                 q(&self.gitignore_templates.read(cx).value())
             ),
+            Page::Vector => {
+                let mut cmd = format!(
+                    "med-cli-rs vector --url {} search {} --limit {}",
+                    q(&self.vec_qdrant_url.read(cx).value()),
+                    q(&self.vec_collection.read(cx).value()),
+                    self.vec_limit.read(cx).value().trim()
+                );
+                let model = self.vec_embed_model.read(cx).value();
+                if !model.trim().is_empty() {
+                    cmd.push_str(&format!(
+                        " --embed-url {} --embed-model {} --text '<sorgu>'",
+                        q(&self.vec_embed_url.read(cx).value()),
+                        q(&model)
+                    ));
+                }
+                cmd
+            }
         }
     }
 }

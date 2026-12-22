@@ -159,8 +159,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(200.)).child(self.form_field(
                         "Hedef (bölmede klasör, birleştirmede dosya)",
                         Input::new(&self.split_dest),
                         cx,
@@ -174,6 +175,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_1()
                     .child(
@@ -240,8 +242,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Süreç Adı Filtresi (opsiyonel)",
                         Input::new(&self.ps_filter),
                         cx,

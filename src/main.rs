@@ -17,9 +17,15 @@ use med_cli_rs::{
     run_regex_test, run_request, run_search, run_semver_compare, run_serve, run_split_file,
     run_sql_format, run_subnet, run_sysinfo, run_text_tool, run_time_from_datetime,
     run_time_from_timestamp, run_time_now, run_tls_check, run_unit_convert, run_url_parse,
-    run_watch_polling, run_whois, run_ws_send, ArchiveAction, DataFormat, DnsRecordType,
-    EncodeAction, EncodeKind, EolMode, EscapeKind, HashAlgorithm, HttpMethod, JsonAction, MockKind,
-    PasswordOptions, RenameOptions, SearchOptions, TextAction,
+    run_watch_polling, run_whois, run_ws_send, chunk_text, embed_texts, format_chunks_jsonl,
+    format_vector_json, parse_float_vector, parse_points_input, parse_vector_ids,
+    qdrant_collection_info, qdrant_create_collection, qdrant_delete_collection,
+    qdrant_delete_points, qdrant_get_points, qdrant_ingest_text, qdrant_list_collections,
+    qdrant_scroll_points, qdrant_search, qdrant_search_text, qdrant_upsert_points, ArchiveAction,
+    DataFormat, DnsRecordType, EmbeddingConfig, EncodeAction, EncodeKind, EolMode, EscapeKind,
+    HashAlgorithm, HttpMethod, JsonAction, MockKind, PasswordOptions, QdrantConfig, RenameOptions,
+    SearchOptions, TextAction, VectorDistance, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL,
+    DEFAULT_QDRANT_URL,
 };
 use std::path::PathBuf;
 use tokio::sync::watch;
@@ -390,6 +396,17 @@ enum Commands {
     Gitignore {
         templates: String,
     },
+    /// Qdrant vektör DB ve OpenAI uyumlu embedding işlemleri
+    Vector {
+        /// Qdrant REST URL (varsayılan: QDRANT_URL veya http://localhost:6333)
+        #[clap(long, global = true)]
+        url: Option<String>,
+        /// Qdrant API anahtarı (varsayılan: QDRANT_API_KEY)
+        #[clap(long, global = true)]
+        api_key: Option<String>,
+        #[clap(subcommand)]
+        target: Box<VectorTarget>,
+    },
     Completions {
         shell: Shell,
     },
@@ -465,9 +482,180 @@ enum JwtSignTarget {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+#[derive(Subcommand)]
+enum VectorTarget {
+    /// Qdrant'taki koleksiyonları listeler
+    Collections,
+    /// Bir koleksiyonun detay bilgisini getirir
+    Info { collection: String },
+    /// Yeni koleksiyon oluşturur
+    Create {
+        collection: String,
+        #[clap(short = 's', long)]
+        size: usize,
+        #[clap(short = 'd', long, value_enum, default_value = "cosine")]
+        distance: VectorDistance,
+    },
+    /// Koleksiyonu siler
+    DeleteCollection { collection: String },
+    /// JSON veya JSONL vektör noktalarını koleksiyona yazar (upsert)
+    Upsert {
+        collection: String,
+        input: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+        #[clap(long, default_value = "100")]
+        batch_size: usize,
+    },
+    /// ID ile noktaları okur
+    Get {
+        collection: String,
+        #[clap(long)]
+        ids: String,
+        #[clap(long)]
+        with_vector: bool,
+    },
+    /// Koleksiyondaki noktaları sayfalı listeler
+    Scroll {
+        collection: String,
+        #[clap(short, long, default_value = "10")]
+        limit: usize,
+        #[clap(long)]
+        offset: Option<String>,
+        #[clap(long)]
+        filter: Option<String>,
+        #[clap(long)]
+        with_vector: bool,
+    },
+    /// ID ile noktaları siler
+    DeletePoints {
+        collection: String,
+        #[clap(long)]
+        ids: String,
+    },
+    /// Vektör veya metin (OpenAI uyumlu embedding) ile benzerlik araması yapar
+    Search(Box<VectorSearchArgs>),
+    /// OpenAI uyumlu API ile metni vektöre (embedding) dönüştürür
+    Embed {
+        text: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+        #[clap(long)]
+        embed_url: Option<String>,
+        #[clap(long)]
+        embed_model: Option<String>,
+        #[clap(long)]
+        embed_key: Option<String>,
+    },
+    /// Metni çevrimdışı olarak parçalara (chunk) böler ve JSONL üretir
+    Chunk {
+        text: Option<String>,
+        #[clap(short, long)]
+        file: Option<String>,
+        #[clap(long, default_value = "800")]
+        chunk_size: usize,
+        #[clap(long, default_value = "100")]
+        overlap: usize,
+        #[clap(long)]
+        source: Option<String>,
+        #[clap(short, long)]
+        output: Option<String>,
+    },
+    /// Metni chunk'layıp OpenAI uyumlu embedding alır ve Qdrant'a yükler
+    Ingest(Box<VectorIngestArgs>),
+}
+
+#[derive(clap::Args)]
+struct VectorSearchArgs {
+    collection: String,
+    #[clap(long)]
+    vector: Option<String>,
+    #[clap(long)]
+    text: Option<String>,
+    #[clap(short, long, default_value = "5")]
+    limit: usize,
+    #[clap(long)]
+    filter: Option<String>,
+    #[clap(long)]
+    with_vector: bool,
+    #[clap(long)]
+    embed_url: Option<String>,
+    #[clap(long)]
+    embed_model: Option<String>,
+    #[clap(long)]
+    embed_key: Option<String>,
+}
+
+#[derive(clap::Args)]
+struct VectorIngestArgs {
+    collection: String,
+    text: Option<String>,
+    #[clap(short, long)]
+    file: Option<String>,
+    #[clap(long)]
+    source: Option<String>,
+    #[clap(long, default_value = "800")]
+    chunk_size: usize,
+    #[clap(long, default_value = "100")]
+    overlap: usize,
+    #[clap(long, default_value = "32")]
+    batch_size: usize,
+    #[clap(long)]
+    auto_create: bool,
+    #[clap(short = 'd', long, value_enum, default_value = "cosine")]
+    distance: VectorDistance,
+    #[clap(long)]
+    embed_url: Option<String>,
+    #[clap(long)]
+    embed_model: Option<String>,
+    #[clap(long)]
+    embed_key: Option<String>,
+}
+
+fn resolve_qdrant_config(url: Option<String>, api_key: Option<String>) -> QdrantConfig {
+    let resolved_url = url
+        .or_else(|| std::env::var("QDRANT_URL").ok())
+        .unwrap_or_else(|| DEFAULT_QDRANT_URL.to_string());
+    let resolved_key = api_key.or_else(|| std::env::var("QDRANT_API_KEY").ok());
+    QdrantConfig::new(resolved_url, resolved_key)
+}
+
+fn resolve_embedding_config(
+    embed_url: Option<String>,
+    embed_model: Option<String>,
+    embed_key: Option<String>,
+) -> Result<EmbeddingConfig> {
+    let resolved_url = embed_url
+        .or_else(|| std::env::var("EMBEDDING_URL").ok())
+        .unwrap_or_else(|| DEFAULT_EMBEDDING_URL.to_string());
+    let resolved_model = embed_model
+        .or_else(|| std::env::var("EMBEDDING_MODEL").ok())
+        .unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string());
+    let resolved_key = embed_key
+        .or_else(|| std::env::var("EMBEDDING_API_KEY").ok())
+        .or_else(|| std::env::var("OPENAI_API_KEY").ok());
+    EmbeddingConfig::new(resolved_url, resolved_model, resolved_key)
+}
+
+fn main() -> Result<()> {
+    // Windows debug derlemelerinde 60 alt komutlu clap derive ağacı varsayılan 1 MB stack'i aşabiliyor.
+    #[cfg(all(debug_assertions, windows))]
+    let cli = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(Cli::parse)
+        .map_err(|e| anyhow::anyhow!("Argüman ayrıştırma thread'i başlatılamadı: {}", e))?
+        .join()
+        .map_err(|_| anyhow::anyhow!("Argüman ayrıştırma sırasında beklenmeyen hata oluştu."))?;
+    #[cfg(not(all(debug_assertions, windows)))]
     let cli = Cli::parse();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(dispatch_cli(cli))
+}
+
+async fn dispatch_cli(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Copy { source, destination, recursive } => {
             println!("{}", run_copy(&source, &destination, recursive)?);
@@ -726,9 +914,218 @@ async fn main() -> Result<()> {
         Commands::Cert { file } => println!("{}", run_cert_inspect(&file)?),
         Commands::Unit { value, from, to } => println!("{}", run_unit_convert(value, &from, &to)?),
         Commands::Gitignore { templates } => println!("{}", run_gitignore(&templates)?),
+        Commands::Vector {
+            url,
+            api_key,
+            target,
+        } => {
+            Box::pin(handle_vector_command(url, api_key, *target)).await?;
+        }
         Commands::Completions { shell } => {
             let mut cmd = Cli::command();
             generate(shell, &mut cmd, "med-cli-rs", &mut std::io::stdout());
+        }
+    }
+    Ok(())
+}
+
+async fn handle_vector_command(
+    url: Option<String>,
+    api_key: Option<String>,
+    target: VectorTarget,
+) -> Result<()> {
+    let qcfg = resolve_qdrant_config(url, api_key);
+    match target {
+        VectorTarget::Collections => {
+            println!(
+                "{}",
+                format_vector_json(&qdrant_list_collections(&qcfg).await?)?
+            );
+        }
+        VectorTarget::Info { collection } => {
+            println!(
+                "{}",
+                format_vector_json(&qdrant_collection_info(&qcfg, &collection).await?)?
+            );
+        }
+        VectorTarget::Create {
+            collection,
+            size,
+            distance,
+        } => {
+            println!(
+                "{}",
+                format_vector_json(
+                    &qdrant_create_collection(&qcfg, &collection, size, distance).await?
+                )?
+            );
+        }
+        VectorTarget::DeleteCollection { collection } => {
+            println!(
+                "{}",
+                format_vector_json(&qdrant_delete_collection(&qcfg, &collection).await?)?
+            );
+        }
+        VectorTarget::Upsert {
+            collection,
+            input,
+            file,
+            batch_size,
+        } => {
+            let raw = resolve_text_or_file(input, file.as_deref(), "JSON/JSONL nokta verisi")?;
+            let points = parse_points_input(&raw)?;
+            let count = qdrant_upsert_points(&qcfg, &collection, &points, batch_size).await?;
+            println!("✓ {} koleksiyonuna {} nokta yazıldı.", collection, count);
+        }
+        VectorTarget::Get {
+            collection,
+            ids,
+            with_vector,
+        } => {
+            let parsed_ids = parse_vector_ids(&ids)?;
+            println!(
+                "{}",
+                format_vector_json(
+                    &qdrant_get_points(&qcfg, &collection, &parsed_ids, with_vector).await?
+                )?
+            );
+        }
+        VectorTarget::Scroll {
+            collection,
+            limit,
+            offset,
+            filter,
+            with_vector,
+        } => {
+            println!(
+                "{}",
+                format_vector_json(
+                    &qdrant_scroll_points(
+                        &qcfg,
+                        &collection,
+                        limit,
+                        offset.as_deref(),
+                        filter.as_deref(),
+                        with_vector
+                    )
+                    .await?
+                )?
+            );
+        }
+        VectorTarget::DeletePoints { collection, ids } => {
+            let parsed_ids = parse_vector_ids(&ids)?;
+            println!(
+                "{}",
+                format_vector_json(
+                    &qdrant_delete_points(&qcfg, &collection, &parsed_ids).await?
+                )?
+            );
+        }
+        VectorTarget::Search(args) => {
+            let VectorSearchArgs {
+                collection,
+                vector,
+                text,
+                limit,
+                filter,
+                with_vector,
+                embed_url,
+                embed_model,
+                embed_key,
+            } = *args;
+            let result = if let Some(vec_raw) = vector {
+                let query_vec = parse_float_vector(&vec_raw)?;
+                qdrant_search(
+                    &qcfg,
+                    &collection,
+                    &query_vec,
+                    limit,
+                    filter.as_deref(),
+                    with_vector,
+                )
+                .await?
+            } else if let Some(query_text) = text {
+                let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
+                qdrant_search_text(
+                    &qcfg,
+                    &ecfg,
+                    &collection,
+                    &query_text,
+                    limit,
+                    filter.as_deref(),
+                    with_vector,
+                )
+                .await?
+            } else {
+                anyhow::bail!(
+                    "Arama için --vector veya --text parametrelerinden birini belirtin."
+                );
+            };
+            println!("{}", format_vector_json(&result)?);
+        }
+        VectorTarget::Embed {
+            text,
+            file,
+            embed_url,
+            embed_model,
+            embed_key,
+        } => {
+            let raw = resolve_text_or_file(text, file.as_deref(), "metin")?;
+            let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
+            let vectors = embed_texts(&ecfg, &[raw]).await?;
+            println!("{}", format_vector_json(&serde_json::to_value(vectors)?)?);
+        }
+        VectorTarget::Chunk {
+            text,
+            file,
+            chunk_size,
+            overlap,
+            source,
+            output,
+        } => {
+            let src_label = source.clone().or_else(|| file.clone());
+            let raw = resolve_text_or_file(text, file.as_deref(), "metin")?;
+            let chunks = chunk_text(&raw, chunk_size, overlap, src_label.as_deref())?;
+            let jsonl = format_chunks_jsonl(&chunks)?;
+            if let Some(out_path) = output {
+                std::fs::write(&out_path, &jsonl)?;
+                println!("✓ {} parça kaydedildi: {}", chunks.len(), out_path);
+            } else {
+                println!("{}", jsonl);
+            }
+        }
+        VectorTarget::Ingest(args) => {
+            let VectorIngestArgs {
+                collection,
+                text,
+                file,
+                source,
+                chunk_size,
+                overlap,
+                batch_size,
+                auto_create,
+                distance,
+                embed_url,
+                embed_model,
+                embed_key,
+            } = *args;
+            let src_label = source.clone().or_else(|| file.clone());
+            let raw = resolve_text_or_file(text, file.as_deref(), "metin")?;
+            let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
+            let report = qdrant_ingest_text(
+                &qcfg,
+                &ecfg,
+                &collection,
+                &raw,
+                src_label.as_deref(),
+                chunk_size,
+                overlap,
+                batch_size,
+                auto_create,
+                distance,
+            )
+            .await?;
+            println!("{}", format_vector_json(&serde_json::to_value(report)?)?);
         }
     }
     Ok(())

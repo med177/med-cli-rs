@@ -9,10 +9,11 @@ use gpui_kit::{
     *,
 };
 use med_cli_rs::{
-    run_convert_color, run_convert_number, run_cron_explain, run_diff_files, run_diff_texts,
-    run_encode, run_format_convert, run_gen_password, run_gen_uuid, run_json, run_jwt_decode,
-    run_mock, run_qr, run_regex_test, run_time_from_datetime, run_time_from_timestamp,
-    run_time_now, DataFormat, EncodeAction, EncodeKind, JsonAction, MockKind, PasswordOptions,
+    parse_color_to_rgb, run_convert_color, run_convert_number, run_cron_explain, run_diff_files,
+    run_diff_texts, run_encode, run_format_convert, run_gen_password, run_gen_uuid, run_json,
+    run_jwt_decode, run_mock, run_qr_detailed, run_regex_test, run_time_from_datetime,
+    run_time_from_timestamp, run_time_now, DataFormat, EncodeAction, EncodeKind, JsonAction,
+    MockKind, PasswordOptions,
 };
 
 use crate::MedCliApp;
@@ -85,7 +86,7 @@ impl MedCliApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
-                    .child(div().flex().gap_2().children(kinds.into_iter().map(
+                    .child(div().flex().flex_wrap().gap_2().children(kinds.into_iter().map(
                         |kind| {
                             let btn = Button::new(SharedString::from(format!(
                                 "enc-{}",
@@ -116,6 +117,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_1()
                     .child(
@@ -172,6 +174,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
                     .child(div().w(px(140.)).child(self.form_field(
                         "Adet",
@@ -348,15 +351,16 @@ impl MedCliApp {
             .child(if files_mode {
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.path_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.path_field(
                         "pick-diff-left",
                         "İlk Dosya",
                         &self.diff_left_file,
                         false,
                         cx,
                     )))
-                    .child(div().flex_1().child(self.path_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.path_field(
                         "pick-diff-right",
                         "İkinci Dosya",
                         &self.diff_right_file,
@@ -367,15 +371,16 @@ impl MedCliApp {
             } else {
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.textarea_with_file(
+                    .child(div().flex_1().min_w(px(200.)).child(self.textarea_with_file(
                         "load-diff-left",
                         "Sol Metin",
                         &self.diff_left_text,
                         px(140.),
                         cx,
                     )))
-                    .child(div().flex_1().child(self.textarea_with_file(
+                    .child(div().flex_1().min_w(px(200.)).child(self.textarea_with_file(
                         "load-diff-right",
                         "Sağ Metin",
                         &self.diff_right_text,
@@ -410,6 +415,7 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .pt_1()
                     .child(
@@ -441,8 +447,9 @@ impl MedCliApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().child(self.form_field(
+                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "Cron İfadesi (5 alan)",
                         Input::new(&self.cron_expr),
                         cx,
@@ -496,7 +503,7 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().gap_2().children(formats.into_iter().map(
+                            .child(div().flex().flex_wrap().gap_2().children(formats.into_iter().map(
                                 |f| {
                                     let btn = Button::new(SharedString::from(format!(
                                         "fmt-from-{}",
@@ -528,7 +535,7 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().gap_2().children(formats.into_iter().map(
+                            .child(div().flex().flex_wrap().gap_2().children(formats.into_iter().map(
                                 |f| {
                                     let btn = Button::new(SharedString::from(format!(
                                         "fmt-to-{}",
@@ -576,9 +583,11 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field("Metin / URL", Input::new(&self.qr_content), cx))
-            .child(self.form_field(
-                "SVG Çıktı Yolu (opsiyonel, ör. ./qr.svg)",
-                Input::new(&self.qr_svg_path),
+            .child(self.path_field(
+                "pick-qr-svg",
+                "SVG Çıktı Yolu (opsiyonel, ör. ./qr.svg — boşsa yalnızca önizlenir)",
+                &self.qr_svg_path,
+                true,
                 cx,
             ))
             .child(
@@ -783,6 +792,7 @@ impl MedCliApp {
 
     fn execute_convert_number(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw = self.convert_input.read(cx).value().to_string();
+        self.color_preview = None;
         match run_convert_number(&raw) {
             Ok(out) => self.set_output(false, "Dönüştürüldü", out, window, cx),
             Err(err) => self.set_output(true, "Dönüşüm Hatası", err.to_string(), window, cx),
@@ -792,8 +802,14 @@ impl MedCliApp {
     fn execute_convert_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw = self.convert_input.read(cx).value().to_string();
         match run_convert_color(&raw) {
-            Ok(out) => self.set_output(false, "Dönüştürüldü", out, window, cx),
-            Err(err) => self.set_output(true, "Renk Hatası", err.to_string(), window, cx),
+            Ok(out) => {
+                self.color_preview = parse_color_to_rgb(&raw).ok();
+                self.set_output(false, "Dönüştürüldü", out, window, cx);
+            }
+            Err(err) => {
+                self.color_preview = None;
+                self.set_output(true, "Renk Hatası", err.to_string(), window, cx);
+            }
         }
     }
 
@@ -822,15 +838,41 @@ impl MedCliApp {
 
     fn execute_qr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let content = self.qr_content.read(cx).value().to_string();
-        let svg_path = self.qr_svg_path.read(cx).value().trim().to_string();
-        let svg_opt = if svg_path.is_empty() {
+        let svg_raw = self.qr_svg_path.read(cx).value().trim().to_string();
+        // Klasör seçildiyse otomatik olarak `qr.svg` dosya adı ekle
+        let svg_resolved = if svg_raw.is_empty() {
             None
         } else {
-            Some(svg_path.as_str())
+            let p = std::path::Path::new(&svg_raw);
+            if p.is_dir() {
+                Some(p.join("qr.svg").to_string_lossy().into_owned())
+            } else {
+                Some(svg_raw)
+            }
         };
-        match run_qr(&content, svg_opt) {
-            Ok(out) => self.set_output(false, "QR Üretildi", out, window, cx),
-            Err(err) => self.set_output(true, "QR Hatası", err.to_string(), window, cx),
+        match run_qr_detailed(&content, svg_resolved.as_deref()) {
+            Ok(preview) => {
+                let saved_path = preview.saved_path.clone();
+                let msg = if let Some(ref p) = saved_path {
+                    format!(
+                        "✓ QR SVG kaydedildi:\n{}\n\nYukarıdaki önizlemeden kontrol edebilir veya 'Dosyayı Aç' / 'Klasörde Göster' ile doğrudan erişebilirsiniz.",
+                        p.display()
+                    )
+                } else {
+                    format!(
+                        "QR kod üretildi ({} × {} modül).\nSVG dosyası olarak kaydetmek için yukarıdan bir çıktı yolu seçin.",
+                        preview.width, preview.width
+                    )
+                };
+                self.last_output_path = saved_path;
+                self.qr_preview = Some(preview);
+                self.set_output(false, "QR Üretildi", msg, window, cx);
+            }
+            Err(err) => {
+                self.qr_preview = None;
+                self.last_output_path = None;
+                self.set_output(true, "QR Hatası", err.to_string(), window, cx);
+            }
         }
     }
 
