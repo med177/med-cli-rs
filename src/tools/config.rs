@@ -13,11 +13,31 @@ pub struct SavedHistoryEntry {
     pub output: String,
 }
 
+/// Vektör DB / RAG arayüzü için kalıcı (API anahtarsız) kullanıcı ayarları.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedVectorSettings {
+    pub qdrant_url: String,
+    pub collection: String,
+    pub embed_url: String,
+    pub embed_model: String,
+    pub chat_url: String,
+    pub chat_model: String,
+    pub chunk_size: String,
+    pub overlap: String,
+    pub top_k: String,
+    pub min_score: String,
+    pub extensions: String,
+    pub replace_source: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GuiConfig {
     pub dark_mode: bool,
     pub favorites: Vec<String>,
     pub history: Vec<SavedHistoryEntry>,
+    pub vector: SavedVectorSettings,
 }
 
 pub fn gui_config_path() -> PathBuf {

@@ -29,16 +29,18 @@ use gpui_kit::{
             SidebarMenuItem, SidebarToggleButton,
         },
         switch::Switch,
+        text::TextView,
         ActiveTheme as _, Sizable as _, Theme, ThemeMode,
     },
     prelude::FluentBuilder as _,
     *,
 };
 use med_cli_rs::{
-    load_gui_config, resolve_absolute_path, run_time_now, save_gui_config, ArchiveAction,
-    DataFormat, DnsRecordType, EncodeKind, EscapeKind, GuiConfig, HashAlgorithm, HttpMethod,
-    MockKind, QrPreview, SavedHistoryEntry, VectorDistance, DEFAULT_EMBEDDING_MODEL,
-    DEFAULT_EMBEDDING_URL, DEFAULT_QDRANT_URL,
+    load_gui_config, normalize_markdown_display, resolve_absolute_path, run_time_now,
+    save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind, EscapeKind, GuiConfig,
+    HashAlgorithm, HttpMethod, MockKind, QrPreview, RagSourceHit, SavedHistoryEntry,
+    SavedVectorSettings, SourceSummary, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL,
+    DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 use page::Page;
 use tokio::sync::watch;
@@ -66,6 +68,22 @@ pub(crate) struct HistoryEntry {
     pub status: String,
     pub is_error: bool,
     pub output: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VectorTab {
+    Chat,
+    Ingest,
+    Manage,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RagChatTurn {
+    pub is_user: bool,
+    pub text: String,
+    pub model: Option<String>,
+    pub elapsed_ms: Option<u128>,
+    pub hits: Vec<RagSourceHit>,
 }
 
 pub(crate) struct MedCliApp {
@@ -218,21 +236,37 @@ pub(crate) struct MedCliApp {
     pub(crate) unit_to: Entity<InputState>,
     pub(crate) gitignore_templates: Entity<InputState>,
 
-    // Vektör DB (Qdrant) alanları
+    // Vektör DB (Qdrant) & RAG Sohbet alanları
+    pub(crate) vec_tab: VectorTab,
     pub(crate) vec_qdrant_url: Entity<InputState>,
     pub(crate) vec_qdrant_key: Entity<InputState>,
     pub(crate) vec_collection: Entity<InputState>,
     pub(crate) vec_embed_url: Entity<InputState>,
     pub(crate) vec_embed_model: Entity<InputState>,
     pub(crate) vec_embed_key: Entity<InputState>,
+    pub(crate) vec_chat_url: Entity<InputState>,
+    pub(crate) vec_chat_model: Entity<InputState>,
+    pub(crate) vec_chat_key: Entity<InputState>,
     pub(crate) vec_size: Entity<InputState>,
     pub(crate) vec_limit: Entity<InputState>,
+    pub(crate) vec_min_score: Entity<InputState>,
     pub(crate) vec_chunk_size: Entity<InputState>,
     pub(crate) vec_overlap: Entity<InputState>,
     pub(crate) vec_distance: VectorDistance,
+    pub(crate) vec_replace_source: bool,
+    pub(crate) vec_ingest_dir: Entity<InputState>,
+    pub(crate) vec_extensions: Entity<InputState>,
     pub(crate) vec_ids: Entity<InputState>,
     pub(crate) vec_filter: Entity<InputState>,
+    pub(crate) vec_source_filter: Option<String>,
     pub(crate) vec_input: Entity<TextareaState>,
+    pub(crate) vec_question: Entity<TextareaState>,
+    pub(crate) vec_available_models: Vec<String>,
+    pub(crate) vec_available_collections: Vec<String>,
+    pub(crate) vec_sources: Vec<SourceSummary>,
+    pub(crate) vec_chat_history: Vec<RagChatTurn>,
+    pub(crate) vec_last_context: String,
+    pub(crate) saved_vector_settings: SavedVectorSettings,
 
     // Çıktı ve çalışma durumu
     pub(crate) is_running: bool,
@@ -242,6 +276,8 @@ pub(crate) struct MedCliApp {
     pub(crate) qr_preview: Option<QrPreview>,
     pub(crate) color_preview: Option<(u8, u8, u8)>,
     pub(crate) output_state: Entity<TextareaState>,
+    /// `None`: sayfa türüne göre otomatik (RAG Sohbet Markdown, diğerleri Ham Metin).
+    pub(crate) output_markdown: Option<bool>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -275,13 +311,14 @@ impl MedCliApp {
             })
             .collect();
 
-        let inp = |ph: &'static str, def: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+        let inp = |ph: &'static str, def: &str, w: &mut Window, cx: &mut Context<Self>| {
+            let def_owned = def.to_string();
             cx.new(|cx| {
                 let st = InputState::new(w, cx).placeholder(ph);
-                if def.is_empty() {
+                if def_owned.is_empty() {
                     st
                 } else {
-                    st.default_value(def)
+                    st.default_value(def_owned)
                 }
             })
         };
@@ -301,6 +338,40 @@ impl MedCliApp {
                 cx.notify();
             }
         });
+        let sv = saved.vector;
+        let pick = |val: &str, fallback: &str| -> String {
+            if val.trim().is_empty() {
+                fallback.to_string()
+            } else {
+                val.trim().to_string()
+            }
+        };
+        let vec_q_url = pick(&sv.qdrant_url, DEFAULT_QDRANT_URL);
+        let vec_col = pick(&sv.collection, "docs");
+        let vec_e_url = pick(&sv.embed_url, DEFAULT_EMBEDDING_URL);
+        let vec_e_model = pick(&sv.embed_model, DEFAULT_EMBEDDING_MODEL);
+        let vec_c_url = pick(&sv.chat_url, DEFAULT_CHAT_URL);
+        let vec_c_model = pick(&sv.chat_model, DEFAULT_CHAT_MODEL);
+        let vec_c_size = pick(&sv.chunk_size, "800");
+        let vec_ov = pick(&sv.overlap, "100");
+        let vec_tk = pick(&sv.top_k, "5");
+        let vec_ms = pick(&sv.min_score, "0.25");
+        let vec_ext = pick(&sv.extensions, DEFAULT_INGEST_EXTENSIONS);
+        let vec_replace_source = sv.replace_source;
+        let saved_vector_settings = SavedVectorSettings {
+            qdrant_url: vec_q_url.clone(),
+            collection: vec_col.clone(),
+            embed_url: vec_e_url.clone(),
+            embed_model: vec_e_model.clone(),
+            chat_url: vec_c_url.clone(),
+            chat_model: vec_c_model.clone(),
+            chunk_size: vec_c_size.clone(),
+            overlap: vec_ov.clone(),
+            top_k: vec_tk.clone(),
+            min_score: vec_ms.clone(),
+            extensions: vec_ext.clone(),
+            replace_source: vec_replace_source,
+        };
 
         Self {
             runtime,
@@ -445,20 +516,36 @@ impl MedCliApp {
             unit_to: inp("MiB", "MiB", window, cx),
             gitignore_templates: inp("rust,vscode,windows", "rust,vscode,windows", window, cx),
 
-            vec_qdrant_url: inp(DEFAULT_QDRANT_URL, DEFAULT_QDRANT_URL, window, cx),
+            vec_tab: VectorTab::Chat,
+            vec_qdrant_url: inp(DEFAULT_QDRANT_URL, &vec_q_url, window, cx),
             vec_qdrant_key: inp("Opsiyonel (Qdrant Cloud)", "", window, cx),
-            vec_collection: inp("ornek_koleksiyon", "docs", window, cx),
-            vec_embed_url: inp(DEFAULT_EMBEDDING_URL, DEFAULT_EMBEDDING_URL, window, cx),
-            vec_embed_model: inp(DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_MODEL, window, cx),
+            vec_collection: inp("ornek_koleksiyon", &vec_col, window, cx),
+            vec_embed_url: inp(DEFAULT_EMBEDDING_URL, &vec_e_url, window, cx),
+            vec_embed_model: inp(DEFAULT_EMBEDDING_MODEL, &vec_e_model, window, cx),
             vec_embed_key: inp("Opsiyonel (Bearer token)", "", window, cx),
+            vec_chat_url: inp(DEFAULT_CHAT_URL, &vec_c_url, window, cx),
+            vec_chat_model: inp(DEFAULT_CHAT_MODEL, &vec_c_model, window, cx),
+            vec_chat_key: inp("Opsiyonel (Bearer token)", "", window, cx),
             vec_size: inp("768", "768", window, cx),
-            vec_limit: inp("5", "5", window, cx),
-            vec_chunk_size: inp("800", "800", window, cx),
-            vec_overlap: inp("100", "100", window, cx),
+            vec_limit: inp("5", &vec_tk, window, cx),
+            vec_min_score: inp("0.25", &vec_ms, window, cx),
+            vec_chunk_size: inp("800", &vec_c_size, window, cx),
+            vec_overlap: inp("100", &vec_ov, window, cx),
             vec_distance: VectorDistance::Cosine,
+            vec_replace_source,
+            vec_ingest_dir: inp("İndekslenecek klasör yolu...", "", window, cx),
+            vec_extensions: inp(DEFAULT_INGEST_EXTENSIONS, &vec_ext, window, cx),
             vec_ids: inp("1,2 veya uuid (ingest için kaynak adı)", "", window, cx),
             vec_filter: inp("{\"must\":[{\"key\":\"source\",\"match\":{\"value\":\"not.md\"}}]}", "", window, cx),
-            vec_input: ta("Metin, arama sorgusu, [0.1, 0.2] vektör veya JSON/JSONL noktaları...", window, cx),
+            vec_source_filter: None,
+            vec_input: ta("Metin, [0.1, 0.2] vektör veya JSON/JSONL noktaları...", window, cx),
+            vec_question: ta("Yüklediğiniz kaynaklar hakkında sorunuzu yazın...", window, cx),
+            vec_available_models: Vec::new(),
+            vec_available_collections: Vec::new(),
+            vec_sources: Vec::new(),
+            vec_chat_history: Vec::new(),
+            vec_last_context: String::new(),
+            saved_vector_settings,
 
             is_running: false,
             last_status: None,
@@ -467,11 +554,12 @@ impl MedCliApp {
             qr_preview: None,
             color_preview: None,
             output_state: ta(Page::Request.output_placeholder(), window, cx),
+            output_markdown: None,
             _subscriptions: vec![filter_sub, palette_sub],
         }
     }
 
-    fn persist_config(&self) {
+    pub(crate) fn persist_config(&self) {
         let cfg = GuiConfig {
             dark_mode: self.dark_mode,
             favorites: self.favorites.iter().map(|p| p.id().to_string()).collect(),
@@ -487,8 +575,27 @@ impl MedCliApp {
                     output: h.output.clone(),
                 })
                 .collect(),
+            vector: self.saved_vector_settings.clone(),
         };
         let _ = save_gui_config(&cfg);
+    }
+
+    pub(crate) fn snapshot_and_persist_vector_settings(&mut self, cx: &App) {
+        self.saved_vector_settings = SavedVectorSettings {
+            qdrant_url: self.vec_qdrant_url.read(cx).value().trim().to_string(),
+            collection: self.vec_collection.read(cx).value().trim().to_string(),
+            embed_url: self.vec_embed_url.read(cx).value().trim().to_string(),
+            embed_model: self.vec_embed_model.read(cx).value().trim().to_string(),
+            chat_url: self.vec_chat_url.read(cx).value().trim().to_string(),
+            chat_model: self.vec_chat_model.read(cx).value().trim().to_string(),
+            chunk_size: self.vec_chunk_size.read(cx).value().trim().to_string(),
+            overlap: self.vec_overlap.read(cx).value().trim().to_string(),
+            top_k: self.vec_limit.read(cx).value().trim().to_string(),
+            min_score: self.vec_min_score.read(cx).value().trim().to_string(),
+            extensions: self.vec_extensions.read(cx).value().trim().to_string(),
+            replace_source: self.vec_replace_source,
+        };
+        self.persist_config();
     }
 
     fn toggle_favorite(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -522,6 +629,7 @@ impl MedCliApp {
         );
 
         self.active_page = next_page;
+        self.output_markdown = None;
         let saved = self.page_outputs.get(&next_page).cloned().unwrap_or_default();
         self.last_status = saved.status;
         self.last_output_path = saved.output_path;
@@ -1618,7 +1726,14 @@ impl MedCliApp {
             None
         };
 
-        let is_output_empty = self.output_state.read(cx).value().is_empty();
+        let output_text = self.output_state.read(cx).value().to_string();
+        let is_output_empty = output_text.is_empty();
+        let auto_markdown = self.active_page == Page::Vector
+            && matches!(self.vec_tab, VectorTab::Chat)
+            && !is_output_empty
+            && !output_text.trim_start().starts_with('{')
+            && !output_text.trim_start().starts_with('[');
+        let use_markdown = self.output_markdown.unwrap_or(auto_markdown);
         let output_body = if is_output_empty {
             div()
                 .w_full()
@@ -1632,6 +1747,31 @@ impl MedCliApp {
                 .text_color(cx.theme().muted_foreground)
                 .child(self.active_page.output_placeholder())
                 .into_any_element()
+        } else if use_markdown {
+            let md_view = div()
+                .w_full()
+                .overflow_hidden()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .child(
+                    TextView::markdown(
+                        "output-markdown-view",
+                        normalize_markdown_display(&output_text),
+                    )
+                    .selectable(true)
+                    .scrollable(true)
+                    .h(relative(1.0)),
+                );
+            if is_split {
+                md_view.flex_1().min_h(px(180.)).into_any_element()
+            } else {
+                md_view
+                    .h(px(self.active_page.output_height_px()))
+                    .into_any_element()
+            }
         } else if is_split {
             div()
                 .flex_1()
@@ -1680,6 +1820,21 @@ impl MedCliApp {
                             .flex_wrap()
                             .items_center()
                             .gap_1()
+                            .child(
+                                Button::new("toggle-output-md")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .small()
+                                    .label(if use_markdown {
+                                        "Ham Metin"
+                                    } else {
+                                        "Markdown"
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.output_markdown = Some(!use_markdown);
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 Button::new("toggle-history")
                                     .cursor_pointer()

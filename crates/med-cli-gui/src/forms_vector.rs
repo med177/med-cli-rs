@@ -1,21 +1,29 @@
 use gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
-        input::Input,
+        input::{Input, Textarea},
         label::Label,
-        Disableable as _, Sizable as _, ActiveTheme as _,
+        scroll::ScrollableElement as _,
+        switch::Switch,
+        text::TextView,
+        ActiveTheme as _, Disableable as _, Sizable as _,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 use med_cli_rs::{
-    chunk_text, embed_texts, format_chunks_jsonl, format_vector_json, format_vector_pretty,
-    parse_float_vector, parse_points_input, parse_vector_ids, qdrant_collection_info,
-    qdrant_create_collection, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
-    qdrant_ingest_text, qdrant_list_collections, qdrant_scroll_points, qdrant_search,
-    qdrant_search_text, qdrant_upsert_points, EmbeddingConfig, QdrantConfig, VectorDistance,
+    chunk_text_structured, embed_texts, estimate_chunk_stats, format_chunks_jsonl,
+    format_vector_json, format_vector_pretty, list_openai_models, normalize_markdown_display,
+    parse_float_vector,
+    parse_points_input, parse_vector_ids, qdrant_collection_info, qdrant_create_collection,
+    qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
+    qdrant_ingest_dir, qdrant_ingest_text_ex, qdrant_list_collection_names,
+    qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
+    qdrant_upsert_points, rag_ask, ChatConfig, ChatMessage, EmbeddingConfig, QdrantConfig,
+    VectorDistance,
 };
 
-use crate::MedCliApp;
+use crate::{MedCliApp, RagChatTurn, VectorTab};
 
 impl MedCliApp {
     fn qdrant_config_from_ui(&self, cx: &App) -> QdrantConfig {
@@ -41,6 +49,18 @@ impl MedCliApp {
         EmbeddingConfig::new(url, model, key_opt)
     }
 
+    fn chat_config_from_ui(&self, cx: &App) -> anyhow::Result<ChatConfig> {
+        let url = self.vec_chat_url.read(cx).value().to_string();
+        let model = self.vec_chat_model.read(cx).value().to_string();
+        let key = self.vec_chat_key.read(cx).value().to_string();
+        let key_opt = if key.trim().is_empty() {
+            None
+        } else {
+            Some(key)
+        };
+        ChatConfig::new(url, model, key_opt)
+    }
+
     fn run_async_vector_task<F>(
         &mut self,
         running_label: &'static str,
@@ -55,6 +75,7 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
+        self.snapshot_and_persist_vector_settings(cx);
         let target_page = self.active_page;
         self.is_running = true;
         self.last_status = Some((false, running_label.into()));
@@ -69,682 +90,1624 @@ impl MedCliApp {
 
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(out) => this.set_output_for_page(target_page, false, ok_label, out, window, cx),
-                Err(err) => {
-                    this.set_output_for_page(target_page, true, err_label, err.to_string(), window, cx)
-                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    err_label,
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();
     }
 
-    pub(crate) fn render_vector_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let dist_btn = |dist: VectorDistance, id: &'static str, cx: &mut Context<Self>| {
-            let active = self.vec_distance == dist;
-            let b = Button::new(id)
-                .cursor_pointer()
-                .small()
-                .label(dist.as_str())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.vec_distance = dist;
-                    cx.notify();
-                }));
-            if active {
-                b.primary()
-            } else {
-                b.outline()
-            }
-        };
-
+    #[inline(never)]
+    fn vec_btn(
+        &self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        primary: bool,
+        on_action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let running = self.is_running;
         let cursor = if running {
             CursorStyle::Arrow
         } else {
             CursorStyle::PointingHand
         };
+        let b = Button::new(id.into())
+            .cursor(cursor)
+            .small()
+            .label(label.into())
+            .disabled(running)
+            .on_click(cx.listener(move |this, _, window, cx| on_action(this, window, cx)));
+        if primary {
+            b.primary().into_any_element()
+        } else {
+            b.outline().into_any_element()
+        }
+    }
+
+    #[inline(never)]
+    fn render_vector_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let make_tab = |tab: VectorTab, id: &'static str, label: &'static str, cx: &mut Context<Self>| {
+            let active = self.vec_tab == tab;
+            let b = Button::new(id)
+                .cursor_pointer()
+                .small()
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.vec_tab = tab;
+                    cx.notify();
+                }));
+            if active {
+                b.primary().into_any_element()
+            } else {
+                b.outline().into_any_element()
+            }
+        };
+        let tabs = vec![
+            make_tab(VectorTab::Chat, "vec-tab-chat", "1. RAG Sohbet", cx),
+            make_tab(VectorTab::Ingest, "vec-tab-ingest", "2. İndeksle", cx),
+            make_tab(
+                VectorTab::Manage,
+                "vec-tab-manage",
+                "3. Koleksiyon & Kaynaklar",
+                cx,
+            ),
+        ];
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(tabs)
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    fn render_vector_collection_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.vec_available_collections.is_empty() {
+            return None;
+        }
+        let active_col = self.vec_collection.read(cx).value().trim().to_string();
+        let chips: Vec<AnyElement> = self
+            .vec_available_collections
+            .iter()
+            .take(12)
+            .enumerate()
+            .map(|(i, name)| {
+                let n_clone = name.clone();
+                let is_active = name == &active_col;
+                let b = Button::new(SharedString::from(format!("vec-col-chip-{}", i)))
+                    .cursor_pointer()
+                    .small()
+                    .label(name.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.vec_collection.update(cx, |st, cx| {
+                            st.set_value(n_clone.clone(), window, cx);
+                        });
+                        this.vec_source_filter = None;
+                        this.snapshot_and_persist_vector_settings(cx);
+                        cx.notify();
+                    }));
+                if is_active {
+                    b.primary().into_any_element()
+                } else {
+                    b.ghost().into_any_element()
+                }
+            })
+            .collect();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(
+                    Label::new("Koleksiyon:")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .children(chips)
+                .into_any_element(),
+        )
+    }
+
+    #[inline(never)]
+    fn render_vector_model_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.vec_available_models.is_empty() {
+            return None;
+        }
+        let active_model = self.vec_chat_model.read(cx).value().trim().to_string();
+        let chips: Vec<AnyElement> = self
+            .vec_available_models
+            .iter()
+            .take(12)
+            .enumerate()
+            .map(|(i, model)| {
+                let m_clone = model.clone();
+                let is_active = model == &active_model;
+                let b = Button::new(SharedString::from(format!("vec-model-chip-{}", i)))
+                    .cursor_pointer()
+                    .small()
+                    .label(model.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let lower = m_clone.to_ascii_lowercase();
+                        if lower.contains("embed") {
+                            this.vec_embed_model.update(cx, |st, cx| {
+                                st.set_value(m_clone.clone(), window, cx);
+                            });
+                        } else {
+                            this.vec_chat_model.update(cx, |st, cx| {
+                                st.set_value(m_clone.clone(), window, cx);
+                            });
+                        }
+                        this.snapshot_and_persist_vector_settings(cx);
+                        cx.notify();
+                    }));
+                if is_active {
+                    b.primary().into_any_element()
+                } else {
+                    b.ghost().into_any_element()
+                }
+            })
+            .collect();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(
+                    Label::new("Modeller (tıkla seç):")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .children(chips)
+                .into_any_element(),
+        )
+    }
+
+    #[inline(never)]
+    fn render_vector_source_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.vec_sources.is_empty() {
+            return None;
+        }
+        let mut chips: Vec<AnyElement> = Vec::with_capacity(self.vec_sources.len() + 1);
+        let all_active = self.vec_source_filter.is_none();
+        let all_btn = Button::new("vec-src-chip-all")
+            .cursor_pointer()
+            .small()
+            .label("Tümü")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.vec_source_filter = None;
+                cx.notify();
+            }));
+        chips.push(if all_active {
+            all_btn.primary().into_any_element()
+        } else {
+            all_btn.ghost().into_any_element()
+        });
+        for (i, src) in self.vec_sources.iter().take(10).enumerate() {
+            let s_val = src.source.clone();
+            let active = self.vec_source_filter.as_deref() == Some(src.source.as_str());
+            let b = Button::new(SharedString::from(format!("vec-src-chip-{}", i)))
+                .cursor_pointer()
+                .small()
+                .label(format!("{} ({})", src.source, src.chunk_count))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.vec_source_filter = Some(s_val.clone());
+                    cx.notify();
+                }));
+            chips.push(if active {
+                b.primary().into_any_element()
+            } else {
+                b.ghost().into_any_element()
+            });
+        }
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(
+                    Label::new("Kaynak filtresi:")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .children(chips)
+                .into_any_element(),
+        )
+    }
+
+    #[inline(never)]
+    fn render_chat_bubble(
+        &self,
+        turn_idx: usize,
+        turn: &RagChatTurn,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = self.dark_mode;
+        let bg = if turn.is_user {
+            if is_dark {
+                hsla(0.58, 0.45, 0.22, 1.0)
+            } else {
+                hsla(0.58, 0.65, 0.92, 1.0)
+            }
+        } else if is_dark {
+            hsla(0.0, 0.0, 0.16, 1.0)
+        } else {
+            hsla(0.0, 0.0, 0.96, 1.0)
+        };
+
+        let header_text = if turn.is_user {
+            "Sen".to_string()
+        } else {
+            let mut h = "AI".to_string();
+            if let Some(ref m) = turn.model {
+                h.push_str(&format!(" ({})", m));
+            }
+            if let Some(ms) = turn.elapsed_ms {
+                h.push_str(&format!(" • {} ms", ms));
+            }
+            if !turn.hits.is_empty() {
+                h.push_str(&format!(" • {} kaynak", turn.hits.len()));
+            }
+            h
+        };
+
+        let mut source_cards: Vec<AnyElement> = Vec::with_capacity(turn.hits.len());
+        for hit in &turn.hits {
+            let heading = hit
+                .heading
+                .as_deref()
+                .map(|s| format!(" | {}", s))
+                .unwrap_or_default();
+            let preview: String = hit.text.chars().take(120).collect();
+            let suffix = if hit.text.chars().count() > 120 {
+                "..."
+            } else {
+                ""
+            };
+            source_cards.push(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!(
+                        "[Kaynak {}] {} • skor: {:.3}{}\n{}{}",
+                        hit.rank, hit.source, hit.score, heading, preview, suffix
+                    ))
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(header_text),
+            )
+            .child(if turn.is_user {
+                div()
+                    .w_full()
+                    .text_sm()
+                    .text_color(cx.theme().foreground)
+                    .child(turn.text.clone())
+                    .into_any_element()
+            } else {
+                div()
+                    .w_full()
+                    .text_sm()
+                    .child(
+                        TextView::markdown(
+                            SharedString::from(format!("vec-chat-md-{}", turn_idx)),
+                            normalize_markdown_display(&turn.text),
+                        )
+                        .selectable(true),
+                    )
+                    .into_any_element()
+            })
+            .when(!source_cards.is_empty(), |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .pt_1()
+                        .children(source_cards),
+                )
+            })
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    fn render_vector_chat_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let top_row = div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_2()
+            .child(div().w(px(150.)).child(self.form_field(
+                "Koleksiyon",
+                Input::new(&self.vec_collection),
+                cx,
+            )))
+            .child(div().flex_1().min_w(px(150.)).child(self.form_field(
+                "Sohbet Modeli (LLM)",
+                Input::new(&self.vec_chat_model),
+                cx,
+            )))
+            .child(div().w(px(72.)).child(self.form_field(
+                "Top-K",
+                Input::new(&self.vec_limit),
+                cx,
+            )))
+            .child(div().w(px(86.)).child(self.form_field(
+                "Min Skor",
+                Input::new(&self.vec_min_score),
+                cx,
+            )));
+
+        let refresh_row = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(self.vec_btn(
+                "vec-refresh-cols",
+                "Koleksiyonları Yenile",
+                false,
+                Self::action_vec_refresh_collections,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-refresh-models",
+                "Modelleri Yenile (Ollama)",
+                false,
+                Self::action_vec_refresh_models,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-refresh-sources",
+                "Kaynakları Yenile",
+                false,
+                Self::action_vec_refresh_sources,
+                cx,
+            ));
+
+        let bubbles: Vec<AnyElement> = if self.vec_chat_history.is_empty() {
+            vec![div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .p_3()
+                .child(
+                    "Henüz sohbet mesajı yok. Bir soru yazıp 'Gönder (RAG Sor)' ile seçili \
+                     Qdrant koleksiyonundaki kaynakları kullanarak yerel/uzak AI modelden \
+                     kaynak atıflı yanıt alabilirsiniz.",
+                )
+                .into_any_element()]
+        } else {
+            self.vec_chat_history
+                .iter()
+                .enumerate()
+                .map(|(i, t)| self.render_chat_bubble(i, t, cx))
+                .collect()
+        };
+
+        let chat_box = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .h(px(320.))
+            .overflow_y_scrollbar()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .children(bubbles);
+
+        let action_row = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(self.vec_btn(
+                "vec-rag-send",
+                if self.is_running {
+                    "Yanıt bekleniyor..."
+                } else {
+                    "Gönder (RAG Sor)"
+                },
+                true,
+                Self::action_vec_rag_ask,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-rag-context",
+                "Bağlamı Hazırla (Prompt)",
+                false,
+                Self::action_vec_rag_context_only,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-copy-context",
+                "Son Bağlamı Kopyala",
+                false,
+                Self::action_vec_copy_last_context,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-clear-chat",
+                "Sohbeti Temizle",
+                false,
+                Self::action_vec_clear_chat,
+                cx,
+            ));
+
+        let mut rows: Vec<AnyElement> = vec![top_row.into_any_element(), refresh_row.into_any_element()];
+        if let Some(c) = self.render_vector_collection_chips(cx) {
+            rows.push(c);
+        }
+        if let Some(m) = self.render_vector_model_chips(cx) {
+            rows.push(m);
+        }
+        if let Some(s) = self.render_vector_source_chips(cx) {
+            rows.push(s);
+        }
+        rows.push(chat_box.into_any_element());
+        rows.push(
+            self.form_field(
+                "Soru (seçili kaynaklarla AI'ye sor)",
+                Textarea::new(&self.vec_question).h(px(76.)),
+                cx,
+            )
+            .into_any_element(),
+        );
+        rows.push(action_row.into_any_element());
 
         div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    fn render_vector_distance_btn(
+        &self,
+        dist: VectorDistance,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active = self.vec_distance == dist;
+        let btn = Button::new(id)
+            .cursor_pointer()
+            .small()
+            .label(dist.as_str())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.vec_distance = dist;
+                cx.notify();
+            }));
+        if active {
+            btn.primary().into_any_element()
+        } else {
+            btn.outline().into_any_element()
+        }
+    }
+
+    #[inline(never)]
+    fn render_vector_ingest_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let conn_row = div()
+            .flex()
+            .flex_wrap()
+            .gap_3()
+            .child(div().flex_1().min_w(px(200.)).child(self.form_field(
+                "Qdrant URL",
+                Input::new(&self.vec_qdrant_url),
+                cx,
+            )))
+            .child(div().w(px(160.)).child(self.form_field(
+                "Koleksiyon",
+                Input::new(&self.vec_collection),
+                cx,
+            )))
+            .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                "Embedding URL (OpenAI uyumlu)",
+                Input::new(&self.vec_embed_url),
+                cx,
+            )))
+            .child(div().w(px(160.)).child(self.form_field(
+                "Embedding Model",
+                Input::new(&self.vec_embed_model),
+                cx,
+            )));
+
+        let chat_url_row = div()
+            .flex()
+            .flex_wrap()
+            .gap_3()
+            .child(div().flex_1().min_w(px(200.)).child(self.form_field(
+                "Chat URL (OpenAI uyumlu)",
+                Input::new(&self.vec_chat_url),
+                cx,
+            )))
+            .child(div().w(px(160.)).child(self.form_field(
+                "Chat API Key (opsiyonel)",
+                Input::new(&self.vec_chat_key),
+                cx,
+            )))
+            .child(div().w(px(160.)).child(self.form_field(
+                "Embedding Key (opsiyonel)",
+                Input::new(&self.vec_embed_key),
+                cx,
+            )))
+            .child(div().w(px(160.)).child(self.form_field(
+                "Qdrant API Key (opsiyonel)",
+                Input::new(&self.vec_qdrant_key),
+                cx,
+            )));
+
+        let dist_buttons = vec![
+            self.render_vector_distance_btn(VectorDistance::Cosine, "vec-dist-cosine", cx),
+            self.render_vector_distance_btn(VectorDistance::Dot, "vec-dist-dot", cx),
+            self.render_vector_distance_btn(VectorDistance::Euclid, "vec-dist-euclid", cx),
+        ];
+        let params_row = div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_3()
+            .child(div().w(px(96.)).child(self.form_field(
+                "Chunk Size",
+                Input::new(&self.vec_chunk_size),
+                cx,
+            )))
+            .child(div().w(px(86.)).child(self.form_field(
+                "Overlap",
+                Input::new(&self.vec_overlap),
+                cx,
+            )))
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(div().flex_1().min_w(px(220.)).child(self.form_field(
-                        "Qdrant REST URL",
-                        Input::new(&self.vec_qdrant_url),
-                        cx,
-                    )))
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Qdrant API Key (opsiyonel)",
-                        Input::new(&self.vec_qdrant_key),
-                        cx,
-                    )))
-                    .child(div().w(px(180.)).child(self.form_field(
-                        "Koleksiyon Adı",
-                        Input::new(&self.vec_collection),
-                        cx,
-                    ))),
+                    .flex_col()
+                    .gap_1p5()
+                    .child(Label::new("Mesafe").text_sm())
+                    .child(div().flex().gap_1().children(dist_buttons)),
             )
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(div().flex_1().min_w(px(220.)).child(self.form_field(
-                        "Embedding URL (OpenAI uyumlu)",
-                        Input::new(&self.vec_embed_url),
-                        cx,
-                    )))
-                    .child(div().w(px(180.)).child(self.form_field(
-                        "Embedding Model",
-                        Input::new(&self.vec_embed_model),
-                        cx,
-                    )))
-                    .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Embedding API Key (opsiyonel)",
-                        Input::new(&self.vec_embed_key),
-                        cx,
-                    ))),
+                    .items_center()
+                    .gap_2()
+                    .pb_1()
+                    .child(
+                        Switch::new("vec-replace-src")
+                            .cursor_pointer()
+                            .checked(self.vec_replace_source)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.vec_replace_source = *checked;
+                                this.snapshot_and_persist_vector_settings(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(Label::new("Eski kaynağı güncelle").text_xs()),
+            );
+
+        let dir_row = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Label::new("Toplu Klasör İndeksleme (target, node_modules, .git atlanır)")
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD),
             )
+            .child(self.path_field(
+                "pick-vec-ingest-dir",
+                "Klasör Yolu",
+                &self.vec_ingest_dir,
+                true,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_end()
-                    .gap_3()
-                    .child(div().w(px(110.)).child(self.form_field(
-                        "Vektör Boyut",
-                        Input::new(&self.vec_size),
+                    .gap_2()
+                    .child(div().flex_1().min_w(px(200.)).child(self.form_field(
+                        "Uzantılar (virgülle)",
+                        Input::new(&self.vec_extensions),
                         cx,
                     )))
-                    .child(div().w(px(90.)).child(self.form_field(
-                        "Limit",
-                        Input::new(&self.vec_limit),
+                    .child(self.vec_btn(
+                        "vec-ingest-dir",
+                        "Klasörü İndeksle",
+                        true,
+                        Self::action_vec_ingest_dir,
                         cx,
-                    )))
-                    .child(div().w(px(110.)).child(self.form_field(
-                        "Chunk Size",
-                        Input::new(&self.vec_chunk_size),
-                        cx,
-                    )))
-                    .child(div().w(px(100.)).child(self.form_field(
-                        "Overlap",
-                        Input::new(&self.vec_overlap),
-                        cx,
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(Label::new("Mesafe Metriği").text_sm())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap_1()
-                                    .child(dist_btn(VectorDistance::Cosine, "vec-dist-cosine", cx))
-                                    .child(dist_btn(VectorDistance::Dot, "vec-dist-dot", cx))
-                                    .child(dist_btn(VectorDistance::Euclid, "vec-dist-euclid", cx))
-                                    .child(dist_btn(
-                                        VectorDistance::Manhattan,
-                                        "vec-dist-manhattan",
-                                        cx,
-                                    )),
-                            ),
-                    ),
-            )
+                    )),
+            );
+
+        let single_row = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.form_field(
+                "Kaynak Adı (ör. mimari.md — güncelleme/filtre için)",
+                Input::new(&self.vec_ids),
+                cx,
+            ))
+            .child(self.textarea_with_file(
+                "load-vec-input",
+                "Metin (veya dosya yükle)",
+                &self.vec_input,
+                px(130.),
+                cx,
+            ))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap_3()
-                    .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                        "Nokta ID'leri (virgülle) / Kaynak Adı",
-                        Input::new(&self.vec_ids),
+                    .gap_2()
+                    .child(self.vec_btn(
+                        "vec-chunk",
+                        "Chunk Önizle (Çevrimdışı)",
+                        false,
+                        Self::action_vec_chunk,
                         cx,
-                    )))
-                    .child(div().flex_1().min_w(px(220.)).child(self.form_field(
-                        "Qdrant Filtre JSON (opsiyonel)",
-                        Input::new(&self.vec_filter),
+                    ))
+                    .child(self.vec_btn(
+                        "vec-ingest",
+                        "Metni Yükle (Ingest)",
+                        true,
+                        Self::action_vec_ingest,
                         cx,
-                    ))),
-            )
-            .child(self.textarea_with_file(
-                "load-vec-input",
-                "Metin / Arama Sorgusu / Vektör ([0.1, 0.2]) / Upsert JSON veya JSONL",
-                &self.vec_input,
-                px(160.),
+                    ))
+                    .child(self.vec_btn(
+                        "vec-embed",
+                        "Sadece Embedding Üret",
+                        false,
+                        Self::action_vec_embed,
+                        cx,
+                    )),
+            );
+
+        let rows: Vec<AnyElement> = vec![
+            conn_row.into_any_element(),
+            chat_url_row.into_any_element(),
+            params_row.into_any_element(),
+            dir_row.into_any_element(),
+            single_row.into_any_element(),
+        ];
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    fn render_vector_manage_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let col_row = div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_2()
+            .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                "Qdrant URL",
+                Input::new(&self.vec_qdrant_url),
+                cx,
+            )))
+            .child(div().w(px(150.)).child(self.form_field(
+                "Koleksiyon",
+                Input::new(&self.vec_collection),
+                cx,
+            )))
+            .child(div().w(px(90.)).child(self.form_field(
+                "Boyut",
+                Input::new(&self.vec_size),
+                cx,
+            )));
+
+        let col_btns = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(self.vec_btn(
+                "vec-list-cols",
+                "Koleksiyonları Listele",
+                false,
+                Self::action_vec_list_collections,
                 cx,
             ))
-            // Koleksiyon işlemleri
-            .child(
+            .child(self.vec_btn(
+                "vec-col-info",
+                "Bilgi",
+                false,
+                Self::action_vec_collection_info,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-create-col",
+                "Oluştur",
+                false,
+                Self::action_vec_create_collection,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-delete-col",
+                "Koleksiyon Sil",
+                false,
+                Self::action_vec_delete_collection,
+                cx,
+            ))
+            .child(self.vec_btn(
+                "vec-list-sources",
+                "Yüklü Kaynakları Listele",
+                true,
+                Self::action_vec_refresh_sources,
+                cx,
+            ));
+
+        let mut source_rows: Vec<AnyElement> = Vec::new();
+        if self.vec_sources.is_empty() {
+            source_rows.push(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        Label::new("Koleksiyon İşlemleri")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("vec-list-cols")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Koleksiyonları Listele")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        this.run_async_vector_task(
-                                            "Koleksiyonlar alınıyor...",
-                                            "Koleksiyonlar",
-                                            "Qdrant Hatası",
-                                            async move {
-                                                format_vector_json(
-                                                    &qdrant_list_collections(&qcfg).await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-col-info")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Koleksiyon Bilgisi")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Bilgi alınıyor...",
-                                            "Koleksiyon Bilgisi",
-                                            "Qdrant Hatası",
-                                            async move {
-                                                format_vector_json(
-                                                    &qdrant_collection_info(&qcfg, &col).await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-create-col")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Koleksiyon Oluştur")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let size = this
-                                            .vec_size
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(0);
-                                        let dist = this.vec_distance;
-                                        this.run_async_vector_task(
-                                            "Koleksiyon oluşturuluyor...",
-                                            "Oluşturuldu",
-                                            "Oluşturma Hatası",
-                                            async move {
-                                                format_vector_json(
-                                                    &qdrant_create_collection(
-                                                        &qcfg, &col, size, dist,
-                                                    )
-                                                    .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-delete-col")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Koleksiyon Sil")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Koleksiyon siliniyor...",
-                                            "Silindi",
-                                            "Silme Hatası",
-                                            async move {
-                                                format_vector_json(
-                                                    &qdrant_delete_collection(&qcfg, &col).await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
-            )
-            // Nokta okuma / yazma
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        Label::new("Okuma / Yazma İşlemleri")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("vec-upsert")
-                                    .cursor(cursor)
-                                    .primary()
-                                    .small()
-                                    .label("Upsert (JSON/JSONL)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let raw = this.vec_input.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Noktalar yazılıyor...",
-                                            "Yazıldı",
-                                            "Upsert Hatası",
-                                            async move {
-                                                let points = parse_points_input(&raw)?;
-                                                let count = qdrant_upsert_points(
-                                                    &qcfg, &col, &points, 100,
-                                                )
-                                                .await?;
-                                                Ok(format!(
-                                                    "✓ {} koleksiyonuna {} nokta yazıldı.",
-                                                    col, count
-                                                ))
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-get")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Get (ID ile Oku)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let ids_raw = this.vec_ids.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Noktalar okunuyor...",
-                                            "Okundu",
-                                            "Okuma Hatası",
-                                            async move {
-                                                let ids = parse_vector_ids(&ids_raw)?;
-                                                format_vector_json(
-                                                    &qdrant_get_points(&qcfg, &col, &ids, false)
-                                                        .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-scroll")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Scroll (Listele)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let limit = this
-                                            .vec_limit
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(10);
-                                        let filter = this.vec_filter.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Kayıtlar listeleniyor...",
-                                            "Scroll",
-                                            "Scroll Hatası",
-                                            async move {
-                                                let f_opt = if filter.trim().is_empty() {
-                                                    None
-                                                } else {
-                                                    Some(filter.as_str())
-                                                };
-                                                format_vector_json(
-                                                    &qdrant_scroll_points(
-                                                        &qcfg, &col, limit, None, f_opt, false,
-                                                    )
-                                                    .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-delete-pts")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Nokta Sil (ID)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let ids_raw = this.vec_ids.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Noktalar siliniyor...",
-                                            "Silindi",
-                                            "Silme Hatası",
-                                            async move {
-                                                let ids = parse_vector_ids(&ids_raw)?;
-                                                format_vector_json(
-                                                    &qdrant_delete_points(&qcfg, &col, &ids)
-                                                        .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
-            )
-            // Chunk / Embedding / Ingest / Arama
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        Label::new("Dönüştürme, Embedding & Benzerlik Araması")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("vec-chunk")
-                                    .cursor_pointer()
-                                    .outline()
-                                    .small()
-                                    .label("Chunkla (Çevrimdışı)")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let raw = this.vec_input.read(cx).value().to_string();
-                                        let src = this.vec_ids.read(cx).value().to_string();
-                                        let chunk_size = this
-                                            .vec_chunk_size
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(800);
-                                        let overlap = this
-                                            .vec_overlap
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(100);
-                                        let src_opt = if src.trim().is_empty() {
-                                            None
-                                        } else {
-                                            Some(src.as_str())
-                                        };
-                                        match chunk_text(&raw, chunk_size, overlap, src_opt)
-                                            .and_then(|c| format_chunks_jsonl(&c))
-                                        {
-                                            Ok(out) => this.set_output(
-                                                false,
-                                                "Chunk JSONL",
-                                                out,
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Henüz kaynak listesi alınmadı.")
+                    .into_any_element(),
+            );
+        } else {
+            for (i, src) in self.vec_sources.iter().enumerate() {
+                let s_filter = src.source.clone();
+                let s_del = src.source.clone();
+                source_rows.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .text_xs()
+                                .child(format!("{}  ({} parça)", src.source, src.chunk_count)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_1()
+                                .child(
+                                    Button::new(SharedString::from(format!("vec-use-src-{}", i)))
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .small()
+                                        .label("Sohbette Filtrele")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.vec_source_filter = Some(s_filter.clone());
+                                            this.vec_tab = VectorTab::Chat;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new(SharedString::from(format!("vec-del-src-{}", i)))
+                                        .cursor_pointer()
+                                        .outline()
+                                        .small()
+                                        .label("Sil")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.action_vec_delete_source_named(
+                                                s_del.clone(),
                                                 window,
                                                 cx,
-                                            ),
-                                            Err(err) => this.set_output(
-                                                true,
-                                                "Chunk Hatası",
-                                                err.to_string(),
-                                                window,
-                                                cx,
-                                            ),
-                                        }
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-embed")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Embedding Üret")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let ecfg = match this.embedding_config_from_ui(cx) {
-                                            Ok(c) => c,
-                                            Err(err) => {
-                                                this.set_output(
-                                                    true,
-                                                    "Ayar Hatası",
-                                                    err.to_string(),
-                                                    window,
-                                                    cx,
-                                                );
-                                                return;
-                                            }
-                                        };
-                                        let raw = this.vec_input.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Embedding üretiliyor...",
-                                            "Embedding",
-                                            "Embedding Hatası",
-                                            async move {
-                                                let vecs = embed_texts(&ecfg, &[raw]).await?;
-                                                format_vector_pretty(&vecs)
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-ingest")
-                                    .cursor(cursor)
-                                    .primary()
-                                    .small()
-                                    .label("Metin Yükle (Ingest)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let ecfg = match this.embedding_config_from_ui(cx) {
-                                            Ok(c) => c,
-                                            Err(err) => {
-                                                this.set_output(
-                                                    true,
-                                                    "Ayar Hatası",
-                                                    err.to_string(),
-                                                    window,
-                                                    cx,
-                                                );
-                                                return;
-                                            }
-                                        };
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let raw = this.vec_input.read(cx).value().to_string();
-                                        let src = this.vec_ids.read(cx).value().to_string();
-                                        let chunk_size = this
-                                            .vec_chunk_size
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(800);
-                                        let overlap = this
-                                            .vec_overlap
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(100);
-                                        let dist = this.vec_distance;
-                                        this.run_async_vector_task(
-                                            "Parçalanıp yükleniyor...",
-                                            "Yüklendi",
-                                            "Ingest Hatası",
-                                            async move {
-                                                let src_opt = if src.trim().is_empty() {
-                                                    None
-                                                } else {
-                                                    Some(src.as_str())
-                                                };
-                                                let rep = qdrant_ingest_text(
-                                                    &qcfg, &ecfg, &col, &raw, src_opt, chunk_size,
-                                                    overlap, 32, true, dist,
-                                                )
-                                                .await?;
-                                                format_vector_pretty(&rep)
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-search-text")
-                                    .cursor(cursor)
-                                    .primary()
-                                    .small()
-                                    .label("Ara (Metin)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let ecfg = match this.embedding_config_from_ui(cx) {
-                                            Ok(c) => c,
-                                            Err(err) => {
-                                                this.set_output(
-                                                    true,
-                                                    "Ayar Hatası",
-                                                    err.to_string(),
-                                                    window,
-                                                    cx,
-                                                );
-                                                return;
-                                            }
-                                        };
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let query = this.vec_input.read(cx).value().to_string();
-                                        let limit = this
-                                            .vec_limit
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(5);
-                                        let filter = this.vec_filter.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Metin aranıyor...",
-                                            "Arama Sonucu",
-                                            "Arama Hatası",
-                                            async move {
-                                                let f_opt = if filter.trim().is_empty() {
-                                                    None
-                                                } else {
-                                                    Some(filter.as_str())
-                                                };
-                                                format_vector_json(
-                                                    &qdrant_search_text(
-                                                        &qcfg, &ecfg, &col, &query, limit, f_opt,
-                                                        false,
-                                                    )
-                                                    .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("vec-search-vec")
-                                    .cursor(cursor)
-                                    .outline()
-                                    .small()
-                                    .label("Ara (Vektör)")
-                                    .disabled(running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let qcfg = this.qdrant_config_from_ui(cx);
-                                        let col = this.vec_collection.read(cx).value().to_string();
-                                        let vec_raw = this.vec_input.read(cx).value().to_string();
-                                        let limit = this
-                                            .vec_limit
-                                            .read(cx)
-                                            .value()
-                                            .trim()
-                                            .parse::<usize>()
-                                            .unwrap_or(5);
-                                        let filter = this.vec_filter.read(cx).value().to_string();
-                                        this.run_async_vector_task(
-                                            "Vektör aranıyor...",
-                                            "Arama Sonucu",
-                                            "Arama Hatası",
-                                            async move {
-                                                let vec = parse_float_vector(&vec_raw)?;
-                                                let f_opt = if filter.trim().is_empty() {
-                                                    None
-                                                } else {
-                                                    Some(filter.as_str())
-                                                };
-                                                format_vector_json(
-                                                    &qdrant_search(
-                                                        &qcfg, &col, &vec, limit, f_opt, false,
-                                                    )
-                                                    .await?,
-                                                )
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
+                                            );
+                                        })),
+                                ),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+
+        let sources_box = div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Label::new("Koleksiyondaki Kaynaklar")
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD),
             )
+            .children(source_rows);
+
+        let crud_box = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.form_field(
+                "Nokta ID'leri (virgülle)",
+                Input::new(&self.vec_ids),
+                cx,
+            ))
+            .child(self.form_field(
+                "Qdrant Filtre JSON (opsiyonel)",
+                Input::new(&self.vec_filter),
+                cx,
+            ))
+            .child(self.textarea_with_file(
+                "load-vec-crud",
+                "Ham JSON / JSONL Nokta Verisi veya Vektör ([0.1, 0.2])",
+                &self.vec_input,
+                px(110.),
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(self.vec_btn(
+                        "vec-upsert",
+                        "Upsert (JSON/JSONL)",
+                        true,
+                        Self::action_vec_upsert,
+                        cx,
+                    ))
+                    .child(self.vec_btn("vec-get", "Get (ID)", false, Self::action_vec_get, cx))
+                    .child(self.vec_btn(
+                        "vec-scroll",
+                        "Scroll",
+                        false,
+                        Self::action_vec_scroll,
+                        cx,
+                    ))
+                    .child(self.vec_btn(
+                        "vec-search-vec",
+                        "Vektör Ara",
+                        false,
+                        Self::action_vec_search_vector,
+                        cx,
+                    ))
+                    .child(self.vec_btn(
+                        "vec-delete-pts",
+                        "Nokta Sil (ID)",
+                        false,
+                        Self::action_vec_delete_points,
+                        cx,
+                    )),
+            );
+
+        let rows: Vec<AnyElement> = vec![
+            col_row.into_any_element(),
+            col_btns.into_any_element(),
+            sources_box.into_any_element(),
+            crud_box.into_any_element(),
+        ];
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    pub(crate) fn render_vector_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let body = match self.vec_tab {
+            VectorTab::Chat => self.render_vector_chat_tab(cx),
+            VectorTab::Ingest => self.render_vector_ingest_tab(cx),
+            VectorTab::Manage => self.render_vector_manage_tab(cx),
+        };
+        let rows: Vec<AnyElement> = vec![self.render_vector_tab_bar(cx), body];
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
+    }
+
+    // --- Aksiyonlar ---
+
+    fn action_vec_refresh_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_running {
+            return;
+        }
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let target_page = self.active_page;
+        self.is_running = true;
+        self.last_status = Some((false, "Koleksiyonlar alınıyor...".into()));
+        cx.notify();
+        let runtime = self.runtime.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { runtime.block_on(qdrant_list_collection_names(&qcfg)) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(names) => {
+                    let msg = format!("Bulunan koleksiyonlar ({}):\n{}", names.len(), names.join("\n"));
+                    this.vec_available_collections = names;
+                    this.set_output_for_page(target_page, false, "Koleksiyonlar", msg, window, cx);
+                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    "Qdrant Hatası",
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    fn action_vec_refresh_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_running {
+            return;
+        }
+        let url = self.vec_chat_url.read(cx).value().to_string();
+        let key = self.vec_chat_key.read(cx).value().to_string();
+        let target_page = self.active_page;
+        self.is_running = true;
+        self.last_status = Some((false, "Modeller alınıyor...".into()));
+        cx.notify();
+        let runtime = self.runtime.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let k_opt = if key.trim().is_empty() {
+                        None
+                    } else {
+                        Some(key.as_str())
+                    };
+                    runtime.block_on(list_openai_models(&url, k_opt))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(models) => {
+                    let msg = format!("Kullanılabilir modeller ({}):\n{}", models.len(), models.join("\n"));
+                    this.vec_available_models = models;
+                    this.set_output_for_page(target_page, false, "Modeller", msg, window, cx);
+                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    "Model API Hatası",
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    fn action_vec_refresh_sources(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_running {
+            return;
+        }
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let target_page = self.active_page;
+        self.is_running = true;
+        self.last_status = Some((false, "Kaynaklar taranıyor...".into()));
+        cx.notify();
+        let runtime = self.runtime.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { runtime.block_on(qdrant_list_sources(&qcfg, &col, 5000)) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(sources) => {
+                    let lines: Vec<String> = sources
+                        .iter()
+                        .map(|s| format!("- {} ({} parça)", s.source, s.chunk_count))
+                        .collect();
+                    let msg = if lines.is_empty() {
+                        "Koleksiyonda kayıtlı kaynak yok.".to_string()
+                    } else {
+                        format!("Yüklü kaynaklar ({}):\n{}", lines.len(), lines.join("\n"))
+                    };
+                    this.vec_sources = sources;
+                    this.set_output_for_page(target_page, false, "Kaynaklar", msg, window, cx);
+                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    "Kaynak Hatası",
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    fn action_vec_delete_source_named(
+        &mut self,
+        source: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_running {
+            return;
+        }
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let target_page = self.active_page;
+        self.is_running = true;
+        self.last_status = Some((false, "Kaynak siliniyor...".into()));
+        cx.notify();
+        let runtime = self.runtime.clone();
+        let src_clone = source.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    runtime.block_on(qdrant_delete_by_source(&qcfg, &col, &src_clone))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(val) => {
+                    this.vec_sources.retain(|s| s.source != source);
+                    if this.vec_source_filter.as_deref() == Some(source.as_str()) {
+                        this.vec_source_filter = None;
+                    }
+                    let txt = format_vector_json(&val).unwrap_or_default();
+                    this.set_output_for_page(target_page, false, "Kaynak Silindi", txt, window, cx);
+                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    "Silme Hatası",
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    fn action_vec_rag_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_rag_impl(true, window, cx);
+    }
+
+    fn action_vec_rag_context_only(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_rag_impl(false, window, cx);
+    }
+
+    fn run_rag_impl(&mut self, call_llm: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_running {
+            return;
+        }
+        let question = self.vec_question.read(cx).value().trim().to_string();
+        if question.is_empty() {
+            self.set_output(true, "Eksik Soru", "Lütfen bir soru yazın.", window, cx);
+            return;
+        }
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let ecfg = match self.embedding_config_from_ui(cx) {
+            Ok(c) => c,
+            Err(err) => {
+                self.set_output(true, "Embedding Ayar Hatası", err.to_string(), window, cx);
+                return;
+            }
+        };
+        let ccfg = if call_llm {
+            match self.chat_config_from_ui(cx) {
+                Ok(c) => Some(c),
+                Err(err) => {
+                    self.set_output(true, "Chat Ayar Hatası", err.to_string(), window, cx);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+
+        let col = self.vec_collection.read(cx).value().to_string();
+        let limit = self
+            .vec_limit
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(5);
+        let min_score = self
+            .vec_min_score
+            .read(cx)
+            .value()
+            .trim()
+            .replace(',', ".")
+            .parse::<f32>()
+            .unwrap_or(0.0);
+        let src_filter = self.vec_source_filter.clone();
+        let history: Vec<ChatMessage> = self
+            .vec_chat_history
+            .iter()
+            .map(|t| ChatMessage {
+                role: if t.is_user { "user" } else { "assistant" }.to_string(),
+                content: t.text.clone(),
+            })
+            .collect();
+
+        self.snapshot_and_persist_vector_settings(cx);
+        self.vec_chat_history.push(RagChatTurn {
+            is_user: true,
+            text: question.clone(),
+            model: None,
+            elapsed_ms: None,
+            hits: Vec::new(),
+        });
+        self.vec_question.update(cx, |st, cx| {
+            st.set_value("", window, cx);
+        });
+
+        let target_page = self.active_page;
+        self.is_running = true;
+        self.last_status = Some((
+            false,
+            if call_llm {
+                "Kaynaklar aranıyor ve AI yanıtı üretiliyor...".into()
+            } else {
+                "Bağlam hazırlanıyor...".into()
+            },
+        ));
+        cx.notify();
+
+        let runtime = self.runtime.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    runtime.block_on(rag_ask(
+                        &qcfg,
+                        &ecfg,
+                        ccfg.as_ref(),
+                        &col,
+                        &question,
+                        limit,
+                        min_score,
+                        src_filter.as_deref(),
+                        &history,
+                    ))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(ans) => {
+                    this.vec_last_context = ans.context_markdown.clone();
+                    this.vec_chat_history.push(RagChatTurn {
+                        is_user: false,
+                        text: ans.answer.clone(),
+                        model: ans.model.clone(),
+                        elapsed_ms: Some(ans.elapsed_ms),
+                        hits: ans.hits.clone(),
+                    });
+                    let out = format!(
+                        "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
+                        ans.answer,
+                        ans.hits.len(),
+                        ans.elapsed_ms,
+                        ans.context_markdown
+                    );
+                    this.set_output_for_page(
+                        target_page,
+                        false,
+                        if call_llm { "RAG Yanıtı" } else { "Prompt Hazır" },
+                        out,
+                        window,
+                        cx,
+                    );
+                }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    "RAG Hatası",
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    fn action_vec_copy_last_context(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.vec_last_context.is_empty() {
+            self.last_status = Some((true, "Henüz kopyalanacak bağlam yok".into()));
+            cx.notify();
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(self.vec_last_context.clone()));
+        self.last_status = Some((false, "Son kaynak bağlamı panoya kopyalandı".into()));
+        cx.notify();
+    }
+
+    fn action_vec_clear_chat(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.vec_chat_history.clear();
+        self.vec_last_context.clear();
+        self.last_status = Some((false, "Sohbet geçmişi temizlendi".into()));
+        cx.notify();
+    }
+
+    fn action_vec_ingest_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let ecfg = match self.embedding_config_from_ui(cx) {
+            Ok(c) => c,
+            Err(err) => {
+                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
+                return;
+            }
+        };
+        let col = self.vec_collection.read(cx).value().to_string();
+        let dir = self.vec_ingest_dir.read(cx).value().to_string();
+        let exts = self.vec_extensions.read(cx).value().to_string();
+        let chunk_size = self
+            .vec_chunk_size
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(800);
+        let overlap = self
+            .vec_overlap
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(100);
+        let dist = self.vec_distance;
+        let replace = self.vec_replace_source;
+        self.run_async_vector_task(
+            "Klasör taranıp indeksleniyor...",
+            "Klasör İndekslendi",
+            "İndeksleme Hatası",
+            async move {
+                let rep = qdrant_ingest_dir(
+                    &qcfg, &ecfg, &col, &dir, &exts, chunk_size, overlap, 32, true, dist, replace,
+                )
+                .await?;
+                format_vector_pretty(&rep)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_list_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        self.run_async_vector_task(
+            "Koleksiyonlar alınıyor...",
+            "Koleksiyonlar",
+            "Qdrant Hatası",
+            async move { format_vector_json(&qdrant_list_collections(&qcfg).await?) },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_collection_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Bilgi alınıyor...",
+            "Koleksiyon Bilgisi",
+            "Qdrant Hatası",
+            async move { format_vector_json(&qdrant_collection_info(&qcfg, &col).await?) },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_create_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let size = self
+            .vec_size
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(0);
+        let dist = self.vec_distance;
+        self.run_async_vector_task(
+            "Koleksiyon oluşturuluyor...",
+            "Oluşturuldu",
+            "Oluşturma Hatası",
+            async move {
+                format_vector_json(&qdrant_create_collection(&qcfg, &col, size, dist).await?)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_delete_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Koleksiyon siliniyor...",
+            "Silindi",
+            "Silme Hatası",
+            async move { format_vector_json(&qdrant_delete_collection(&qcfg, &col).await?) },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_upsert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let raw = self.vec_input.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Noktalar yazılıyor...",
+            "Yazıldı",
+            "Upsert Hatası",
+            async move {
+                let points = parse_points_input(&raw)?;
+                let count = qdrant_upsert_points(&qcfg, &col, &points, 100).await?;
+                Ok(format!("✓ {} koleksiyonuna {} nokta yazıldı.", col, count))
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_get(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let ids_raw = self.vec_ids.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Noktalar okunuyor...",
+            "Okundu",
+            "Okuma Hatası",
+            async move {
+                let ids = parse_vector_ids(&ids_raw)?;
+                format_vector_json(&qdrant_get_points(&qcfg, &col, &ids, false).await?)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let limit = self
+            .vec_limit
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(10);
+        let filter = self.vec_filter.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Kayıtlar listeleniyor...",
+            "Scroll",
+            "Scroll Hatası",
+            async move {
+                let f_opt = if filter.trim().is_empty() {
+                    None
+                } else {
+                    Some(filter.as_str())
+                };
+                format_vector_json(
+                    &qdrant_scroll_points(&qcfg, &col, limit, None, f_opt, false).await?,
+                )
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_delete_points(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let ids_raw = self.vec_ids.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Noktalar siliniyor...",
+            "Silindi",
+            "Silme Hatası",
+            async move {
+                let ids = parse_vector_ids(&ids_raw)?;
+                format_vector_json(&qdrant_delete_points(&qcfg, &col, &ids).await?)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_chunk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.vec_input.read(cx).value().to_string();
+        let src = self.vec_ids.read(cx).value().to_string();
+        let chunk_size = self
+            .vec_chunk_size
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(800);
+        let overlap = self
+            .vec_overlap
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(100);
+        let src_opt = if src.trim().is_empty() {
+            None
+        } else {
+            Some(src.as_str())
+        };
+        match chunk_text_structured(&raw, chunk_size, overlap, src_opt) {
+            Ok(chunks) => {
+                let stats = estimate_chunk_stats(&chunks);
+                match format_chunks_jsonl(&chunks) {
+                    Ok(jsonl) => {
+                        let out = format!(
+                            "# Önizleme: {} parça | {} karakter | ort. {} kar/parça | ~{} token\n{}",
+                            stats.chunk_count,
+                            stats.total_chars,
+                            stats.avg_chars,
+                            stats.estimated_tokens,
+                            jsonl
+                        );
+                        self.set_output(false, "Chunk Önizleme", out, window, cx);
+                    }
+                    Err(err) => {
+                        self.set_output(true, "Chunk Hatası", err.to_string(), window, cx)
+                    }
+                }
+            }
+            Err(err) => self.set_output(true, "Chunk Hatası", err.to_string(), window, cx),
+        }
+    }
+
+    fn action_vec_embed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ecfg = match self.embedding_config_from_ui(cx) {
+            Ok(c) => c,
+            Err(err) => {
+                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
+                return;
+            }
+        };
+        let raw = self.vec_input.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Embedding üretiliyor...",
+            "Embedding",
+            "Embedding Hatası",
+            async move {
+                let vecs = embed_texts(&ecfg, &[raw]).await?;
+                format_vector_pretty(&vecs)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_ingest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let ecfg = match self.embedding_config_from_ui(cx) {
+            Ok(c) => c,
+            Err(err) => {
+                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
+                return;
+            }
+        };
+        let col = self.vec_collection.read(cx).value().to_string();
+        let raw = self.vec_input.read(cx).value().to_string();
+        let src = self.vec_ids.read(cx).value().to_string();
+        let chunk_size = self
+            .vec_chunk_size
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(800);
+        let overlap = self
+            .vec_overlap
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(100);
+        let dist = self.vec_distance;
+        let replace = self.vec_replace_source;
+        self.run_async_vector_task(
+            "Parçalanıp yükleniyor...",
+            "Yüklendi",
+            "Ingest Hatası",
+            async move {
+                let src_opt = if src.trim().is_empty() {
+                    None
+                } else {
+                    Some(src.as_str())
+                };
+                let rep = qdrant_ingest_text_ex(
+                    &qcfg, &ecfg, &col, &raw, src_opt, chunk_size, overlap, 32, true, dist,
+                    replace,
+                )
+                .await?;
+                format_vector_pretty(&rep)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn action_vec_search_vector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let col = self.vec_collection.read(cx).value().to_string();
+        let vec_raw = self.vec_input.read(cx).value().to_string();
+        let limit = self
+            .vec_limit
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(5);
+        let filter = self.vec_filter.read(cx).value().to_string();
+        self.run_async_vector_task(
+            "Vektör aranıyor...",
+            "Arama Sonucu",
+            "Arama Hatası",
+            async move {
+                let vec = parse_float_vector(&vec_raw)?;
+                let f_opt = if filter.trim().is_empty() {
+                    None
+                } else {
+                    Some(filter.as_str())
+                };
+                format_vector_json(&qdrant_search(&qcfg, &col, &vec, limit, f_opt, false).await?)
+            },
+            window,
+            cx,
+        );
     }
 }

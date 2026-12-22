@@ -4,12 +4,18 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_QDRANT_URL: &str = "http://localhost:6333";
 pub const DEFAULT_EMBEDDING_URL: &str = "http://localhost:11434/v1/embeddings";
 pub const DEFAULT_EMBEDDING_MODEL: &str = "nomic-embed-text";
+pub const DEFAULT_CHAT_URL: &str = "http://localhost:11434/v1/chat/completions";
+pub const DEFAULT_CHAT_MODEL: &str = "gpt-oss:latest";
+pub const DEFAULT_INGEST_EXTENSIONS: &str = "md,txt,rs,json,csv,toml,yaml,yml,py,js,ts,html";
+const MAX_INGEST_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// Qdrant mesafe (benzerlik) metriği.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
@@ -125,6 +131,100 @@ pub struct TextChunk {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+}
+
+/// Chunking önizleme istatistikleri.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChunkStats {
+    pub chunk_count: usize,
+    pub total_chars: usize,
+    pub avg_chars: usize,
+    pub estimated_tokens: usize,
+}
+
+/// OpenAI uyumlu `/v1/chat/completions` bağlantı ayarları.
+#[derive(Clone, Debug)]
+pub struct ChatConfig {
+    pub endpoint_url: String,
+    pub api_key: Option<String>,
+    pub model: String,
+    pub temperature: f32,
+    pub timeout_secs: u64,
+}
+
+impl ChatConfig {
+    pub fn new(
+        endpoint_url: impl AsRef<str>,
+        model: impl AsRef<str>,
+        api_key: Option<String>,
+    ) -> Result<Self> {
+        let model = model.as_ref().trim().to_string();
+        if model.is_empty() {
+            bail!("Sohbet (chat) model adı boş olamaz.");
+        }
+        let key = api_key
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(Self {
+            endpoint_url: normalize_chat_url(endpoint_url.as_ref()),
+            api_key: key,
+            model,
+            temperature: 0.2,
+            timeout_secs: 180,
+        })
+    }
+}
+
+/// Chat mesajı (`system`, `user`, `assistant`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+/// RAG aramasından dönen okunabilir kaynak parçası.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RagSourceHit {
+    pub rank: usize,
+    pub id: String,
+    pub score: f32,
+    pub source: String,
+    pub chunk_index: Option<u64>,
+    pub heading: Option<String>,
+    pub text: String,
+}
+
+/// RAG soru-cevap sonucu (bağlam + kaynaklar + opsiyonel LLM yanıtı).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RagAnswer {
+    pub question: String,
+    pub answer: String,
+    pub context_markdown: String,
+    pub model: Option<String>,
+    pub elapsed_ms: u128,
+    pub hits: Vec<RagSourceHit>,
+}
+
+/// Koleksiyon içindeki benzersiz bir kaynağın özeti.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceSummary {
+    pub source: String,
+    pub chunk_count: usize,
+}
+
+/// Klasör toplu indeksleme sonucu.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DirIngestReport {
+    pub collection: String,
+    pub files_scanned: usize,
+    pub files_indexed: usize,
+    pub files_skipped: usize,
+    pub total_chunks: usize,
+    pub vector_dim: usize,
+    pub created_collection: bool,
+    pub skipped_notes: Vec<String>,
 }
 
 /// Uçtan uca metin yükleme (chunk → embedding → Qdrant upsert) sonucu.
@@ -160,6 +260,43 @@ pub fn normalize_embeddings_url(raw: &str) -> String {
         format!("{}/embeddings", trimmed)
     } else {
         format!("{}/v1/embeddings", trimmed)
+    }
+}
+
+/// OpenAI uyumlu chat endpoint URL'sini `/chat/completions` ile bitecek biçime getirir.
+pub fn normalize_chat_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return DEFAULT_CHAT_URL.to_string();
+    }
+    if trimmed.ends_with("/chat/completions") {
+        trimmed.to_string()
+    } else if trimmed.ends_with("/embeddings") {
+        let base = trimmed.trim_end_matches("/embeddings");
+        format!("{}/chat/completions", base)
+    } else if trimmed.ends_with("/v1") {
+        format!("{}/chat/completions", trimmed)
+    } else {
+        format!("{}/v1/chat/completions", trimmed)
+    }
+}
+
+/// OpenAI uyumlu herhangi bir endpoint URL'sinden `/v1/models` adresini türetir.
+pub fn normalize_models_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "http://localhost:11434/v1/models".to_string();
+    }
+    if trimmed.ends_with("/models") {
+        trimmed.to_string()
+    } else if let Some(base) = trimmed.strip_suffix("/chat/completions") {
+        format!("{}/models", base)
+    } else if let Some(base) = trimmed.strip_suffix("/embeddings") {
+        format!("{}/models", base)
+    } else if trimmed.ends_with("/v1") {
+        format!("{}/models", trimmed)
+    } else {
+        format!("{}/v1/models", trimmed)
     }
 }
 
@@ -350,6 +487,7 @@ pub fn chunk_text(
                 index,
                 text: piece.to_string(),
                 source: src_opt.clone(),
+                heading: None,
             });
             index += 1;
         }
@@ -366,6 +504,152 @@ pub fn chunk_text(
     }
 
     Ok(chunks)
+}
+
+/// Markdown başlıkları (`#`, `##`, ...) ve paragraf (`\n\n`) sınırlarını koruyan RAG chunking.
+pub fn chunk_text_structured(
+    text: &str,
+    chunk_size: usize,
+    overlap: usize,
+    source: Option<&str>,
+) -> Result<Vec<TextChunk>> {
+    if chunk_size == 0 {
+        bail!("chunk_size 0'dan büyük olmalıdır.");
+    }
+    if overlap >= chunk_size {
+        bail!(
+            "overlap ({}) değeri chunk_size ({}) değerinden küçük olmalıdır.",
+            overlap,
+            chunk_size
+        );
+    }
+
+    let cleaned = text.trim_start_matches('\u{feff}').trim();
+    if cleaned.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let src_opt = source
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    // Markdown başlıklarına göre bölümlere ayır (kod blokları ``` içindeki # yorumlarını atla)
+    let mut sections: Vec<(Option<String>, String)> = Vec::new();
+    let mut current_heading: Option<String> = None;
+    let mut current_buf = String::new();
+    let mut in_code_fence = false;
+
+    for line in cleaned.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_code_fence = !in_code_fence;
+            current_buf.push_str(line);
+            current_buf.push('\n');
+            continue;
+        }
+        let hash_count = trimmed.chars().take_while(|&c| c == '#').count();
+        let is_md_heading = !in_code_fence
+            && (1..=6).contains(&hash_count)
+            && trimmed.chars().nth(hash_count) == Some(' ');
+
+        if is_md_heading {
+            if !current_buf.trim().is_empty() {
+                sections.push((current_heading.clone(), current_buf.trim().to_string()));
+                current_buf.clear();
+            }
+            let h = trimmed.trim_start_matches('#').trim().to_string();
+            current_heading = if h.is_empty() { None } else { Some(h) };
+            current_buf.push_str(line);
+            current_buf.push('\n');
+        } else {
+            current_buf.push_str(line);
+            current_buf.push('\n');
+        }
+    }
+    if !current_buf.trim().is_empty() {
+        sections.push((current_heading, current_buf.trim().to_string()));
+    }
+
+    let mut out = Vec::new();
+    let mut global_index = 0usize;
+
+    for (heading, body) in sections {
+        let char_len = body.chars().count();
+        let sub_pieces: Vec<String> = if char_len <= chunk_size {
+            vec![body]
+        } else {
+            // Önce paragrafları paketle; tek paragraf sığmazsa karakter bazlı böl
+            let mut packed = Vec::new();
+            let mut acc = String::new();
+            for para in body.split("\n\n") {
+                let p = para.trim();
+                if p.is_empty() {
+                    continue;
+                }
+                let p_len = p.chars().count();
+                let acc_len = acc.chars().count();
+                if acc_len > 0 && acc_len + 2 + p_len <= chunk_size {
+                    acc.push_str("\n\n");
+                    acc.push_str(p);
+                } else {
+                    if !acc.trim().is_empty() {
+                        packed.push(acc.trim().to_string());
+                        acc.clear();
+                    }
+                    if p_len <= chunk_size {
+                        acc.push_str(p);
+                    } else {
+                        for sub in chunk_text(p, chunk_size, overlap, source)? {
+                            packed.push(sub.text);
+                        }
+                    }
+                }
+            }
+            if !acc.trim().is_empty() {
+                packed.push(acc.trim().to_string());
+            }
+            packed
+        };
+
+        for piece in sub_pieces {
+            let clean_piece = piece.trim();
+            if clean_piece.is_empty() {
+                continue;
+            }
+            let seed = format!(
+                "{}::{}::{}::{}",
+                src_opt.as_deref().unwrap_or("inline"),
+                heading.as_deref().unwrap_or(""),
+                global_index,
+                clean_piece
+            );
+            out.push(TextChunk {
+                id: deterministic_uuid_from_seed(&seed),
+                index: global_index,
+                text: clean_piece.to_string(),
+                source: src_opt.clone(),
+                heading: heading.clone(),
+            });
+            global_index += 1;
+        }
+    }
+
+    Ok(out)
+}
+
+/// Chunk listesi için özet boyut ve yaklaşık token (`karakter / 4`) bilgisi üretir.
+pub fn estimate_chunk_stats(chunks: &[TextChunk]) -> ChunkStats {
+    let total_chars: usize = chunks.iter().map(|c| c.text.chars().count()).sum();
+    let chunk_count = chunks.len();
+    let avg_chars = total_chars.checked_div(chunk_count).unwrap_or(0);
+    let estimated_tokens = total_chars.div_ceil(4);
+    ChunkStats {
+        chunk_count,
+        total_chars,
+        avg_chars,
+        estimated_tokens,
+    }
 }
 
 /// JSON (`{"points":[...]}`, `[...]`, `{...}`) veya JSONL biçimindeki noktaları ayrıştırır.
@@ -882,12 +1166,44 @@ pub async fn qdrant_ingest_text(
     auto_create: bool,
     distance: VectorDistance,
 ) -> Result<IngestReport> {
+    qdrant_ingest_text_ex(
+        qcfg,
+        ecfg,
+        collection,
+        raw_text,
+        source,
+        chunk_size,
+        overlap,
+        batch_size,
+        auto_create,
+        distance,
+        false,
+    )
+    .await
+}
+
+/// Yapı duyarlı chunking ve opsiyonel `replace_source` (eski chunk'ları silip güncelleme) ile yükler.
+#[allow(clippy::too_many_arguments)]
+pub async fn qdrant_ingest_text_ex(
+    qcfg: &QdrantConfig,
+    ecfg: &EmbeddingConfig,
+    collection: &str,
+    raw_text: &str,
+    source: Option<&str>,
+    chunk_size: usize,
+    overlap: usize,
+    batch_size: usize,
+    auto_create: bool,
+    distance: VectorDistance,
+    replace_source: bool,
+) -> Result<IngestReport> {
     let col = validate_collection_name(collection)?;
-    let chunks = chunk_text(raw_text, chunk_size, overlap, source)?;
+    let chunks = chunk_text_structured(raw_text, chunk_size, overlap, source)?;
     if chunks.is_empty() {
         bail!("Parçalanacak metin bulunamadı.");
     }
 
+    let clean_source = source.map(str::trim).filter(|s| !s.is_empty());
     let step = batch_size.max(1);
     let mut created_collection = false;
     let mut collection_checked = false;
@@ -906,9 +1222,16 @@ pub async fn qdrant_ingest_text(
 
         if !collection_checked {
             collection_checked = true;
-            if auto_create && !qdrant_collection_exists(qcfg, &col).await? {
-                let _ = qdrant_create_collection(qcfg, &col, vector_dim, distance).await?;
-                created_collection = true;
+            let exists = qdrant_collection_exists(qcfg, &col).await?;
+            if !exists {
+                if auto_create {
+                    let _ = qdrant_create_collection(qcfg, &col, vector_dim, distance).await?;
+                    created_collection = true;
+                }
+            } else if replace_source {
+                if let Some(src) = clean_source {
+                    let _ = qdrant_delete_by_source(qcfg, &col, src).await?;
+                }
             }
         }
 
@@ -921,6 +1244,9 @@ pub async fn qdrant_ingest_text(
             });
             if let Some(src) = &c.source {
                 payload["source"] = json!(src);
+            }
+            if let Some(h) = &c.heading {
+                payload["heading"] = json!(h);
             }
             points.push(VectorPoint {
                 id: VectorId::String(c.id.clone()),
@@ -940,6 +1266,568 @@ pub async fn qdrant_ingest_text(
         created_collection,
         upserted,
         batch_count,
+    })
+}
+
+/// OpenAI uyumlu `/v1/models` uç noktasından kurulu modelleri listeler (Ollama, LM Studio, OpenAI).
+pub async fn list_openai_models(endpoint_url: &str, api_key: Option<&str>) -> Result<Vec<String>> {
+    let url = normalize_models_url(endpoint_url);
+    let client = build_client(15)?;
+    let mut req = client.get(&url);
+    if let Some(key) = api_key.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.bearer_auth(key);
+    }
+    let resp = req
+        .send()
+        .await
+        .with_context(|| format!("Model listesi alınamadı: {}", url))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .with_context(|| format!("Model listesi yanıtı okunamadı: {}", url))?;
+    if !status.is_success() {
+        bail!("Model API hatası (HTTP {}): {}", status.as_u16(), text.trim());
+    }
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|e| anyhow!("Model listesi JSON ayrıştırılamadı: {}", e))?;
+    let mut models = Vec::new();
+    if let Some(arr) = parsed.get("data").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                models.push(id.to_string());
+            }
+        }
+    }
+    models.sort();
+    models.dedup();
+    Ok(models)
+}
+
+/// OpenAI uyumlu `/v1/chat/completions` ile sohbet yanıtı üretir.
+pub async fn chat_complete(cfg: &ChatConfig, messages: &[ChatMessage]) -> Result<String> {
+    if messages.is_empty() {
+        bail!("En az bir sohbet mesajı gereklidir.");
+    }
+    let client = build_client(cfg.timeout_secs)?;
+    let mut req = client.post(&cfg.endpoint_url).json(&json!({
+        "model": cfg.model,
+        "messages": messages,
+        "temperature": cfg.temperature,
+        "stream": false
+    }));
+    if let Some(key) = &cfg.api_key {
+        req = req.bearer_auth(key);
+    }
+    let resp = req
+        .send()
+        .await
+        .with_context(|| format!("Chat API'ye bağlanılamadı: {}", cfg.endpoint_url))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .with_context(|| format!("Chat API yanıtı okunamadı: {}", cfg.endpoint_url))?;
+    if !status.is_success() {
+        bail!("Chat API hatası (HTTP {}): {}", status.as_u16(), text.trim());
+    }
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|e| anyhow!("Chat JSON yanıtı ayrıştırılamadı: {}", e))?;
+    let content = parsed
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("Chat yanıtında 'choices[0].message.content' bulunamadı: {}", text))?;
+    Ok(content.trim().to_string())
+}
+
+/// Qdrant'taki koleksiyon adlarını düz liste olarak döndürür.
+pub async fn qdrant_list_collection_names(cfg: &QdrantConfig) -> Result<Vec<String>> {
+    let val = qdrant_list_collections(cfg).await?;
+    let mut names = Vec::new();
+    if let Some(arr) = val
+        .get("result")
+        .and_then(|r| r.get("collections"))
+        .and_then(Value::as_array)
+    {
+        for item in arr {
+            if let Some(n) = item.get("name").and_then(Value::as_str) {
+                names.push(n.to_string());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Belirli bir `source` payload değeri için Qdrant filtresi oluşturur.
+pub fn build_source_filter(source: &str) -> Value {
+    json!({
+        "must": [
+            {
+                "key": "source",
+                "match": { "value": source }
+            }
+        ]
+    })
+}
+
+/// Koleksiyon içindeki tüm noktaları tarayıp benzersiz `source` değerlerini ve chunk sayılarını listeler.
+pub async fn qdrant_list_sources(
+    cfg: &QdrantConfig,
+    collection: &str,
+    max_points: usize,
+) -> Result<Vec<SourceSummary>> {
+    let col = validate_collection_name(collection)?;
+    let client = build_client(cfg.timeout_secs)?;
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut offset: Option<Value> = None;
+    let mut seen = 0usize;
+    let hard_cap = max_points.max(1);
+
+    loop {
+        let mut body = json!({
+            "limit": 200,
+            "with_payload": ["source"],
+            "with_vector": false
+        });
+        if let Some(ref off) = offset {
+            body["offset"] = off.clone();
+        }
+        let resp = send_qdrant_request(
+            &client,
+            cfg,
+            reqwest::Method::POST,
+            &format!("/collections/{}/points/scroll", col),
+            Some(body),
+        )
+        .await?;
+        let points = resp
+            .get("result")
+            .and_then(|r| r.get("points"))
+            .and_then(Value::as_array);
+        let Some(arr) = points else {
+            break;
+        };
+        if arr.is_empty() {
+            break;
+        }
+        for pt in arr {
+            let src = pt
+                .get("payload")
+                .and_then(|p| p.get("source"))
+                .and_then(Value::as_str)
+                .unwrap_or("(kaynaksız)")
+                .to_string();
+            *counts.entry(src).or_insert(0) += 1;
+            seen += 1;
+            if seen >= hard_cap {
+                break;
+            }
+        }
+        if seen >= hard_cap {
+            break;
+        }
+        match resp.get("result").and_then(|r| r.get("next_page_offset")) {
+            Some(next) if !next.is_null() => offset = Some(next.clone()),
+            _ => break,
+        }
+    }
+
+    Ok(counts
+        .into_iter()
+        .map(|(source, chunk_count)| SourceSummary {
+            source,
+            chunk_count,
+        })
+        .collect())
+}
+
+/// Koleksiyonda belirli bir `source` değerine ait tüm noktaları siler.
+pub async fn qdrant_delete_by_source(
+    cfg: &QdrantConfig,
+    collection: &str,
+    source: &str,
+) -> Result<Value> {
+    let col = validate_collection_name(collection)?;
+    let src = source.trim();
+    if src.is_empty() {
+        bail!("Silinecek kaynak adı boş olamaz.");
+    }
+    let client = build_client(cfg.timeout_secs)?;
+    let body = json!({
+        "filter": build_source_filter(src)
+    });
+    send_qdrant_request(
+        &client,
+        cfg,
+        reqwest::Method::POST,
+        &format!("/collections/{}/points/delete?wait=true", col),
+        Some(body),
+    )
+    .await
+}
+
+fn should_skip_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "target" | "node_modules" | "dist" | "build" | ".venv" | "venv" | "__pycache__" | ".next"
+    )
+}
+
+fn collect_ingest_files(root: &Path, allowed_exts: &HashSet<String>, out: &mut Vec<PathBuf>) -> Result<()> {
+    if root.is_file() {
+        out.push(root.to_path_buf());
+        return Ok(());
+    }
+    let entries = fs::read_dir(root)
+        .with_context(|| format!("Klasör okunamadı: {}", root.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if should_skip_dir(name) {
+                    continue;
+                }
+            }
+            collect_ingest_files(&path, allowed_exts, out)?;
+        } else if path.is_file() {
+            let ext_ok = allowed_exts.is_empty()
+                || path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| allowed_exts.contains(&e.to_ascii_lowercase()))
+                    .unwrap_or(false);
+            if ext_ok {
+                out.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Bir klasörü özyinelemeli tarayıp desteklenen metin dosyalarını toplu olarak Qdrant'a indeksler.
+#[allow(clippy::too_many_arguments)]
+pub async fn qdrant_ingest_dir(
+    qcfg: &QdrantConfig,
+    ecfg: &EmbeddingConfig,
+    collection: &str,
+    dir: &str,
+    extensions: &str,
+    chunk_size: usize,
+    overlap: usize,
+    batch_size: usize,
+    auto_create: bool,
+    distance: VectorDistance,
+    replace_source: bool,
+) -> Result<DirIngestReport> {
+    let col = validate_collection_name(collection)?;
+    let root = Path::new(dir.trim());
+    if !root.exists() {
+        bail!("Klasör veya dosya bulunamadı: {}", root.display());
+    }
+    let allowed: HashSet<String> = extensions
+        .split([',', ';', ' '])
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut files = Vec::new();
+    collect_ingest_files(root, &allowed, &mut files)?;
+    files.sort();
+
+    let files_scanned = files.len();
+    let mut files_indexed = 0usize;
+    let mut files_skipped = 0usize;
+    let mut total_chunks = 0usize;
+    let mut vector_dim = 0usize;
+    let mut created_collection = false;
+    let mut skipped_notes = Vec::new();
+
+    for path in files {
+        let meta = match fs::metadata(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                files_skipped += 1;
+                skipped_notes.push(format!("{} (metadata okunamadı: {})", path.display(), e));
+                continue;
+            }
+        };
+        if meta.len() > MAX_INGEST_FILE_BYTES {
+            files_skipped += 1;
+            skipped_notes.push(format!("{} (2 MB sınırını aşıyor)", path.display()));
+            continue;
+        }
+        let content = match fs::read_to_string(&path) {
+            Ok(c) => c,
+            Err(_) => {
+                files_skipped += 1;
+                skipped_notes.push(format!("{} (UTF-8 metin değil)", path.display()));
+                continue;
+            }
+        };
+        if content.trim().is_empty() {
+            files_skipped += 1;
+            continue;
+        }
+
+        let source_label = path
+            .strip_prefix(root)
+            .ok()
+            .filter(|rel| !rel.as_os_str().is_empty())
+            .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
+
+        match qdrant_ingest_text_ex(
+            qcfg,
+            ecfg,
+            &col,
+            &content,
+            Some(&source_label),
+            chunk_size,
+            overlap,
+            batch_size,
+            auto_create,
+            distance,
+            replace_source,
+        )
+        .await
+        {
+            Ok(rep) => {
+                files_indexed += 1;
+                total_chunks += rep.chunks;
+                if vector_dim == 0 {
+                    vector_dim = rep.vector_dim;
+                }
+                if rep.created_collection {
+                    created_collection = true;
+                }
+            }
+            Err(err) => {
+                files_skipped += 1;
+                skipped_notes.push(format!("{} ({})", source_label, err));
+            }
+        }
+    }
+
+    Ok(DirIngestReport {
+        collection: col,
+        files_scanned,
+        files_indexed,
+        files_skipped,
+        total_chunks,
+        vector_dim,
+        created_collection,
+        skipped_notes,
+    })
+}
+
+/// Qdrant arama yanıtını okunabilir `RagSourceHit` listesine çevirir ve `min_score` filtresi uygular.
+pub fn extract_rag_hits(search_resp: &Value, min_score: f32) -> Vec<RagSourceHit> {
+    let mut hits = Vec::new();
+    let Some(arr) = search_resp.get("result").and_then(Value::as_array) else {
+        return hits;
+    };
+    for item in arr {
+        let score = item.get("score").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        if score < min_score {
+            continue;
+        }
+        let id = match item.get("id") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let payload = item.get("payload");
+        let source = payload
+            .and_then(|p| p.get("source"))
+            .and_then(Value::as_str)
+            .unwrap_or("(kaynaksız)")
+            .to_string();
+        let chunk_index = payload
+            .and_then(|p| p.get("chunk_index"))
+            .and_then(Value::as_u64);
+        let heading = payload
+            .and_then(|p| p.get("heading"))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let text = payload
+            .and_then(|p| p.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+
+        hits.push(RagSourceHit {
+            rank: hits.len() + 1,
+            id,
+            score,
+            source,
+            chunk_index,
+            heading,
+            text,
+        });
+    }
+    hits
+}
+
+/// Kopyala-yapıştır kaynaklı aşırı kaçışlı Markdown metinlerini (`\*`, `\_`, `\#`, `\-`, `\.`, fazla boş satır)
+/// okunabilir Markdown biçimine dönüştürür. Dosya yollarındaki normal `\` karakterlerine dokunmaz.
+pub fn normalize_markdown_display(raw: &str) -> String {
+    let lf = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut unescaped = String::with_capacity(lf.len());
+    let mut chars = lf.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(&next) = chars.peek() {
+                if matches!(
+                    next,
+                    '*' | '_' | '#' | '-' | '.' | '[' | ']' | '`' | '>' | '+' | '~' | '|' | '!'
+                ) {
+                    unescaped.push(next);
+                    chars.next();
+                    continue;
+                }
+            }
+        }
+        unescaped.push(c);
+    }
+
+    // 3+ ardışık boş satırı tek boş satıra indir (okunabilirlik için)
+    let mut out = String::with_capacity(unescaped.len());
+    let mut empty_run = 0usize;
+    for line in unescaped.lines() {
+        if line.trim().is_empty() {
+            empty_run += 1;
+            if empty_run <= 1 {
+                out.push('\n');
+            }
+        } else {
+            empty_run = 0;
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Kaynak parçalarını AI modeline verilebilecek numaralı Markdown bağlamına dönüştürür.
+/// Aşırı kaçışlı (`\*`, `\_`, `\#`, `\-`, `\.`) ve yarım bölünmüş kod bloklu parçaları temizler.
+pub fn rag_build_context(hits: &[RagSourceHit]) -> String {
+    if hits.is_empty() {
+        return String::from("(İlgili kaynak bulunamadı.)");
+    }
+    let mut sections = Vec::with_capacity(hits.len());
+    for h in hits {
+        let mut meta = vec![format!("skor: {:.3}", h.score)];
+        if let Some(idx) = h.chunk_index {
+            meta.push(format!("parça: {}", idx));
+        }
+        if let Some(ref hd) = h.heading {
+            meta.push(format!("bölüm: {}", hd));
+        }
+        let mut body = normalize_markdown_display(&h.text);
+        // Parça ortadan bölündüyse açık kalan fenced code block diğer kaynakları bozmasın
+        let fence_count = body
+            .lines()
+            .filter(|l| l.trim_start().starts_with("```"))
+            .count();
+        if fence_count % 2 == 1 {
+            body.push_str("\n```");
+        }
+        sections.push(format!(
+            "#### [Kaynak {}] `{}` ({})\n\n{}",
+            h.rank,
+            h.source,
+            meta.join(" | "),
+            body
+        ));
+    }
+    sections.join("\n\n---\n\n")
+}
+
+/// Dış AI araçlarına yapıştırmak veya LLM'e göndermek için hazır RAG prompt'u oluşturur.
+pub fn rag_build_prompt(question: &str, hits: &[RagSourceHit]) -> String {
+    let context = rag_build_context(hits);
+    format!(
+        "Aşağıdaki kaynak bağlamını kullanarak soruyu Türkçe yanıtla. \
+         Bilgi kaynaklarda yoksa uydurma, açıkça belirt. \
+         Yanıtında ilgili kaynakları [Kaynak N] şeklinde belirt.\n\n\
+         ### Kaynaklar\n{}\n\n### Soru\n{}",
+        context,
+        question.trim()
+    )
+}
+
+/// Uçtan uca RAG soru-cevap akışı:
+/// Embedding -> Qdrant search (`min_score` + opsiyonel `source` filtresi) -> Context -> Opsiyonel Chat LLM.
+#[allow(clippy::too_many_arguments)]
+pub async fn rag_ask(
+    qcfg: &QdrantConfig,
+    ecfg: &EmbeddingConfig,
+    ccfg: Option<&ChatConfig>,
+    collection: &str,
+    question: &str,
+    limit: usize,
+    min_score: f32,
+    source_filter: Option<&str>,
+    history: &[ChatMessage],
+) -> Result<RagAnswer> {
+    let q = question.trim();
+    if q.is_empty() {
+        bail!("Soru boş olamaz.");
+    }
+    let start = Instant::now();
+    let filter_str = source_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| build_source_filter(s).to_string());
+
+    let raw_search = qdrant_search_text(
+        qcfg,
+        ecfg,
+        collection,
+        q,
+        limit.max(1),
+        filter_str.as_deref(),
+        false,
+    )
+    .await?;
+    let hits = extract_rag_hits(&raw_search, min_score);
+    let context_markdown = rag_build_context(&hits);
+
+    let (answer, model) = if let Some(chat_cfg) = ccfg {
+        let mut messages = Vec::with_capacity(history.len() + 2);
+        messages.push(ChatMessage {
+            role: "system".to_string(),
+            content: "Sen kaynaklara dayalı yanıt veren yardımcı bir asistansın. \
+                      Sadece verilen kaynak bağlamına ve sohbet geçmişine dayanarak Türkçe yanıt ver. \
+                      Bilgi kaynaklarda yoksa uydurma ve bunu açıkça belirt. \
+                      Yanıtında yararlandığın kaynakları [Kaynak N] olarak referans göster."
+                .to_string(),
+        });
+        for m in history.iter().rev().take(6).rev() {
+            messages.push(m.clone());
+        }
+        messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: format!("### Kaynaklar\n{}\n\n### Soru\n{}", context_markdown, q),
+        });
+        let reply = chat_complete(chat_cfg, &messages).await?;
+        (reply, Some(chat_cfg.model.clone()))
+    } else {
+        (rag_build_prompt(q, &hits), None)
+    };
+
+    Ok(RagAnswer {
+        question: q.to_string(),
+        answer,
+        context_markdown,
+        model,
+        elapsed_ms: start.elapsed().as_millis(),
+        hits,
     })
 }
 

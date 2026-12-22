@@ -17,15 +17,17 @@ use med_cli_rs::{
     run_regex_test, run_request, run_search, run_semver_compare, run_serve, run_split_file,
     run_sql_format, run_subnet, run_sysinfo, run_text_tool, run_time_from_datetime,
     run_time_from_timestamp, run_time_now, run_tls_check, run_unit_convert, run_url_parse,
-    run_watch_polling, run_whois, run_ws_send, chunk_text, embed_texts, format_chunks_jsonl,
-    format_vector_json, parse_float_vector, parse_points_input, parse_vector_ids,
-    qdrant_collection_info, qdrant_create_collection, qdrant_delete_collection,
-    qdrant_delete_points, qdrant_get_points, qdrant_ingest_text, qdrant_list_collections,
-    qdrant_scroll_points, qdrant_search, qdrant_search_text, qdrant_upsert_points, ArchiveAction,
-    DataFormat, DnsRecordType, EmbeddingConfig, EncodeAction, EncodeKind, EolMode, EscapeKind,
-    HashAlgorithm, HttpMethod, JsonAction, MockKind, PasswordOptions, QdrantConfig, RenameOptions,
-    SearchOptions, TextAction, VectorDistance, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL,
-    DEFAULT_QDRANT_URL,
+    run_watch_polling, run_whois, run_ws_send, chunk_text_structured, embed_texts,
+    format_chunks_jsonl, format_vector_json, format_vector_pretty, list_openai_models,
+    parse_float_vector, parse_points_input, parse_vector_ids, qdrant_collection_info,
+    qdrant_create_collection, qdrant_delete_by_source, qdrant_delete_collection,
+    qdrant_delete_points, qdrant_get_points, qdrant_ingest_dir, qdrant_ingest_text_ex,
+    qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
+    qdrant_search_text, qdrant_upsert_points, rag_ask, ArchiveAction, ChatConfig, DataFormat,
+    DnsRecordType, EmbeddingConfig, EncodeAction, EncodeKind, EolMode, EscapeKind, HashAlgorithm,
+    HttpMethod, JsonAction, MockKind, PasswordOptions, QdrantConfig, RenameOptions, SearchOptions,
+    TextAction, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 use std::path::PathBuf;
 use tokio::sync::watch;
@@ -563,6 +565,81 @@ enum VectorTarget {
     },
     /// Metni chunk'layıp OpenAI uyumlu embedding alır ve Qdrant'a yükler
     Ingest(Box<VectorIngestArgs>),
+    /// Bir klasördeki desteklenen dosyaları toplu olarak Qdrant'a indeksler
+    IngestDir(Box<VectorIngestDirArgs>),
+    /// Koleksiyonda yüklü kaynakları ve chunk sayılarını listeler
+    Sources {
+        collection: String,
+        #[clap(long, default_value = "5000")]
+        max_points: usize,
+    },
+    /// Koleksiyondan belirli bir kaynağa (dosyaya) ait tüm chunk'ları siler
+    DeleteSource {
+        collection: String,
+        #[clap(long)]
+        source: String,
+    },
+    /// OpenAI uyumlu /v1/models ile kurulu modelleri listeler (Ollama, LM Studio, OpenAI)
+    Models {
+        #[clap(long)]
+        embed_url: Option<String>,
+        #[clap(long)]
+        embed_key: Option<String>,
+    },
+    /// RAG: Qdrant'tan ilgili kaynakları getirir ve isteğe bağlı LLM ile yanıt üretir
+    Ask(Box<VectorAskArgs>),
+}
+
+#[derive(clap::Args)]
+struct VectorIngestDirArgs {
+    collection: String,
+    dir: String,
+    #[clap(long, default_value = DEFAULT_INGEST_EXTENSIONS)]
+    extensions: String,
+    #[clap(long, default_value = "800")]
+    chunk_size: usize,
+    #[clap(long, default_value = "100")]
+    overlap: usize,
+    #[clap(long, default_value = "32")]
+    batch_size: usize,
+    #[clap(long)]
+    auto_create: bool,
+    #[clap(long)]
+    replace_source: bool,
+    #[clap(short = 'd', long, value_enum, default_value = "cosine")]
+    distance: VectorDistance,
+    #[clap(long)]
+    embed_url: Option<String>,
+    #[clap(long)]
+    embed_model: Option<String>,
+    #[clap(long)]
+    embed_key: Option<String>,
+}
+
+#[derive(clap::Args)]
+struct VectorAskArgs {
+    collection: String,
+    question: String,
+    #[clap(short, long, default_value = "5")]
+    limit: usize,
+    #[clap(long, default_value = "0.0")]
+    min_score: f32,
+    #[clap(long)]
+    source: Option<String>,
+    #[clap(long)]
+    context_only: bool,
+    #[clap(long)]
+    chat_url: Option<String>,
+    #[clap(long)]
+    chat_model: Option<String>,
+    #[clap(long)]
+    chat_key: Option<String>,
+    #[clap(long)]
+    embed_url: Option<String>,
+    #[clap(long)]
+    embed_model: Option<String>,
+    #[clap(long)]
+    embed_key: Option<String>,
 }
 
 #[derive(clap::Args)]
@@ -602,6 +679,8 @@ struct VectorIngestArgs {
     batch_size: usize,
     #[clap(long)]
     auto_create: bool,
+    #[clap(long)]
+    replace_source: bool,
     #[clap(short = 'd', long, value_enum, default_value = "cosine")]
     distance: VectorDistance,
     #[clap(long)]
@@ -635,6 +714,23 @@ fn resolve_embedding_config(
         .or_else(|| std::env::var("EMBEDDING_API_KEY").ok())
         .or_else(|| std::env::var("OPENAI_API_KEY").ok());
     EmbeddingConfig::new(resolved_url, resolved_model, resolved_key)
+}
+
+fn resolve_chat_config(
+    chat_url: Option<String>,
+    chat_model: Option<String>,
+    chat_key: Option<String>,
+) -> Result<ChatConfig> {
+    let resolved_url = chat_url
+        .or_else(|| std::env::var("CHAT_URL").ok())
+        .unwrap_or_else(|| DEFAULT_CHAT_URL.to_string());
+    let resolved_model = chat_model
+        .or_else(|| std::env::var("CHAT_MODEL").ok())
+        .unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string());
+    let resolved_key = chat_key
+        .or_else(|| std::env::var("CHAT_API_KEY").ok())
+        .or_else(|| std::env::var("OPENAI_API_KEY").ok());
+    ChatConfig::new(resolved_url, resolved_model, resolved_key)
 }
 
 fn main() -> Result<()> {
@@ -1085,7 +1181,7 @@ async fn handle_vector_command(
         } => {
             let src_label = source.clone().or_else(|| file.clone());
             let raw = resolve_text_or_file(text, file.as_deref(), "metin")?;
-            let chunks = chunk_text(&raw, chunk_size, overlap, src_label.as_deref())?;
+            let chunks = chunk_text_structured(&raw, chunk_size, overlap, src_label.as_deref())?;
             let jsonl = format_chunks_jsonl(&chunks)?;
             if let Some(out_path) = output {
                 std::fs::write(&out_path, &jsonl)?;
@@ -1104,6 +1200,7 @@ async fn handle_vector_command(
                 overlap,
                 batch_size,
                 auto_create,
+                replace_source,
                 distance,
                 embed_url,
                 embed_model,
@@ -1112,7 +1209,7 @@ async fn handle_vector_command(
             let src_label = source.clone().or_else(|| file.clone());
             let raw = resolve_text_or_file(text, file.as_deref(), "metin")?;
             let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
-            let report = qdrant_ingest_text(
+            let report = qdrant_ingest_text_ex(
                 &qcfg,
                 &ecfg,
                 &collection,
@@ -1123,9 +1220,119 @@ async fn handle_vector_command(
                 batch_size,
                 auto_create,
                 distance,
+                replace_source,
             )
             .await?;
-            println!("{}", format_vector_json(&serde_json::to_value(report)?)?);
+            println!("{}", format_vector_pretty(&report)?);
+        }
+        VectorTarget::IngestDir(args) => {
+            let VectorIngestDirArgs {
+                collection,
+                dir,
+                extensions,
+                chunk_size,
+                overlap,
+                batch_size,
+                auto_create,
+                replace_source,
+                distance,
+                embed_url,
+                embed_model,
+                embed_key,
+            } = *args;
+            let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
+            let report = qdrant_ingest_dir(
+                &qcfg,
+                &ecfg,
+                &collection,
+                &dir,
+                &extensions,
+                chunk_size,
+                overlap,
+                batch_size,
+                auto_create,
+                distance,
+                replace_source,
+            )
+            .await?;
+            println!("{}", format_vector_pretty(&report)?);
+        }
+        VectorTarget::Sources {
+            collection,
+            max_points,
+        } => {
+            let sources = qdrant_list_sources(&qcfg, &collection, max_points).await?;
+            println!("{}", format_vector_pretty(&sources)?);
+        }
+        VectorTarget::DeleteSource { collection, source } => {
+            println!(
+                "{}",
+                format_vector_json(&qdrant_delete_by_source(&qcfg, &collection, &source).await?)?
+            );
+        }
+        VectorTarget::Models {
+            embed_url,
+            embed_key,
+        } => {
+            let url = embed_url
+                .or_else(|| std::env::var("EMBEDDING_URL").ok())
+                .unwrap_or_else(|| DEFAULT_EMBEDDING_URL.to_string());
+            let key = embed_key
+                .or_else(|| std::env::var("EMBEDDING_API_KEY").ok())
+                .or_else(|| std::env::var("OPENAI_API_KEY").ok());
+            let models = list_openai_models(&url, key.as_deref()).await?;
+            for m in models {
+                println!("{}", m);
+            }
+        }
+        VectorTarget::Ask(args) => {
+            let VectorAskArgs {
+                collection,
+                question,
+                limit,
+                min_score,
+                source,
+                context_only,
+                chat_url,
+                chat_model,
+                chat_key,
+                embed_url,
+                embed_model,
+                embed_key,
+            } = *args;
+            let ecfg = resolve_embedding_config(embed_url, embed_model, embed_key)?;
+            let ccfg = if context_only {
+                None
+            } else {
+                Some(resolve_chat_config(chat_url, chat_model, chat_key)?)
+            };
+            let res = rag_ask(
+                &qcfg,
+                &ecfg,
+                ccfg.as_ref(),
+                &collection,
+                &question,
+                limit,
+                min_score,
+                source.as_deref(),
+                &[],
+            )
+            .await?;
+            println!("{}", res.answer);
+            if !res.hits.is_empty() {
+                println!("\n--- Kullanılan Kaynaklar ({} ms) ---", res.elapsed_ms);
+                for h in res.hits {
+                    let heading_txt = h
+                        .heading
+                        .as_deref()
+                        .map(|s| format!(" | {}", s))
+                        .unwrap_or_default();
+                    println!(
+                        "[Kaynak {}] {} (skor: {:.3}{})",
+                        h.rank, h.source, h.score, heading_txt
+                    );
+                }
+            }
         }
     }
     Ok(())

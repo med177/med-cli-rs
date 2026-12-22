@@ -4,7 +4,7 @@ pub use tools::{resolve_absolute_path, resolve_text_or_file};
 
 pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
-    GuiConfig, SavedHistoryEntry,
+    GuiConfig, SavedHistoryEntry, SavedVectorSettings,
 };
 pub use tools::devtools::{
     base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
@@ -54,14 +54,21 @@ pub use tools::network_more::{
     run_ws_send, BenchReport,
 };
 pub use tools::vector::{
-    chunk_text, cosine_similarity, deterministic_uuid_from_seed, embed_texts, format_chunks_jsonl,
-    format_vector_json, format_vector_pretty, is_valid_uuid, normalize_embeddings_url,
+    build_source_filter, chat_complete, chunk_text, chunk_text_structured, cosine_similarity,
+    deterministic_uuid_from_seed, embed_texts, estimate_chunk_stats, extract_rag_hits,
+    format_chunks_jsonl, format_vector_json, format_vector_pretty, is_valid_uuid,
+    list_openai_models, normalize_chat_url, normalize_embeddings_url, normalize_markdown_display,
+    normalize_models_url,
     normalize_qdrant_url, parse_float_vector, parse_points_input, parse_single_vector_id,
     parse_vector_ids, qdrant_collection_exists, qdrant_collection_info, qdrant_create_collection,
-    qdrant_delete_collection, qdrant_delete_points, qdrant_get_points, qdrant_ingest_text,
-    qdrant_list_collections, qdrant_scroll_points, qdrant_search, qdrant_search_text,
-    qdrant_upsert_points, EmbeddingConfig, IngestReport, QdrantConfig, TextChunk, VectorDistance,
-    VectorId, VectorPoint, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_QDRANT_URL,
+    qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
+    qdrant_ingest_dir, qdrant_ingest_text, qdrant_ingest_text_ex, qdrant_list_collection_names,
+    qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
+    qdrant_search_text, qdrant_upsert_points, rag_ask, rag_build_context, rag_build_prompt,
+    ChatConfig, ChatMessage, ChunkStats, DirIngestReport, EmbeddingConfig, IngestReport,
+    QdrantConfig, RagAnswer, RagSourceHit, SourceSummary, TextChunk, VectorDistance, VectorId,
+    VectorPoint, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 
 #[cfg(test)]
@@ -562,6 +569,7 @@ mod tests {
                 is_error: false,
                 output: "{}".to_string(),
             }],
+            vector: SavedVectorSettings::default(),
         };
         save_gui_config_to(&cfg_path, &cfg)?;
         let loaded = load_gui_config_from(&cfg_path)?;
@@ -683,6 +691,103 @@ mod tests {
         let sim_orth = cosine_similarity(&[1.0, 0.0], &[0.0, 1.0])?;
         assert!(sim_orth.abs() < 1e-6);
         assert!(cosine_similarity(&[1.0], &[1.0, 2.0]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rag_structured_chunking_urls_and_context_builder() -> Result<()> {
+        assert_eq!(
+            normalize_chat_url("http://localhost:11434"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_url("http://localhost:11434/v1/embeddings"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_models_url("http://localhost:11434/v1/chat/completions"),
+            "http://localhost:11434/v1/models"
+        );
+
+        let md = "# Kurulum\nRust kurulur.\n\n## Çalıştırma\nCargo run kullanılır.";
+        let chunks = chunk_text_structured(md, 200, 20, Some("rehber.md"))?;
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].heading.as_deref(), Some("Kurulum"));
+        assert_eq!(chunks[1].heading.as_deref(), Some("Çalıştırma"));
+
+        let stats = estimate_chunk_stats(&chunks);
+        assert_eq!(stats.chunk_count, 2);
+        assert!(stats.estimated_tokens > 0);
+
+        let search_resp = serde_json::json!({
+            "result": [
+                {
+                    "id": "a",
+                    "score": 0.85,
+                    "payload": {
+                        "source": "rehber.md",
+                        "chunk_index": 0,
+                        "heading": "Kurulum",
+                        "text": "Rust kurulur."
+                    }
+                },
+                {
+                    "id": "b",
+                    "score": 0.12,
+                    "payload": {
+                        "source": "diger.md",
+                        "text": "Alakasız."
+                    }
+                }
+            ]
+        });
+        let hits = extract_rag_hits(&search_resp, 0.3);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rank, 1);
+
+        let ctx = rag_build_context(&hits);
+        assert!(ctx.contains("#### [Kaynak 1] `rehber.md`"));
+        assert!(ctx.contains("bölüm: Kurulum"));
+
+        // Açık kalan kod bloğu (chunk ortasından bölünmüş) otomatik kapatılmalı
+        let unclosed_hits = vec![RagSourceHit {
+            rank: 1,
+            id: "x".into(),
+            score: 0.9,
+            source: "not.md".into(),
+            chunk_index: Some(0),
+            heading: None,
+            text: "```sql\nSELECT 1;".into(),
+        }];
+        let fixed_ctx = rag_build_context(&unclosed_hits);
+        assert_eq!(
+            fixed_ctx
+                .lines()
+                .filter(|l| l.trim() == "```" || l.trim() == "```sql")
+                .count(),
+            2
+        );
+
+        // Kaçışlı Markdown (Notion / Docs kopyala-yapıştır) temizlenmeli, Windows yolları korunmalı
+        let escaped =
+            "2\\. \\*\\*Başlık:\\*\\*\r\n\r\n\r\n\r\nSET group\\_replication=ON;\nC:\\Users\\med\\not.md";
+        let cleaned = normalize_markdown_display(escaped);
+        assert!(cleaned.contains("2. **Başlık:**"));
+        assert!(cleaned.contains("SET group_replication=ON;"));
+        assert!(cleaned.contains(r"C:\Users\med\not.md"));
+        assert!(!cleaned.contains("\n\n\n"));
+
+        let prompt = rag_build_prompt("Rust nasıl kurulur?", &hits);
+        assert!(prompt.contains("### Kaynaklar"));
+        assert!(prompt.contains("### Soru"));
+
+        let filter = build_source_filter("rehber.md");
+        assert_eq!(filter["must"][0]["key"], "source");
+
+        // Eski GuiConfig JSON'unda `vector` alanı yokken sorunsuz yüklenmeli
+        let legacy: GuiConfig = serde_json::from_str(r#"{"dark_mode":true,"favorites":[],"history":[]}"#)?;
+        assert!(legacy.dark_mode);
+        assert!(legacy.vector.qdrant_url.is_empty());
         Ok(())
     }
 }
