@@ -70,13 +70,6 @@ pub(crate) struct HistoryEntry {
     pub output: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VectorTab {
-    Chat,
-    Ingest,
-    Manage,
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct RagChatTurn {
     pub is_user: bool,
@@ -237,7 +230,8 @@ pub(crate) struct MedCliApp {
     pub(crate) gitignore_templates: Entity<InputState>,
 
     // Vektör DB (Qdrant) & RAG Sohbet alanları
-    pub(crate) vec_tab: VectorTab,
+    pub(crate) vec_show_guide: bool,
+    pub(crate) vec_auto_fetched: bool,
     pub(crate) vec_qdrant_url: Entity<InputState>,
     pub(crate) vec_qdrant_key: Entity<InputState>,
     pub(crate) vec_collection: Entity<InputState>,
@@ -516,7 +510,8 @@ impl MedCliApp {
             unit_to: inp("MiB", "MiB", window, cx),
             gitignore_templates: inp("rust,vscode,windows", "rust,vscode,windows", window, cx),
 
-            vec_tab: VectorTab::Chat,
+            vec_show_guide: true,
+            vec_auto_fetched: false,
             vec_qdrant_url: inp(DEFAULT_QDRANT_URL, &vec_q_url, window, cx),
             vec_qdrant_key: inp("Opsiyonel (Qdrant Cloud)", "", window, cx),
             vec_collection: inp("ornek_koleksiyon", &vec_col, window, cx),
@@ -526,7 +521,7 @@ impl MedCliApp {
             vec_chat_url: inp(DEFAULT_CHAT_URL, &vec_c_url, window, cx),
             vec_chat_model: inp(DEFAULT_CHAT_MODEL, &vec_c_model, window, cx),
             vec_chat_key: inp("Opsiyonel (Bearer token)", "", window, cx),
-            vec_size: inp("768", "768", window, cx),
+            vec_size: inp("1024", "1024", window, cx),
             vec_limit: inp("5", &vec_tk, window, cx),
             vec_min_score: inp("0.25", &vec_ms, window, cx),
             vec_chunk_size: inp("800", &vec_c_size, window, cx),
@@ -637,6 +632,13 @@ impl MedCliApp {
         self.output_state.update(cx, |state, cx| {
             state.set_value(saved.text, window, cx);
         });
+        if matches!(
+            next_page,
+            Page::VectorChat | Page::VectorIngest | Page::VectorManage
+        ) && !self.vec_auto_fetched
+        {
+            self.auto_fetch_vector_metadata(window, cx);
+        }
         cx.notify();
     }
 
@@ -1026,6 +1028,10 @@ impl MedCliApp {
             .into_iter()
             .filter(|p| p.matches_filter(&filter))
             .collect();
+        let vector_items: Vec<Page> = Page::VECTOR_PAGES
+            .into_iter()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
 
         let mut sidebar = Sidebar::new("main-sidebar")
             .collapsible(SidebarCollapsible::Offcanvas)
@@ -1058,7 +1064,7 @@ impl MedCliApp {
                                         div()
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("60 Araçlı Masaüstü Kutusu"),
+                                            .child("62 Araçlı Masaüstü Kutusu"),
                                     ),
                             )
                             .child(
@@ -1110,6 +1116,14 @@ impl MedCliApp {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
             sidebar = sidebar.child(SidebarGroup::new("Geliştirici Araçları").child(menu));
+        }
+
+        if !vector_items.is_empty() {
+            let mut menu = SidebarMenu::new();
+            for page in vector_items {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar = sidebar.child(SidebarGroup::new("Vektör DB (RAG)").child(menu));
         }
 
         sidebar.footer(
@@ -1728,8 +1742,7 @@ impl MedCliApp {
 
         let output_text = self.output_state.read(cx).value().to_string();
         let is_output_empty = output_text.is_empty();
-        let auto_markdown = self.active_page == Page::Vector
-            && matches!(self.vec_tab, VectorTab::Chat)
+        let auto_markdown = self.active_page == Page::VectorChat
             && !is_output_empty
             && !output_text.trim_start().starts_with('{')
             && !output_text.trim_start().starts_with('[');
@@ -1991,7 +2004,9 @@ impl Render for MedCliApp {
             Page::Cert => self.render_cert_form(cx).into_any_element(),
             Page::Unit => self.render_unit_form(cx).into_any_element(),
             Page::Gitignore => self.render_gitignore_form(cx).into_any_element(),
-            Page::Vector => self.render_vector_form(cx).into_any_element(),
+            Page::VectorChat => self.render_vector_chat_page(cx),
+            Page::VectorIngest => self.render_vector_ingest_page(cx),
+            Page::VectorManage => self.render_vector_manage_page(cx),
         };
 
         let palette_overlay = if self.palette_open {
@@ -2144,7 +2159,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(480.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("med-cli-rs — 60 Araçlı Masaüstü Kutusu".into()),
+                    title: Some("med-cli-rs — 62 Araçlı Masaüstü Kutusu".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

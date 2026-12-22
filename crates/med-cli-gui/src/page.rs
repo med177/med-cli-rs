@@ -64,7 +64,10 @@ pub enum Page {
     Cert,
     Unit,
     Gitignore,
-    Vector,
+    // Vektör DB (RAG) (3)
+    VectorChat,
+    VectorIngest,
+    VectorManage,
 }
 
 impl Page {
@@ -107,7 +110,7 @@ impl Page {
         Page::Clip,
     ];
 
-    pub const DEVTOOLS_PAGES: [Page; 27] = [
+    pub const DEVTOOLS_PAGES: [Page; 26] = [
         Page::Json,
         Page::Encode,
         Page::Jwt,
@@ -134,16 +137,25 @@ impl Page {
         Page::Cert,
         Page::Unit,
         Page::Gitignore,
-        Page::Vector,
+    ];
+
+    pub const VECTOR_PAGES: [Page; 3] = [
+        Page::VectorChat,
+        Page::VectorIngest,
+        Page::VectorManage,
     ];
 
     pub fn all_pages() -> Vec<Page> {
         let mut all = Vec::with_capacity(
-            Self::NETWORK_PAGES.len() + Self::FILE_PAGES.len() + Self::DEVTOOLS_PAGES.len(),
+            Self::NETWORK_PAGES.len()
+                + Self::FILE_PAGES.len()
+                + Self::DEVTOOLS_PAGES.len()
+                + Self::VECTOR_PAGES.len(),
         );
         all.extend(Self::NETWORK_PAGES);
         all.extend(Self::FILE_PAGES);
         all.extend(Self::DEVTOOLS_PAGES);
+        all.extend(Self::VECTOR_PAGES);
         all
     }
 
@@ -208,11 +220,16 @@ impl Page {
             Page::Cert => "cert",
             Page::Unit => "unit",
             Page::Gitignore => "gitignore",
-            Page::Vector => "vector",
+            Page::VectorChat => "vector-chat",
+            Page::VectorIngest => "vector-ingest",
+            Page::VectorManage => "vector-manage",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Page> {
+        if id == "vector" {
+            return Some(Page::VectorChat);
+        }
         Self::all_pages().into_iter().find(|p| p.id() == id)
     }
 
@@ -287,7 +304,9 @@ impl Page {
             Page::Cert => "Yerel Sertifika İnceleyici",
             Page::Unit => "Birim Dönüştürücü",
             Page::Gitignore => ".gitignore Üretici",
-            Page::Vector => "Vektör DB (Qdrant)",
+            Page::VectorChat => "Vektör DB — RAG Sohbet",
+            Page::VectorIngest => "Vektör DB — İndeksle",
+            Page::VectorManage => "Vektör DB — Koleksiyon & Kaynaklar",
         }
     }
 
@@ -352,7 +371,9 @@ impl Page {
             Page::Cert => "PEM/CRT İncele",
             Page::Unit => "Birim Çevirici",
             Page::Gitignore => ".gitignore",
-            Page::Vector => "Vektör DB",
+            Page::VectorChat => "RAG Sohbet",
+            Page::VectorIngest => "İndeksle",
+            Page::VectorManage => "Koleksiyon & Kaynaklar",
         }
     }
 
@@ -417,7 +438,9 @@ impl Page {
             Page::Cert => IconName::FileBadge,
             Page::Unit => IconName::Ruler,
             Page::Gitignore => IconName::FileCode,
-            Page::Vector => IconName::Database,
+            Page::VectorChat => IconName::MessageSquare,
+            Page::VectorIngest => IconName::FileUp,
+            Page::VectorManage => IconName::Database,
         }
     }
 
@@ -482,7 +505,9 @@ impl Page {
             Page::Cert => "Diskteki .pem/.crt/.der X.509 sertifikalarını çevrimdışı çözümleyin.",
             Page::Unit => "Veri boyutu, süre, uzunluk ve sıcaklık birimleri arasında dönüşüm yapın.",
             Page::Gitignore => "Farklı diller ve işletim sistemleri için hazır .gitignore şablonları üretin.",
-            Page::Vector => "Qdrant REST okuma/yazma, çevrimdışı chunking ve OpenAI uyumlu embedding işlemleri.",
+            Page::VectorChat => "Qdrant kaynaklarını seçili Ollama / OpenAI modeline bağlayıp kaynak atıflı sohbet edin.",
+            Page::VectorIngest => "Dosya, klasör veya metni parçalayıp embedding API ile Qdrant koleksiyonuna yükleyin.",
+            Page::VectorManage => "Qdrant koleksiyonlarını, yüklü kaynakları ve ham vektör kayıtlarını yönetin.",
         }
     }
 
@@ -547,7 +572,9 @@ impl Page {
             Page::Cert => "Yerel Sertifika Bilgileri",
             Page::Unit => "Birim Dönüşümü",
             Page::Gitignore => ".gitignore İçeriği",
-            Page::Vector => "Qdrant / Embedding Çıktısı",
+            Page::VectorChat => "RAG Yanıtı & Kullanılan Bağlam",
+            Page::VectorIngest => "İndeksleme / Önizleme Çıktısı",
+            Page::VectorManage => "Koleksiyon / Kaynak / CRUD Çıktısı",
         }
     }
 
@@ -559,7 +586,9 @@ impl Page {
             Page::Convert => "Sayı tabanı veya renk dönüşüm sonucu burada görünecek...",
             Page::Serve => "Sunucu başlatıldığında durum ve istek günlüğü burada görünecek...",
             Page::Json | Page::Format | Page::Jq => "Formatlanmış/dönüştürülmüş veri burada görünecek...",
-            Page::Vector => "Qdrant yanıtı, chunk JSONL veya embedding vektörleri burada görünecek...",
+            Page::VectorChat => "AI yanıtı ve kullanılan kaynak parçaları burada Markdown olarak görünecek...",
+            Page::VectorIngest => "Chunk önizleme, embedding veya indeksleme raporu burada görünecek...",
+            Page::VectorManage => "Qdrant koleksiyon, kaynak listesi ve CRUD yanıtları burada görünecek...",
             Page::Hexdump => "Dosyanın offset, HEX ve ASCII dökümü burada görünecek...",
             Page::Md => "Üretilen HTML kodu burada görünecek...",
             Page::Ps | Page::Loc | Page::Du => "Tablo raporu burada görünecek...",
@@ -582,14 +611,21 @@ impl Page {
             | Page::Ps
             | Page::Search
             | Page::Jwt
-            | Page::Vector => 270.,
+            | Page::VectorChat
+            | Page::VectorIngest
+            | Page::VectorManage => 270.,
             _ => 190.,
         }
     }
 
     pub fn save_filename_hint(self) -> &'static str {
         match self {
-            Page::Json | Page::Jq | Page::Jwt | Page::Vector => "./cikti.json",
+            Page::Json
+            | Page::Jq
+            | Page::Jwt
+            | Page::VectorChat
+            | Page::VectorIngest
+            | Page::VectorManage => "./cikti.json",
             Page::Md => "./cikti.html",
             Page::Sql => "./sorgu.sql",
             Page::Gitignore => "./.gitignore",

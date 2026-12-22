@@ -768,6 +768,26 @@ mod tests {
             2
         );
 
+        // Önceki parçadan devralınan yetim kapanış ``` varsa başa ``` eklenmeli
+        let orphan_hits = vec![RagSourceHit {
+            rank: 2,
+            id: "y".into(),
+            score: 0.8,
+            source: "mysql_restart.md".into(),
+            chunk_index: Some(2),
+            heading: None,
+            text: "STOP GROUP_REPLICATION;\n\n```\n\n*Verification:* OK\n\n```sql\nSTART GROUP_REPLICATION;\n```".into(),
+        }];
+        let orphan_ctx = rag_build_context(&orphan_hits);
+        assert!(orphan_ctx.contains("```\nSTOP GROUP_REPLICATION;"));
+        assert_eq!(
+            orphan_ctx
+                .lines()
+                .filter(|l| l.trim_start().starts_with("```"))
+                .count(),
+            4
+        );
+
         // Kaçışlı Markdown (Notion / Docs kopyala-yapıştır) temizlenmeli, Windows yolları korunmalı
         let escaped =
             "2\\. \\*\\*Başlık:\\*\\*\r\n\r\n\r\n\r\nSET group\\_replication=ON;\nC:\\Users\\med\\not.md";

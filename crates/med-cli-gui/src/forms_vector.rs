@@ -1,8 +1,10 @@
 use gpui_kit::{
+    assets::IconName,
     component::{
         button::{Button, ButtonVariants as _},
         input::{Input, Textarea},
         label::Label,
+        menu::{DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
         switch::Switch,
         text::TextView,
@@ -23,7 +25,7 @@ use med_cli_rs::{
     VectorDistance,
 };
 
-use crate::{MedCliApp, RagChatTurn, VectorTab};
+use crate::{page::Page, MedCliApp, RagChatTurn};
 
 impl MedCliApp {
     fn qdrant_config_from_ui(&self, cx: &App) -> QdrantConfig {
@@ -132,144 +134,300 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    fn render_vector_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let make_tab = |tab: VectorTab, id: &'static str, label: &'static str, cx: &mut Context<Self>| {
-            let active = self.vec_tab == tab;
-            let b = Button::new(id)
+    fn render_vector_guide_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.vec_show_guide {
+            return div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px_3()
+                .py_1p5()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(
+                    Label::new("Hızlı Kullanım Rehberi gizli (İndeksle → Kontrol Et → RAG Sohbet)")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    Button::new("vec-show-guide")
+                        .cursor_pointer()
+                        .ghost()
+                        .small()
+                        .label("Rehberi Göster")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.vec_show_guide = true;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element();
+        }
+
+        let step_row = |id: &'static str,
+                        target: Page,
+                        badge: &'static str,
+                        desc: &'static str,
+                        btn_label: &'static str,
+                        cx: &mut Context<Self>|
+         -> AnyElement {
+            let is_here = self.active_page == target;
+            let btn = Button::new(id)
                 .cursor_pointer()
                 .small()
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.vec_tab = tab;
-                    cx.notify();
+                .label(if is_here { "Buradasınız" } else { btn_label })
+                .disabled(is_here)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.switch_page(target, window, cx);
                 }));
-            if active {
-                b.primary().into_any_element()
+            let btn_el = if is_here {
+                btn.ghost().into_any_element()
             } else {
-                b.outline().into_any_element()
-            }
+                btn.outline().into_any_element()
+            };
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.))
+                        .text_xs()
+                        .text_color(cx.theme().foreground)
+                        .child(format!("{}  {}", badge, desc)),
+                )
+                .child(btn_el)
+                .into_any_element()
         };
-        let tabs = vec![
-            make_tab(VectorTab::Chat, "vec-tab-chat", "1. RAG Sohbet", cx),
-            make_tab(VectorTab::Ingest, "vec-tab-ingest", "2. İndeksle", cx),
-            make_tab(
-                VectorTab::Manage,
-                "vec-tab-manage",
-                "3. Koleksiyon & Kaynaklar",
+
+        let steps = vec![
+            step_row(
+                "vec-guide-step1",
+                Page::VectorIngest,
+                "1) Kaynak Yükle:",
+                "Bir klasör (ör. ./notlar/, uzantı: md,txt) veya dosya seçin; 'Kaynak Adı' verip 'Klasörü İndeksle' ya da 'Metni Yükle (Ingest)' deyin. (Embedding: bge-m3)",
+                "İndeksle'ye Git",
+                cx,
+            ),
+            step_row(
+                "vec-guide-step2",
+                Page::VectorManage,
+                "2) Kontrol Et:",
+                "'Koleksiyonları Listele' ve 'Yüklü Kaynakları Listele' ile dosyalarınızın kaç parça (chunk) olarak kaydedildiğini doğrulayın; eski dosyayı tek tıkla silin.",
+                "Kontrol Et",
+                cx,
+            ),
+            step_row(
+                "vec-guide-step3",
+                Page::VectorChat,
+                "3) RAG Sohbet:",
+                "'Modelleri Yenile (Ollama)' ile modelinizi (ör. qwen2.5:7b) seçin, isterseniz bir kaynak filtreleyin ve sorunuzu yazıp 'Gönder (RAG Sor)' deyin. Örnek: \"Bu notlara göre restart sırası nedir?\"",
+                "Sohbete Git",
                 cx,
             ),
         ];
+
         div()
             .flex()
-            .flex_wrap()
-            .items_center()
+            .flex_col()
             .gap_2()
-            .children(tabs)
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        Label::new("Örneklerle Vektör DB (RAG) Kullanım Rehberi")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Button::new("vec-hide-guide")
+                            .cursor_pointer()
+                            .ghost()
+                            .small()
+                            .label("Gizle")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.vec_show_guide = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(steps)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        "Ön koşul: Qdrant (varsayılan http://localhost:6333) ve OpenAI uyumlu embedding/chat sunucusu (ör. Ollama http://localhost:11434) çalışıyor olmalı. Ayarlarınız otomatik kaydedilir.",
+                    ),
+            )
             .into_any_element()
     }
 
-    #[inline(never)]
-    fn render_vector_collection_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.vec_available_collections.is_empty() {
-            return None;
-        }
-        let active_col = self.vec_collection.read(cx).value().trim().to_string();
-        let chips: Vec<AnyElement> = self
-            .vec_available_collections
-            .iter()
-            .take(12)
-            .enumerate()
-            .map(|(i, name)| {
-                let n_clone = name.clone();
-                let is_active = name == &active_col;
-                let b = Button::new(SharedString::from(format!("vec-col-chip-{}", i)))
-                    .cursor_pointer()
-                    .small()
-                    .label(name.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.vec_collection.update(cx, |st, cx| {
-                            st.set_value(n_clone.clone(), window, cx);
-                        });
-                        this.vec_source_filter = None;
+    /// Vektör DB sayfası ilk kez açıldığında Ollama modellerini ve Qdrant koleksiyonlarını sessizce çeker.
+    pub(crate) fn auto_fetch_vector_metadata(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.vec_auto_fetched = true;
+        let qcfg = self.qdrant_config_from_ui(cx);
+        let chat_url = self.vec_chat_url.read(cx).value().to_string();
+        let chat_key = self.vec_chat_key.read(cx).value().to_string();
+        let runtime = self.runtime.clone();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let (models_res, cols_res) = cx
+                .background_executor()
+                .spawn(async move {
+                    let k_opt = if chat_key.trim().is_empty() {
+                        None
+                    } else {
+                        Some(chat_key.as_str())
+                    };
+                    let m = runtime.block_on(list_openai_models(&chat_url, k_opt));
+                    let c = runtime.block_on(qdrant_list_collection_names(&qcfg));
+                    (m, c)
+                })
+                .await;
+
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Ok(models) = models_res {
+                    let is_embed_model = |m: &str| {
+                        let l = m.to_ascii_lowercase();
+                        l.contains("embed") || l.contains("bge")
+                    };
+                    let matches_model = |installed: &str, wanted: &str| {
+                        installed == wanted
+                            || installed.starts_with(&format!("{}:", wanted))
+                            || wanted.starts_with(&format!("{}:", installed))
+                    };
+                    let find_preferred = |prefs: &[&str], fallback: fn(&str) -> bool| -> Option<String> {
+                        for pref in prefs {
+                            if let Some(found) = models.iter().find(|m| matches_model(m, pref)) {
+                                return Some(found.clone());
+                            }
+                        }
+                        models.iter().find(|m| fallback(m)).cloned()
+                    };
+
+                    let cur_chat = this.vec_chat_model.read(cx).value().trim().to_string();
+                    let cur_embed = this.vec_embed_model.read(cx).value().trim().to_string();
+                    let mut changed = false;
+
+                    // Kurulu listede yoksa veya boşsa tercih edilen sohbet modelini seç
+                    if !models.is_empty() && !models.iter().any(|m| matches_model(m, &cur_chat)) {
+                        if let Some(best_chat) = find_preferred(
+                            &["qwen2.5:7b", "gemma3:4b", "qwen2.5:3b", "gpt-oss:latest"],
+                            |m| {
+                                let l = m.to_ascii_lowercase();
+                                !l.contains("embed") && !l.contains("bge")
+                            },
+                        ) {
+                            this.vec_chat_model.update(cx, |st, cx| {
+                                st.set_value(best_chat, window, cx);
+                            });
+                            changed = true;
+                        }
+                    }
+
+                    // Kurulu listede yoksa veya boşsa tercih edilen embedding modelini seç
+                    if !models.is_empty() && !models.iter().any(|m| matches_model(m, &cur_embed)) {
+                        if let Some(best_emb) = find_preferred(
+                            &["bge-m3:latest", "bge-m3", "nomic-embed-text:latest", "nomic-embed-text"],
+                            is_embed_model,
+                        ) {
+                            this.vec_embed_model.update(cx, |st, cx| {
+                                st.set_value(best_emb, window, cx);
+                            });
+                            changed = true;
+                        }
+                    }
+
+                    if changed {
                         this.snapshot_and_persist_vector_settings(cx);
-                        cx.notify();
-                    }));
-                if is_active {
-                    b.primary().into_any_element()
-                } else {
-                    b.ghost().into_any_element()
+                    }
+                    this.vec_available_models = models;
                 }
-            })
-            .collect();
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .child(
-                    Label::new("Koleksiyon:")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .children(chips)
-                .into_any_element(),
-        )
+                if let Ok(cols) = cols_res {
+                    let cur_col = this.vec_collection.read(cx).value().trim().to_string();
+                    if !cols.is_empty() && !cols.contains(&cur_col) {
+                        let v = cols[0].clone();
+                        this.vec_collection.update(cx, |st, cx| {
+                            st.set_value(v, window, cx);
+                        });
+                    }
+                    this.vec_available_collections = cols;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     #[inline(never)]
-    fn render_vector_model_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.vec_available_models.is_empty() {
-            return None;
-        }
-        let active_model = self.vec_chat_model.read(cx).value().trim().to_string();
-        let chips: Vec<AnyElement> = self
-            .vec_available_models
-            .iter()
-            .take(12)
-            .enumerate()
-            .map(|(i, model)| {
-                let m_clone = model.clone();
-                let is_active = model == &active_model;
-                let b = Button::new(SharedString::from(format!("vec-model-chip-{}", i)))
-                    .cursor_pointer()
-                    .small()
-                    .label(model.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let lower = m_clone.to_ascii_lowercase();
-                        if lower.contains("embed") {
-                            this.vec_embed_model.update(cx, |st, cx| {
-                                st.set_value(m_clone.clone(), window, cx);
-                            });
-                        } else {
-                            this.vec_chat_model.update(cx, |st, cx| {
-                                st.set_value(m_clone.clone(), window, cx);
-                            });
-                        }
-                        this.snapshot_and_persist_vector_settings(cx);
-                        cx.notify();
-                    }));
-                if is_active {
-                    b.primary().into_any_element()
-                } else {
-                    b.ghost().into_any_element()
+    #[allow(clippy::too_many_arguments)]
+    fn render_string_dropdown(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        current: String,
+        items: Vec<String>,
+        empty_hint: &'static str,
+        on_select: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        let on_select = std::rc::Rc::new(on_select);
+        let btn_label = if current.trim().is_empty() {
+            "Seçin...".to_string()
+        } else {
+            current.clone()
+        };
+
+        let trigger = Button::new(id)
+            .cursor_pointer()
+            .outline()
+            .small()
+            .w_full()
+            .icon(IconName::ChevronDown)
+            .label(btn_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                if items.is_empty() {
+                    return menu.item(PopupMenuItem::label(empty_hint));
                 }
-            })
-            .collect();
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .child(
-                    Label::new("Modeller (tıkla seç):")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .children(chips)
-                .into_any_element(),
-        )
+                for item in &items {
+                    let is_active = item == &current;
+                    let val = item.clone();
+                    let weak_c = weak.clone();
+                    let cb = on_select.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(item.clone())
+                            .checked(is_active)
+                            .on_click(move |_, _window, cx| {
+                                let v = val.clone();
+                                let cb = cb.clone();
+                                let _ = weak_c.update_in(cx, |this, window, cx| {
+                                    cb(this, v, window, cx);
+                                    this.snapshot_and_persist_vector_settings(cx);
+                                    cx.notify();
+                                });
+                            }),
+                    );
+                }
+                menu
+            });
+
+        self.form_field(label, trigger, cx).into_any_element()
     }
 
     #[inline(never)]
@@ -444,21 +602,46 @@ impl MedCliApp {
 
     #[inline(never)]
     fn render_vector_chat_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let cur_col = self.vec_collection.read(cx).value().trim().to_string();
+        let cur_model = self.vec_chat_model.read(cx).value().trim().to_string();
+        let cols = self.vec_available_collections.clone();
+        let models = self.vec_available_models.clone();
+
+        let col_dd = self.render_string_dropdown(
+            "vec-col-dd",
+            "Koleksiyon (Qdrant)",
+            cur_col,
+            cols,
+            "Önce 'Koleksiyonları Yenile' tıklayın",
+            |this, val, window, cx| {
+                this.vec_collection.update(cx, |st, cx| {
+                    st.set_value(val, window, cx);
+                });
+                this.vec_source_filter = None;
+            },
+            cx,
+        );
+        let model_dd = self.render_string_dropdown(
+            "vec-chat-model-dd",
+            "Sohbet Modeli (Ollama / OpenAI)",
+            cur_model,
+            models,
+            "Önce 'Modelleri Yenile' tıklayın",
+            |this, val, window, cx| {
+                this.vec_chat_model.update(cx, |st, cx| {
+                    st.set_value(val, window, cx);
+                });
+            },
+            cx,
+        );
+
         let top_row = div()
             .flex()
             .flex_wrap()
             .items_end()
             .gap_2()
-            .child(div().w(px(150.)).child(self.form_field(
-                "Koleksiyon",
-                Input::new(&self.vec_collection),
-                cx,
-            )))
-            .child(div().flex_1().min_w(px(150.)).child(self.form_field(
-                "Sohbet Modeli (LLM)",
-                Input::new(&self.vec_chat_model),
-                cx,
-            )))
+            .child(div().w(px(165.)).child(col_dd))
+            .child(div().flex_1().min_w(px(200.)).child(model_dd))
             .child(div().w(px(72.)).child(self.form_field(
                 "Top-K",
                 Input::new(&self.vec_limit),
@@ -564,13 +747,8 @@ impl MedCliApp {
                 cx,
             ));
 
-        let mut rows: Vec<AnyElement> = vec![top_row.into_any_element(), refresh_row.into_any_element()];
-        if let Some(c) = self.render_vector_collection_chips(cx) {
-            rows.push(c);
-        }
-        if let Some(m) = self.render_vector_model_chips(cx) {
-            rows.push(m);
-        }
+        let mut rows: Vec<AnyElement> =
+            vec![top_row.into_any_element(), refresh_row.into_any_element()];
         if let Some(s) = self.render_vector_source_chips(cx) {
             rows.push(s);
         }
@@ -618,16 +796,32 @@ impl MedCliApp {
 
     #[inline(never)]
     fn render_vector_ingest_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let cur_embed = self.vec_embed_model.read(cx).value().trim().to_string();
+        let embed_models = self.vec_available_models.clone();
+        let embed_dd = self.render_string_dropdown(
+            "vec-embed-model-dd",
+            "Embedding Model",
+            cur_embed,
+            embed_models,
+            "Modelleri Yenile (Ollama)",
+            |this, val, window, cx| {
+                this.vec_embed_model.update(cx, |st, cx| {
+                    st.set_value(val, window, cx);
+                });
+            },
+            cx,
+        );
         let conn_row = div()
             .flex()
             .flex_wrap()
+            .items_end()
             .gap_3()
             .child(div().flex_1().min_w(px(200.)).child(self.form_field(
                 "Qdrant URL",
                 Input::new(&self.vec_qdrant_url),
                 cx,
             )))
-            .child(div().w(px(160.)).child(self.form_field(
+            .child(div().w(px(150.)).child(self.form_field(
                 "Koleksiyon",
                 Input::new(&self.vec_collection),
                 cx,
@@ -637,11 +831,14 @@ impl MedCliApp {
                 Input::new(&self.vec_embed_url),
                 cx,
             )))
-            .child(div().w(px(160.)).child(self.form_field(
-                "Embedding Model",
-                Input::new(&self.vec_embed_model),
+            .child(div().w(px(195.)).child(embed_dd))
+            .child(self.vec_btn(
+                "vec-ingest-refresh-models",
+                "Modelleri Yenile",
+                false,
+                Self::action_vec_refresh_models,
                 cx,
-            )));
+            ));
 
         let chat_url_row = div()
             .flex()
@@ -918,10 +1115,9 @@ impl MedCliApp {
                                         .ghost()
                                         .small()
                                         .label("Sohbette Filtrele")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                        .on_click(cx.listener(move |this, _, window, cx| {
                                             this.vec_source_filter = Some(s_filter.clone());
-                                            this.vec_tab = VectorTab::Chat;
-                                            cx.notify();
+                                            this.switch_page(Page::VectorChat, window, cx);
                                         })),
                                 )
                                 .child(
@@ -1032,19 +1228,30 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    pub(crate) fn render_vector_form(&self, cx: &mut Context<Self>) -> AnyElement {
-        let body = match self.vec_tab {
-            VectorTab::Chat => self.render_vector_chat_tab(cx),
-            VectorTab::Ingest => self.render_vector_ingest_tab(cx),
-            VectorTab::Manage => self.render_vector_manage_tab(cx),
-        };
-        let rows: Vec<AnyElement> = vec![self.render_vector_tab_bar(cx), body];
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .children(rows)
-            .into_any_element()
+    pub(crate) fn render_vector_chat_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<AnyElement> = vec![
+            self.render_vector_guide_card(cx),
+            self.render_vector_chat_tab(cx),
+        ];
+        div().flex().flex_col().gap_3().children(rows).into_any_element()
+    }
+
+    #[inline(never)]
+    pub(crate) fn render_vector_ingest_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<AnyElement> = vec![
+            self.render_vector_guide_card(cx),
+            self.render_vector_ingest_tab(cx),
+        ];
+        div().flex().flex_col().gap_3().children(rows).into_any_element()
+    }
+
+    #[inline(never)]
+    pub(crate) fn render_vector_manage_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<AnyElement> = vec![
+            self.render_vector_guide_card(cx),
+            self.render_vector_manage_tab(cx),
+        ];
+        div().flex().flex_col().gap_3().children(rows).into_any_element()
     }
 
     // --- Aksiyonlar ---

@@ -329,45 +329,42 @@ impl MedCliApp {
                 "med-cli-rs gitignore {}",
                 q(&self.gitignore_templates.read(cx).value())
             ),
-            Page::Vector => {
+            Page::VectorChat => format!(
+                "med-cli-rs vector --url {} ask {} \"<soru>\" --limit {} --min-score {} --embed-model {} --chat-model {}",
+                q(&self.vec_qdrant_url.read(cx).value()),
+                q(&self.vec_collection.read(cx).value()),
+                self.vec_limit.read(cx).value().trim(),
+                self.vec_min_score.read(cx).value().trim(),
+                q(&self.vec_embed_model.read(cx).value()),
+                q(&self.vec_chat_model.read(cx).value()),
+            ),
+            Page::VectorIngest => {
                 let col = q(&self.vec_collection.read(cx).value());
                 let url = q(&self.vec_qdrant_url.read(cx).value());
-                match self.vec_tab {
-                    crate::VectorTab::Chat => format!(
-                        "med-cli-rs vector --url {} ask {} \"<soru>\" --limit {} --min-score {} --embed-model {} --chat-model {}",
+                let dir = self.vec_ingest_dir.read(cx).value();
+                if !dir.trim().is_empty() {
+                    format!(
+                        "med-cli-rs vector --url {} ingest-dir {} {} --extensions {} --auto-create{}",
                         url,
                         col,
-                        self.vec_limit.read(cx).value().trim(),
-                        self.vec_min_score.read(cx).value().trim(),
+                        q(&dir),
+                        q(&self.vec_extensions.read(cx).value()),
+                        if self.vec_replace_source { " --replace-source" } else { "" },
+                    )
+                } else {
+                    format!(
+                        "med-cli-rs vector --url {} ingest {} --file <dosya> --auto-create --embed-model {}",
+                        url,
+                        col,
                         q(&self.vec_embed_model.read(cx).value()),
-                        q(&self.vec_chat_model.read(cx).value()),
-                    ),
-                    crate::VectorTab::Ingest => {
-                        let dir = self.vec_ingest_dir.read(cx).value();
-                        if !dir.trim().is_empty() {
-                            format!(
-                                "med-cli-rs vector --url {} ingest-dir {} {} --extensions {} --auto-create{}",
-                                url,
-                                col,
-                                q(&dir),
-                                q(&self.vec_extensions.read(cx).value()),
-                                if self.vec_replace_source { " --replace-source" } else { "" },
-                            )
-                        } else {
-                            format!(
-                                "med-cli-rs vector --url {} ingest {} --file <dosya> --auto-create --embed-model {}",
-                                url,
-                                col,
-                                q(&self.vec_embed_model.read(cx).value()),
-                            )
-                        }
-                    }
-                    crate::VectorTab::Manage => format!(
-                        "med-cli-rs vector --url {} sources {}",
-                        url, col
-                    ),
+                    )
                 }
             }
+            Page::VectorManage => format!(
+                "med-cli-rs vector --url {} sources {}",
+                q(&self.vec_qdrant_url.read(cx).value()),
+                q(&self.vec_collection.read(cx).value())
+            ),
         }
     }
 }

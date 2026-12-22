@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_QDRANT_URL: &str = "http://localhost:6333";
 pub const DEFAULT_EMBEDDING_URL: &str = "http://localhost:11434/v1/embeddings";
-pub const DEFAULT_EMBEDDING_MODEL: &str = "nomic-embed-text";
+pub const DEFAULT_EMBEDDING_MODEL: &str = "bge-m3:latest";
 pub const DEFAULT_CHAT_URL: &str = "http://localhost:11434/v1/chat/completions";
-pub const DEFAULT_CHAT_MODEL: &str = "gpt-oss:latest";
+pub const DEFAULT_CHAT_MODEL: &str = "qwen2.5:7b";
 pub const DEFAULT_INGEST_EXTENSIONS: &str = "md,txt,rs,json,csv,toml,yaml,yml,py,js,ts,html";
 const MAX_INGEST_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -579,28 +579,53 @@ pub fn chunk_text_structured(
         let sub_pieces: Vec<String> = if char_len <= chunk_size {
             vec![body]
         } else {
-            // Önce paragrafları paketle; tek paragraf sığmazsa karakter bazlı böl
-            let mut packed = Vec::new();
-            let mut acc = String::new();
-            for para in body.split("\n\n") {
-                let p = para.trim();
-                if p.is_empty() {
+            // Önce paragrafları (ve bütün kod bloklarını) paketle; tek parça sığmazsa karakter bazlı böl
+            let mut blocks: Vec<String> = Vec::new();
+            let mut cur_block = String::new();
+            let mut in_fence_block = false;
+            for line in body.lines() {
+                let is_fence = line.trim_start().starts_with("```");
+                if is_fence {
+                    in_fence_block = !in_fence_block;
+                    cur_block.push_str(line);
+                    cur_block.push('\n');
+                    if !in_fence_block && !cur_block.trim().is_empty() {
+                        blocks.push(cur_block.trim().to_string());
+                        cur_block.clear();
+                    }
                     continue;
                 }
+                if !in_fence_block && line.trim().is_empty() {
+                    if !cur_block.trim().is_empty() {
+                        blocks.push(cur_block.trim().to_string());
+                        cur_block.clear();
+                    }
+                } else {
+                    cur_block.push_str(line);
+                    cur_block.push('\n');
+                }
+            }
+            if !cur_block.trim().is_empty() {
+                blocks.push(cur_block.trim().to_string());
+            }
+
+            let mut packed = Vec::new();
+            let mut acc = String::new();
+            for p in blocks {
                 let p_len = p.chars().count();
                 let acc_len = acc.chars().count();
                 if acc_len > 0 && acc_len + 2 + p_len <= chunk_size {
                     acc.push_str("\n\n");
-                    acc.push_str(p);
+                    acc.push_str(&p);
                 } else {
                     if !acc.trim().is_empty() {
                         packed.push(acc.trim().to_string());
                         acc.clear();
                     }
                     if p_len <= chunk_size {
-                        acc.push_str(p);
+                        acc.push_str(&p);
                     } else {
-                        for sub in chunk_text(p, chunk_size, overlap, source)? {
+                        for sub in chunk_text(&p, chunk_size, overlap, source)? {
                             packed.push(sub.text);
                         }
                     }
@@ -1713,6 +1738,42 @@ pub fn normalize_markdown_display(raw: &str) -> String {
     out.trim().to_string()
 }
 
+/// Parça sınırında kesilmiş fenced code block'ları (` ``` `) onarır:
+/// - Kapanmamış bir önceki chunk'tan devralınan yetim kapanış ` ``` ` varsa başa ` ``` ` ekler.
+/// - Parça sonunda hâlâ açık kalan blok varsa sona ` ``` ` ekler.
+fn repair_chunk_code_fences(body: &str) -> String {
+    let mut in_fence = false;
+    let mut needs_leading_fence = false;
+
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            let has_lang = !rest.trim().is_empty();
+            if has_lang {
+                // Dil etiketli fence her zaman yeni bir kod bloğu açılışıdır.
+                in_fence = true;
+            } else if in_fence {
+                // Açık bir bloğu kapatır.
+                in_fence = false;
+            } else {
+                // Açık blok yokken çıplak ``` geldi -> önceki chunk'tan kalan yetim kapanış.
+                needs_leading_fence = true;
+                in_fence = false;
+            }
+        }
+    }
+
+    let mut fixed = if needs_leading_fence {
+        format!("```\n{}", body)
+    } else {
+        body.to_string()
+    };
+    if in_fence {
+        fixed.push_str("\n```");
+    }
+    fixed
+}
+
 /// Kaynak parçalarını AI modeline verilebilecek numaralı Markdown bağlamına dönüştürür.
 /// Aşırı kaçışlı (`\*`, `\_`, `\#`, `\-`, `\.`) ve yarım bölünmüş kod bloklu parçaları temizler.
 pub fn rag_build_context(hits: &[RagSourceHit]) -> String {
@@ -1728,15 +1789,7 @@ pub fn rag_build_context(hits: &[RagSourceHit]) -> String {
         if let Some(ref hd) = h.heading {
             meta.push(format!("bölüm: {}", hd));
         }
-        let mut body = normalize_markdown_display(&h.text);
-        // Parça ortadan bölündüyse açık kalan fenced code block diğer kaynakları bozmasın
-        let fence_count = body
-            .lines()
-            .filter(|l| l.trim_start().starts_with("```"))
-            .count();
-        if fence_count % 2 == 1 {
-            body.push_str("\n```");
-        }
+        let body = repair_chunk_code_fences(&normalize_markdown_display(&h.text));
         sections.push(format!(
             "#### [Kaynak {}] `{}` ({})\n\n{}",
             h.rank,
