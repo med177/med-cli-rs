@@ -1,0 +1,1231 @@
+mod cli_preview;
+mod forms_devtools;
+mod forms_devtools_more;
+mod forms_files;
+mod forms_files_more;
+mod forms_network;
+mod forms_network_more;
+mod forms_plus;
+mod page;
+
+use std::fs;
+use std::sync::Arc;
+
+use gpui_kit::{
+    component::{
+        button::{Button, ButtonVariants as _},
+        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        label::Label,
+        scroll::ScrollableElement as _,
+        separator::Separator,
+        sidebar::{Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem},
+        switch::Switch,
+        ActiveTheme as _, Sizable as _, Theme, ThemeMode,
+    },
+    *,
+};
+use med_cli_rs::{
+    load_gui_config, run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType,
+    EncodeKind, EscapeKind, GuiConfig, HashAlgorithm, HttpMethod, MockKind, SavedHistoryEntry,
+};
+use page::Page;
+use tokio::sync::watch;
+
+actions!(med_cli_gui, [OpenPalette, ClosePalette]);
+
+#[derive(Clone)]
+pub(crate) struct HistoryEntry {
+    pub page: Page,
+    pub time: String,
+    pub status: String,
+    pub is_error: bool,
+    pub output: String,
+}
+
+pub(crate) struct MedCliApp {
+    pub(crate) runtime: Arc<tokio::runtime::Runtime>,
+    pub(crate) active_page: Page,
+    pub(crate) dark_mode: bool,
+    pub(crate) favorites: Vec<Page>,
+
+    // Sidebar arama, komut paleti ve geçmiş
+    pub(crate) sidebar_filter: Entity<InputState>,
+    pub(crate) palette_open: bool,
+    pub(crate) palette_query: Entity<InputState>,
+    pub(crate) show_history: bool,
+    pub(crate) history: Vec<HistoryEntry>,
+    pub(crate) save_path: Entity<InputState>,
+
+    // Ağ & Güvenlik alanları
+    pub(crate) req_url: Entity<InputState>,
+    pub(crate) req_method: HttpMethod,
+    pub(crate) req_headers: Entity<TextareaState>,
+    pub(crate) req_body: Entity<TextareaState>,
+    pub(crate) ping_host: Entity<InputState>,
+    pub(crate) ping_count: Entity<InputState>,
+    pub(crate) port_host: Entity<InputState>,
+    pub(crate) port_list: Entity<InputState>,
+    pub(crate) port_timeout: Entity<InputState>,
+    pub(crate) dl_url: Entity<InputState>,
+    pub(crate) dl_output: Entity<InputState>,
+    pub(crate) dns_domain: Entity<InputState>,
+    pub(crate) dns_server: Entity<InputState>,
+    pub(crate) dns_type: DnsRecordType,
+    pub(crate) tls_host: Entity<InputState>,
+    pub(crate) tls_port: Entity<InputState>,
+    pub(crate) headers_url: Entity<InputState>,
+    pub(crate) ip_include_public: bool,
+    pub(crate) subnet_cidr: Entity<InputState>,
+    pub(crate) whois_query: Entity<InputState>,
+    pub(crate) whois_server: Entity<InputState>,
+    pub(crate) serve_dir: Entity<InputState>,
+    pub(crate) serve_bind: Entity<InputState>,
+    pub(crate) serve_port: Entity<InputState>,
+    pub(crate) serve_stop_tx: Option<watch::Sender<bool>>,
+    pub(crate) bench_url: Entity<InputState>,
+    pub(crate) bench_total: Entity<InputState>,
+    pub(crate) bench_conc: Entity<InputState>,
+    pub(crate) lookup_code: Entity<InputState>,
+    pub(crate) mac_input: Entity<InputState>,
+    pub(crate) mac_count: Entity<InputState>,
+    pub(crate) probe_urls: Entity<TextareaState>,
+    pub(crate) ws_url: Entity<InputState>,
+    pub(crate) ws_message: Entity<TextareaState>,
+    pub(crate) crypto_input: Entity<InputState>,
+    pub(crate) crypto_secret: Entity<InputState>,
+    pub(crate) crypto_iters: Entity<InputState>,
+
+    // Dosya & Sistem alanları
+    pub(crate) copy_source: Entity<InputState>,
+    pub(crate) copy_destination: Entity<InputState>,
+    pub(crate) copy_recursive: bool,
+    pub(crate) hash_algo: HashAlgorithm,
+    pub(crate) hash_is_file: bool,
+    pub(crate) hash_file: Entity<InputState>,
+    pub(crate) hash_text: Entity<TextareaState>,
+    pub(crate) hash_expected: Entity<InputState>,
+    pub(crate) search_root: Entity<InputState>,
+    pub(crate) search_name: Entity<InputState>,
+    pub(crate) search_content: Entity<InputState>,
+    pub(crate) search_limit: Entity<InputState>,
+    pub(crate) search_case_sensitive: bool,
+    pub(crate) du_path: Entity<InputState>,
+    pub(crate) du_max_items: Entity<InputState>,
+    pub(crate) archive_action: ArchiveAction,
+    pub(crate) archive_source: Entity<InputState>,
+    pub(crate) archive_dest: Entity<InputState>,
+    pub(crate) dedup_dir: Entity<InputState>,
+    pub(crate) rename_dir: Entity<InputState>,
+    pub(crate) rename_prefix: Entity<InputState>,
+    pub(crate) rename_suffix: Entity<InputState>,
+    pub(crate) rename_find: Entity<InputState>,
+    pub(crate) rename_replace: Entity<InputState>,
+    pub(crate) rename_numbered: bool,
+    pub(crate) watch_path: Entity<InputState>,
+    pub(crate) watch_interval: Entity<InputState>,
+    pub(crate) watch_max_events: Entity<InputState>,
+    pub(crate) env_file: Entity<InputState>,
+    pub(crate) env_example: Entity<InputState>,
+    pub(crate) eol_file: Entity<InputState>,
+    pub(crate) loc_dir: Entity<InputState>,
+    pub(crate) split_source: Entity<InputState>,
+    pub(crate) split_dest: Entity<InputState>,
+    pub(crate) split_chunk_kb: Entity<InputState>,
+    pub(crate) ps_filter: Entity<InputState>,
+    pub(crate) ps_limit: Entity<InputState>,
+    pub(crate) clean_dir: Entity<InputState>,
+    pub(crate) clip_text: Entity<TextareaState>,
+
+    // Geliştirici Araçları alanları
+    pub(crate) json_input: Entity<TextareaState>,
+    pub(crate) encode_kind: EncodeKind,
+    pub(crate) encode_input: Entity<TextareaState>,
+    pub(crate) jwt_input: Entity<TextareaState>,
+    pub(crate) jwt_sign_secret: Entity<InputState>,
+    pub(crate) jwt_sign_input: Entity<TextareaState>,
+    pub(crate) gen_count: Entity<InputState>,
+    pub(crate) gen_length: Entity<InputState>,
+    pub(crate) gen_upper: bool,
+    pub(crate) gen_lower: bool,
+    pub(crate) gen_digits: bool,
+    pub(crate) gen_symbols: bool,
+    pub(crate) time_input: Entity<InputState>,
+    pub(crate) regex_pattern: Entity<InputState>,
+    pub(crate) regex_text: Entity<TextareaState>,
+    pub(crate) regex_ignore_case: bool,
+    pub(crate) diff_files_mode: bool,
+    pub(crate) diff_left_file: Entity<InputState>,
+    pub(crate) diff_right_file: Entity<InputState>,
+    pub(crate) diff_left_text: Entity<TextareaState>,
+    pub(crate) diff_right_text: Entity<TextareaState>,
+    pub(crate) convert_input: Entity<InputState>,
+    pub(crate) cron_expr: Entity<InputState>,
+    pub(crate) cron_count: Entity<InputState>,
+    pub(crate) format_from: DataFormat,
+    pub(crate) format_to: DataFormat,
+    pub(crate) format_input: Entity<TextareaState>,
+    pub(crate) qr_content: Entity<InputState>,
+    pub(crate) qr_svg_path: Entity<InputState>,
+    pub(crate) mock_kind: MockKind,
+    pub(crate) mock_count: Entity<InputState>,
+    pub(crate) jq_query: Entity<InputState>,
+    pub(crate) jq_input: Entity<TextareaState>,
+    pub(crate) sql_input: Entity<TextareaState>,
+    pub(crate) curl_input: Entity<TextareaState>,
+    pub(crate) escape_kind: EscapeKind,
+    pub(crate) escape_input: Entity<TextareaState>,
+    pub(crate) text_input: Entity<TextareaState>,
+    pub(crate) md_input: Entity<TextareaState>,
+    pub(crate) chmod_input: Entity<InputState>,
+    pub(crate) semver_left: Entity<InputState>,
+    pub(crate) semver_right: Entity<InputState>,
+    pub(crate) hexdump_file: Entity<InputState>,
+    pub(crate) hexdump_max: Entity<InputState>,
+    pub(crate) url_parse_input: Entity<InputState>,
+    pub(crate) cert_file: Entity<InputState>,
+    pub(crate) unit_value: Entity<InputState>,
+    pub(crate) unit_from: Entity<InputState>,
+    pub(crate) unit_to: Entity<InputState>,
+    pub(crate) gitignore_templates: Entity<InputState>,
+
+    // Çıktı ve çalışma durumu
+    pub(crate) is_running: bool,
+    pub(crate) last_status: Option<(bool, SharedString)>,
+    pub(crate) output_state: Entity<TextareaState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl MedCliApp {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("Tokio çalışma zamanı başlatılamadı"),
+        );
+
+        let saved = load_gui_config();
+        let dark_mode = saved.dark_mode;
+        Theme::change(
+            if dark_mode {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        let favorites: Vec<Page> = saved
+            .favorites
+            .iter()
+            .filter_map(|id| Page::from_id(id))
+            .collect();
+        let history: Vec<HistoryEntry> = saved
+            .history
+            .into_iter()
+            .filter_map(|h| {
+                Some(HistoryEntry {
+                    page: Page::from_id(&h.tool_id)?,
+                    time: h.time,
+                    status: h.status,
+                    is_error: h.is_error,
+                    output: h.output,
+                })
+            })
+            .collect();
+
+        let inp = |ph: &'static str, def: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                let st = InputState::new(w, cx).placeholder(ph);
+                if def.is_empty() {
+                    st
+                } else {
+                    st.default_value(def)
+                }
+            })
+        };
+        let ta = |ph: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| TextareaState::new(w, cx).placeholder(ph))
+        };
+
+        let sidebar_filter = inp("Araç filtrele...", "", window, cx);
+        let palette_query = inp("Araç adı veya açıklama yazın...", "", window, cx);
+        let filter_sub = cx.subscribe(&sidebar_filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let palette_sub = cx.subscribe(&palette_query, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+
+        Self {
+            runtime,
+            active_page: Page::Request,
+            dark_mode,
+            favorites,
+            sidebar_filter,
+            palette_open: false,
+            palette_query,
+            show_history: false,
+            history,
+            save_path: inp("cikti.txt", "", window, cx),
+
+            req_url: inp("https://httpbin.org/get", "https://httpbin.org/get", window, cx),
+            req_method: HttpMethod::Get,
+            req_headers: ta("Her satıra bir başlık yazın:\nAccept: application/json", window, cx),
+            req_body: ta("{\"mesaj\": \"merhaba\"}", window, cx),
+            ping_host: inp("Ör. 8.8.8.8", "8.8.8.8", window, cx),
+            ping_count: inp("4", "4", window, cx),
+            port_host: inp("127.0.0.1", "127.0.0.1", window, cx),
+            port_list: inp("80,443,8080", "80,443", window, cx),
+            port_timeout: inp("500", "500", window, cx),
+            dl_url: inp("https://example.com/dosya", "", window, cx),
+            dl_output: inp("./indirilenler/", "", window, cx),
+            dns_domain: inp("example.com", "example.com", window, cx),
+            dns_server: inp("Varsayılan: sistem / 1.1.1.1", "", window, cx),
+            dns_type: DnsRecordType::A,
+            tls_host: inp("example.com", "example.com", window, cx),
+            tls_port: inp("443", "443", window, cx),
+            headers_url: inp("https://example.com", "https://example.com", window, cx),
+            ip_include_public: false,
+            subnet_cidr: inp("192.168.1.0/24", "192.168.1.0/24", window, cx),
+            whois_query: inp("example.com", "example.com", window, cx),
+            whois_server: inp("Varsayılan: otomatik IANA", "", window, cx),
+            serve_dir: inp(".", ".", window, cx),
+            serve_bind: inp("127.0.0.1", "127.0.0.1", window, cx),
+            serve_port: inp("8080", "8080", window, cx),
+            serve_stop_tx: None,
+            bench_url: inp("https://httpbin.org/get", "https://httpbin.org/get", window, cx),
+            bench_total: inp("20", "20", window, cx),
+            bench_conc: inp("5", "5", window, cx),
+            lookup_code: inp("404 veya 5432", "404", window, cx),
+            mac_input: inp("aa-bb-cc-dd-ee-ff", "aa-bb-cc-dd-ee-ff", window, cx),
+            mac_count: inp("3", "3", window, cx),
+            probe_urls: ta("https://example.com\nhttps://httpbin.org/status/200", window, cx),
+            ws_url: inp("wss://echo.websocket.org", "wss://echo.websocket.org", window, cx),
+            ws_message: ta("merhaba websocket", window, cx),
+            crypto_input: inp("mesaj veya şifre", "", window, cx),
+            crypto_secret: inp("secret / salt", "", window, cx),
+            crypto_iters: inp("10000", "10000", window, cx),
+
+            copy_source: inp("Ör. src/main.rs", "", window, cx),
+            copy_destination: inp("Ör. ./backup", "", window, cx),
+            copy_recursive: false,
+            hash_algo: HashAlgorithm::Sha256,
+            hash_is_file: true,
+            hash_file: inp("Cargo.toml", "", window, cx),
+            hash_text: ta("Hash alınacak metin...", window, cx),
+            hash_expected: inp("Beklenen hash (opsiyonel)", "", window, cx),
+            search_root: inp(".", ".", window, cx),
+            search_name: inp("Ör. .rs", "", window, cx),
+            search_content: inp("Ör. run_copy", "", window, cx),
+            search_limit: inp("100", "100", window, cx),
+            search_case_sensitive: false,
+            du_path: inp(".", ".", window, cx),
+            du_max_items: inp("25", "25", window, cx),
+            archive_action: ArchiveAction::Create,
+            archive_source: inp("src veya paket.zip", "", window, cx),
+            archive_dest: inp("paket.zip veya ./cikti", "", window, cx),
+            dedup_dir: inp(".", ".", window, cx),
+            rename_dir: inp("Hedef klasör", "", window, cx),
+            rename_prefix: inp("yeni_", "", window, cx),
+            rename_suffix: inp("_v2", "", window, cx),
+            rename_find: inp("Aranacak", "", window, cx),
+            rename_replace: inp("Yerine", "", window, cx),
+            rename_numbered: false,
+            watch_path: inp(".", ".", window, cx),
+            watch_interval: inp("500", "500", window, cx),
+            watch_max_events: inp("3", "3", window, cx),
+            env_file: inp(".env", ".env", window, cx),
+            env_example: inp(".env.example", ".env.example", window, cx),
+            eol_file: inp("Cargo.toml", "Cargo.toml", window, cx),
+            loc_dir: inp(".", ".", window, cx),
+            split_source: inp("dosya.bin veya dosya.bin.part001", "", window, cx),
+            split_dest: inp("./parcalar veya birlesik.bin", "", window, cx),
+            split_chunk_kb: inp("1024", "1024", window, cx),
+            ps_filter: inp("Süreç adı...", "", window, cx),
+            ps_limit: inp("30", "30", window, cx),
+            clean_dir: inp(".", ".", window, cx),
+            clip_text: ta("Panoya yazılacak metin...", window, cx),
+
+            json_input: ta("{\"ad\":\"med-cli-rs\",\"surum\":1}", window, cx),
+            encode_kind: EncodeKind::Base64,
+            encode_input: ta("Kodlanacak veya çözülecek metin...", window, cx),
+            jwt_input: ta("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...", window, cx),
+            jwt_sign_secret: inp("gizli-anahtar", "gizli-anahtar", window, cx),
+            jwt_sign_input: ta("{\"sub\":\"123\",\"role\":\"admin\"}", window, cx),
+            gen_count: inp("1", "1", window, cx),
+            gen_length: inp("20", "20", window, cx),
+            gen_upper: true,
+            gen_lower: true,
+            gen_digits: true,
+            gen_symbols: true,
+            time_input: inp("1700000000 veya 2026-12-22 15:30:00", "", window, cx),
+            regex_pattern: inp(r"\w+@\w+\.\w+", r"\w+@\w+\.\w+", window, cx),
+            regex_text: ta("İletişim: test@ornek.com ve info@demo.dev", window, cx),
+            regex_ignore_case: false,
+            diff_files_mode: false,
+            diff_left_file: inp("a.txt", "", window, cx),
+            diff_right_file: inp("b.txt", "", window, cx),
+            diff_left_text: ta("İlk metin...", window, cx),
+            diff_right_text: ta("İkinci metin...", window, cx),
+            convert_input: inp("#3b82f6", "#3b82f6", window, cx),
+            cron_expr: inp("*/15 9-17 * * 1-5", "*/15 9-17 * * 1-5", window, cx),
+            cron_count: inp("5", "5", window, cx),
+            format_from: DataFormat::Json,
+            format_to: DataFormat::Yaml,
+            format_input: ta("{\"ad\":\"Ali\",\"yas\":30}", window, cx),
+            qr_content: inp("https://example.com", "https://example.com", window, cx),
+            qr_svg_path: inp("Opsiyonel: ./qr.svg", "", window, cx),
+            mock_kind: MockKind::Lorem,
+            mock_count: inp("3", "3", window, cx),
+            jq_query: inp("users[0].email", "users[0].email", window, cx),
+            jq_input: ta("{\"users\":[{\"email\":\"ali@ornek.com\"}]}", window, cx),
+            sql_input: ta("select id, name from users where active = 1 order by id", window, cx),
+            curl_input: ta("curl -X POST -H 'Content-Type: application/json' -d '{\"a\":1}' https://example.com/api", window, cx),
+            escape_kind: EscapeKind::Json,
+            escape_input: ta("Merhaba \"dünya\"\n<test>", window, cx),
+            text_input: ta("merhaba dunya\nsatir iki", window, cx),
+            md_input: ta("# Başlık\n\nMerhaba **dünya** ve `kod`", window, cx),
+            chmod_input: inp("755 veya rwxr-xr-x", "755", window, cx),
+            semver_left: inp("1.5.3", "1.5.3", window, cx),
+            semver_right: inp("^1.2.0", "^1.2.0", window, cx),
+            hexdump_file: inp("Cargo.toml", "Cargo.toml", window, cx),
+            hexdump_max: inp("512", "512", window, cx),
+            url_parse_input: inp("https://example.com:8443/api?a=1&b=2#top", "https://example.com:8443/api?a=1&b=2#top", window, cx),
+            cert_file: inp("cert.pem veya cert.crt", "", window, cx),
+            unit_value: inp("1", "1", window, cx),
+            unit_from: inp("GiB", "GiB", window, cx),
+            unit_to: inp("MiB", "MiB", window, cx),
+            gitignore_templates: inp("rust,vscode,windows", "rust,vscode,windows", window, cx),
+
+            is_running: false,
+            last_status: None,
+            output_state: ta("Komut çıktıları burada görünecek...", window, cx),
+            _subscriptions: vec![filter_sub, palette_sub],
+        }
+    }
+
+    fn persist_config(&self) {
+        let cfg = GuiConfig {
+            dark_mode: self.dark_mode,
+            favorites: self.favorites.iter().map(|p| p.id().to_string()).collect(),
+            history: self
+                .history
+                .iter()
+                .map(|h| SavedHistoryEntry {
+                    tool_id: h.page.id().to_string(),
+                    tool_label: h.page.sidebar_label().to_string(),
+                    time: h.time.clone(),
+                    status: h.status.clone(),
+                    is_error: h.is_error,
+                    output: h.output.clone(),
+                })
+                .collect(),
+        };
+        let _ = save_gui_config(&cfg);
+    }
+
+    fn toggle_favorite(&mut self, page: Page, cx: &mut Context<Self>) {
+        if let Some(pos) = self.favorites.iter().position(|&p| p == page) {
+            self.favorites.remove(pos);
+        } else {
+            self.favorites.push(page);
+        }
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub(crate) fn set_output(
+        &mut self,
+        is_error: bool,
+        status: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let status_s: SharedString = status.into();
+        let text_s: SharedString = text.into();
+        self.is_running = false;
+        self.last_status = Some((is_error, status_s.clone()));
+        let now = run_time_now().utc_readable;
+        let short_time = now.split(' ').nth(1).unwrap_or(&now).to_string();
+
+        self.history.insert(
+            0,
+            HistoryEntry {
+                page: self.active_page,
+                time: short_time,
+                status: status_s.to_string(),
+                is_error,
+                output: text_s.to_string(),
+            },
+        );
+        self.history.truncate(25);
+        self.persist_config();
+
+        self.output_state.update(cx, |state, cx| {
+            state.set_value(text_s, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn run_blocking_task<F>(
+        &mut self,
+        running_label: impl Into<SharedString>,
+        ok_label: &'static str,
+        err_label: &'static str,
+        task: F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: FnOnce() -> anyhow::Result<String> + Send + 'static,
+    {
+        self.is_running = true;
+        self.last_status = Some((false, running_label.into()));
+        cx.notify();
+
+        let runtime = self.runtime.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    runtime.block_on(async move {
+                        tokio::task::spawn_blocking(task)
+                            .await
+                            .map_err(|e| anyhow::anyhow!("Görev hatası: {}", e))?
+                    })
+                })
+                .await;
+
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(text) => this.set_output(false, ok_label, text, window, cx),
+                Err(err) => this.set_output(true, err_label, err.to_string(), window, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn clear_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.last_status = None;
+        self.output_state.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        cx.notify();
+    }
+
+    fn copy_output(&mut self, cx: &mut Context<Self>) {
+        let text = self.output_state.read(cx).value().to_string();
+        if text.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.last_status = Some((false, "Panoya kopyalandı".into()));
+        cx.notify();
+    }
+
+    fn save_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let path = self.save_path.read(cx).value().trim().to_string();
+        let text = self.output_state.read(cx).value().to_string();
+        if path.is_empty() {
+            self.last_status = Some((true, "Kaydedilecek dosya adı girin".into()));
+            cx.notify();
+            return;
+        }
+        match fs::write(&path, &text) {
+            Ok(()) => self.last_status = Some((false, format!("Kaydedildi: {}", path).into())),
+            Err(err) => self.last_status = Some((true, format!("Kayıt hatası: {}", err).into())),
+        }
+        let _ = window;
+        cx.notify();
+    }
+
+    fn toggle_theme(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.dark_mode = dark;
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub(crate) fn form_field(
+        &self,
+        label: impl Into<SharedString>,
+        control: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                Label::new(label)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(cx.theme().foreground),
+            )
+            .child(control)
+    }
+
+    /// Yerel dosya veya klasör seçme diyaloğu (`Seç...`) içeren yol alanı.
+    pub(crate) fn path_field(
+        &self,
+        btn_id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        input_state: &Entity<InputState>,
+        is_dir: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let target = input_state.clone();
+        let prompt_label: SharedString = if is_dir {
+            "Klasör seçin".into()
+        } else {
+            "Dosya seçin".into()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                Label::new(label)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(cx.theme().foreground),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().child(Input::new(input_state)))
+                    .child(
+                        Button::new(btn_id.into())
+                            .outline()
+                            .label("Seç...")
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                let rx = cx.prompt_for_paths(PathPromptOptions {
+                                    files: !is_dir,
+                                    directories: is_dir,
+                                    multiple: false,
+                                    prompt: Some(prompt_label.clone()),
+                                });
+                                let target = target.clone();
+                                cx.spawn_in(window, async move |_, cx| {
+                                    if let Ok(Ok(Some(paths))) = rx.await {
+                                        if let Some(first) = paths.into_iter().next() {
+                                            let path_str = first.to_string_lossy().into_owned();
+                                            let _ = cx.update(|window, cx| {
+                                                target.update(cx, |st, cx| {
+                                                    st.set_value(path_str, window, cx);
+                                                });
+                                            });
+                                        }
+                                    }
+                                })
+                                .detach();
+                            })),
+                    ),
+            )
+    }
+
+    fn sidebar_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
+        SidebarMenuItem::new(page.sidebar_label())
+            .icon(page.icon())
+            .active(self.active_page == page)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.active_page = page;
+                cx.notify();
+            }))
+    }
+
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark_mode = self.dark_mode;
+        let filter = self.sidebar_filter.read(cx).value().to_string();
+
+        let fav_items: Vec<Page> = self
+            .favorites
+            .iter()
+            .copied()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
+        let network_items: Vec<Page> = Page::NETWORK_PAGES
+            .into_iter()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
+        let file_items: Vec<Page> = Page::FILE_PAGES
+            .into_iter()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
+        let dev_items: Vec<Page> = Page::DEVTOOLS_PAGES
+            .into_iter()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
+
+        let mut sidebar = Sidebar::new("main-sidebar").header(
+            SidebarHeader::new().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(cx.theme().foreground)
+                                            .child("med-cli-rs"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child("59 Araçlı Masaüstü Kutusu"),
+                                    ),
+                            )
+                            .child(
+                                Button::new("open-palette-btn")
+                                    .ghost()
+                                    .small()
+                                    .label("Ctrl+K")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.palette_open = true;
+                                        this.palette_query.update(cx, |s, cx| {
+                                            s.set_value("", window, cx);
+                                        });
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(Input::new(&self.sidebar_filter).small()),
+            ),
+        );
+
+        if !fav_items.is_empty() {
+            let mut menu = SidebarMenu::new();
+            for page in fav_items {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar = sidebar.child(SidebarGroup::new("Favoriler").child(menu));
+        }
+
+        if !network_items.is_empty() {
+            let mut menu = SidebarMenu::new();
+            for page in network_items {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar = sidebar.child(SidebarGroup::new("Ağ & Güvenlik").child(menu));
+        }
+
+        if !file_items.is_empty() {
+            let mut menu = SidebarMenu::new();
+            for page in file_items {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar = sidebar.child(SidebarGroup::new("Dosya & Sistem").child(menu));
+        }
+
+        if !dev_items.is_empty() {
+            let mut menu = SidebarMenu::new();
+            for page in dev_items {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar = sidebar.child(SidebarGroup::new("Geliştirici Araçları").child(menu));
+        }
+
+        sidebar.footer(
+            SidebarFooter::new().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().foreground)
+                            .child(if dark_mode { "Koyu Tema" } else { "Açık Tema" }),
+                    )
+                    .child(
+                        Switch::new("theme-switch")
+                            .checked(dark_mode)
+                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                this.toggle_theme(*checked, window, cx);
+                            })),
+                    ),
+            ),
+        )
+    }
+
+    fn render_cli_preview_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let preview = self.cli_preview(cx);
+        let preview_copy = preview.clone();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("$ {}", preview)),
+            )
+            .child(
+                Button::new("copy-cli-cmd")
+                    .ghost()
+                    .small()
+                    .label("Komutu Kopyala")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(preview_copy.clone()));
+                        this.last_status = Some((false, "CLI komutu kopyalandı".into()));
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_command_palette(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.palette_query.read(cx).value().to_string();
+        let results: Vec<Page> = Page::all_pages()
+            .into_iter()
+            .filter(|p| p.matches_filter(&query))
+            .take(12)
+            .collect();
+
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(hsla(0.0, 0.0, 0.0, 0.45))
+            .flex()
+            .items_start()
+            .justify_center()
+            .pt(px(80.))
+            .child(
+                div()
+                    .w(px(560.))
+                    .max_h(px(480.))
+                    .p_4()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                Label::new("Komut Paleti (Ctrl+K)")
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(
+                                Button::new("close-palette")
+                                    .ghost()
+                                    .small()
+                                    .label("Kapat (Esc)")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.palette_open = false;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(Input::new(&self.palette_query))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .overflow_y_scrollbar()
+                            .children(results.into_iter().map(|page| {
+                                let label = format!("{}  —  {}", page.title(), page.description());
+                                Button::new(SharedString::from(format!("pal-{}", page.id())))
+                                    .ghost()
+                                    .small()
+                                    .label(label)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.active_page = page;
+                                        this.palette_open = false;
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
+            )
+    }
+
+    fn render_output_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let status_badge = self.last_status.as_ref().map(|(is_error, label)| {
+            let color = if *is_error {
+                cx.theme().danger
+            } else {
+                cx.theme().foreground
+            };
+            div()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .px_2()
+                .py_0p5()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .text_color(color)
+                .child(label.clone())
+        });
+
+        let history_panel = if self.show_history {
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .child(if self.history.is_empty() {
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Henüz geçmiş kaydı yok.")
+                            .into_any_element()
+                    } else {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(self.history.iter().enumerate().map(|(idx, entry)| {
+                                let label = format!(
+                                    "[{}] {} — {}",
+                                    entry.time,
+                                    entry.page.sidebar_label(),
+                                    entry.status
+                                );
+                                let page = entry.page;
+                                let output = entry.output.clone();
+                                let status = entry.status.clone();
+                                let is_err = entry.is_error;
+                                Button::new(SharedString::from(format!("hist-{}", idx)))
+                                    .ghost()
+                                    .small()
+                                    .label(label)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.active_page = page;
+                                        this.last_status = Some((is_err, status.clone().into()));
+                                        this.output_state.update(cx, |state, cx| {
+                                            state.set_value(output.clone(), window, cx);
+                                        });
+                                        cx.notify();
+                                    }))
+                            }))
+                            .into_any_element()
+                    }),
+            )
+        } else {
+            None
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .child(self.render_cli_preview_bar(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Label::new("Çıktı / Log")
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().foreground),
+                            )
+                            .children(status_badge),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("toggle-history")
+                                    .ghost()
+                                    .small()
+                                    .label(format!("Geçmiş ({})", self.history.len()))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_history = !this.show_history;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("copy-output")
+                                    .ghost()
+                                    .small()
+                                    .label("Kopyala")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.copy_output(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("clear-output")
+                                    .ghost()
+                                    .small()
+                                    .label("Temizle")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_output(window, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .children(history_panel)
+            .child(
+                Textarea::new(&self.output_state)
+                    .readonly(true)
+                    .h(px(230.)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(px(260.)).child(Input::new(&self.save_path).small()))
+                    .child(
+                        Button::new("save-output")
+                            .outline()
+                            .small()
+                            .label("Dosyaya Kaydet")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_output(window, cx);
+                            })),
+                    ),
+            )
+    }
+}
+
+impl Render for MedCliApp {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.active_page;
+        let is_fav = self.favorites.contains(&page);
+        let bg = cx.theme().background;
+        let fg = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
+
+        let form_content = match page {
+            Page::Request => self.render_request_form(cx).into_any_element(),
+            Page::Ping => self.render_ping_form(cx).into_any_element(),
+            Page::Port => self.render_port_form(cx).into_any_element(),
+            Page::Download => self.render_download_form(cx).into_any_element(),
+            Page::Dns => self.render_dns_form(cx).into_any_element(),
+            Page::Tls => self.render_tls_form(cx).into_any_element(),
+            Page::Headers => self.render_headers_form(cx).into_any_element(),
+            Page::Ip => self.render_ip_form(cx).into_any_element(),
+            Page::Subnet => self.render_subnet_form(cx).into_any_element(),
+            Page::Whois => self.render_whois_form(cx).into_any_element(),
+            Page::Serve => self.render_serve_form(cx).into_any_element(),
+            Page::Bench => self.render_bench_form(cx).into_any_element(),
+            Page::Lookup => self.render_lookup_form(cx).into_any_element(),
+            Page::Mac => self.render_mac_form(cx).into_any_element(),
+            Page::Probe => self.render_probe_form(cx).into_any_element(),
+            Page::Ws => self.render_ws_form(cx).into_any_element(),
+            Page::Crypto => self.render_crypto_form(cx).into_any_element(),
+            Page::Copy => self.render_copy_form(cx).into_any_element(),
+            Page::Hash => self.render_hash_form(cx).into_any_element(),
+            Page::Search => self.render_search_form(cx).into_any_element(),
+            Page::Du => self.render_du_form(cx).into_any_element(),
+            Page::Archive => self.render_archive_form(cx).into_any_element(),
+            Page::Dedup => self.render_dedup_form(cx).into_any_element(),
+            Page::Rename => self.render_rename_form(cx).into_any_element(),
+            Page::Watch => self.render_watch_form(cx).into_any_element(),
+            Page::Sysinfo => self.render_sysinfo_form(cx).into_any_element(),
+            Page::Env => self.render_env_form(cx).into_any_element(),
+            Page::Eol => self.render_eol_form(cx).into_any_element(),
+            Page::Loc => self.render_loc_form(cx).into_any_element(),
+            Page::Split => self.render_split_form(cx).into_any_element(),
+            Page::Ps => self.render_ps_form(cx).into_any_element(),
+            Page::Clean => self.render_clean_form(cx).into_any_element(),
+            Page::Clip => self.render_clip_form(cx).into_any_element(),
+            Page::Json => self.render_json_form(cx).into_any_element(),
+            Page::Encode => self.render_encode_form(cx).into_any_element(),
+            Page::Jwt => self.render_jwt_form(cx).into_any_element(),
+            Page::JwtSign => self.render_jwt_sign_form(cx).into_any_element(),
+            Page::Gen => self.render_gen_form(cx).into_any_element(),
+            Page::Time => self.render_time_form(cx).into_any_element(),
+            Page::Regex => self.render_regex_form(cx).into_any_element(),
+            Page::Diff => self.render_diff_form(cx).into_any_element(),
+            Page::Convert => self.render_convert_form(cx).into_any_element(),
+            Page::Cron => self.render_cron_form(cx).into_any_element(),
+            Page::Format => self.render_format_form(cx).into_any_element(),
+            Page::Qr => self.render_qr_form(cx).into_any_element(),
+            Page::Mock => self.render_mock_form(cx).into_any_element(),
+            Page::Jq => self.render_jq_form(cx).into_any_element(),
+            Page::Sql => self.render_sql_form(cx).into_any_element(),
+            Page::Curl => self.render_curl_form(cx).into_any_element(),
+            Page::Escape => self.render_escape_form(cx).into_any_element(),
+            Page::Text => self.render_text_form(cx).into_any_element(),
+            Page::Md => self.render_md_form(cx).into_any_element(),
+            Page::Chmod => self.render_chmod_form(cx).into_any_element(),
+            Page::Semver => self.render_semver_form(cx).into_any_element(),
+            Page::Hexdump => self.render_hexdump_form(cx).into_any_element(),
+            Page::Url => self.render_url_form(cx).into_any_element(),
+            Page::Cert => self.render_cert_form(cx).into_any_element(),
+            Page::Unit => self.render_unit_form(cx).into_any_element(),
+            Page::Gitignore => self.render_gitignore_form(cx).into_any_element(),
+        };
+
+        let palette_overlay = if self.palette_open {
+            Some(self.render_command_palette(cx))
+        } else {
+            None
+        };
+
+        div()
+            .relative()
+            .flex()
+            .size_full()
+            .bg(bg)
+            .text_color(fg)
+            .on_action(cx.listener(|this, _: &OpenPalette, window, cx| {
+                this.palette_open = !this.palette_open;
+                if this.palette_open {
+                    this.palette_query.update(cx, |s, cx| {
+                        s.set_value("", window, cx);
+                    });
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ClosePalette, _, cx| {
+                if this.palette_open {
+                    this.palette_open = false;
+                    cx.notify();
+                }
+            }))
+            .child(self.render_sidebar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_5()
+                            .p_6()
+                            .max_w(px(960.))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_2xl()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .child(page.title()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(muted)
+                                                    .child(page.description()),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("toggle-favorite")
+                                            .outline()
+                                            .small()
+                                            .label(if is_fav { "★ Favoride" } else { "☆ Favorile" })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.toggle_favorite(page, cx);
+                                            })),
+                                    ),
+                            )
+                            .child(Separator::horizontal())
+                            .child(form_content)
+                            .child(Separator::horizontal())
+                            .child(self.render_output_panel(cx)),
+                    ),
+            )
+            .children(palette_overlay)
+    }
+}
+
+fn main() {
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            cx.bind_keys([
+                KeyBinding::new("ctrl-k", OpenPalette, None),
+                KeyBinding::new("escape", ClosePalette, None),
+            ]);
+
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1240.), px(860.)),
+                    cx,
+                ))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("med-cli-rs — 59 Araçlı Masaüstü Kutusu".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| MedCliApp::new(window, cx))
+            })
+            .detach_and_log_err(cx);
+        });
+}

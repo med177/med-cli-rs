@@ -1,0 +1,10 @@
+[package]
+name = "med-cli-gui"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+gpui-kit = "1.1.0"
+med-cli-rs = { path = "../.." }
+tokio = { version = "1", features = ["rt-multi-thread"] }

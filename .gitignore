@@ -1,0 +1,40 @@
+# Rust / Cargo derleme çıktıları
+/target/
+**/*.rs.bk
+*.pdb
+# Not: Bu bir binary workspace olduğu için Cargo.lock depoda tutulmalıdır.
+
+# Yerel ortam ve uygulama durumu
+.env
+.env.local
+.med-cli-rs-state.json
+*.log
+/backup/
+
+# Geçici dosya/çıktı klasörleri (el ile yapılan denemelerden kalabilecek)
+*.part[0-9][0-9][0-9]
+
+# VS Code (paylaşılan launch/tasks/settings/extensions korunur)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# JetBrains / diğer editörler
+.idea/
+*.iml
+*.swp
+*.swo
+
+# İşletim sistemi dosyaları
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.DS_Store
+.AppleDouble
+._*
+*~
+.directory
+.Trash-*

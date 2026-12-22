@@ -1,0 +1,67 @@
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedHistoryEntry {
+    pub tool_id: String,
+    pub tool_label: String,
+    pub time: String,
+    pub status: String,
+    pub is_error: bool,
+    pub output: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GuiConfig {
+    pub dark_mode: bool,
+    pub favorites: Vec<String>,
+    pub history: Vec<SavedHistoryEntry>,
+}
+
+pub fn gui_config_path() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            return PathBuf::from(appdata).join("med-cli-rs").join("gui_state.json");
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("med-cli-rs").join("gui_state.json");
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home)
+            .join(".config")
+            .join("med-cli-rs")
+            .join("gui_state.json");
+    }
+    PathBuf::from(".med-cli-rs-state.json")
+}
+
+pub fn load_gui_config() -> GuiConfig {
+    let path = gui_config_path();
+    load_gui_config_from(&path).unwrap_or_default()
+}
+
+pub fn load_gui_config_from(path: &std::path::Path) -> Result<GuiConfig> {
+    let content = fs::read_to_string(path)?;
+    let cfg: GuiConfig = serde_json::from_str(&content)?;
+    Ok(cfg)
+}
+
+pub fn save_gui_config(cfg: &GuiConfig) -> Result<()> {
+    let path = gui_config_path();
+    save_gui_config_to(&path, cfg)
+}
+
+pub fn save_gui_config_to(path: &std::path::Path, cfg: &GuiConfig) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let json = serde_json::to_string_pretty(cfg)?;
+    fs::write(path, json)?;
+    Ok(())
+}

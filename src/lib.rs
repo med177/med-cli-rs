@@ -1,0 +1,561 @@
+pub mod tools;
+
+pub use tools::config::{
+    gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
+    GuiConfig, SavedHistoryEntry,
+};
+pub use tools::devtools::{
+    base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
+    run_gen_uuid, run_json, run_jwt_decode, run_time_from_datetime, run_time_from_timestamp,
+    run_time_now, url_decode, url_encode, EncodeAction, EncodeKind, JsonAction, JwtDecoded,
+    PasswordOptions, TimeResult,
+};
+pub use tools::devtools_extra::{
+    run_convert_color, run_convert_number, run_cron_explain, run_diff_files, run_diff_texts,
+    run_format_convert, run_mock, run_qr, run_regex_test, DataFormat, MockKind,
+};
+pub use tools::devtools_more::{
+    run_chmod, run_curl_parse, run_escape, run_hexdump_bytes, run_hexdump_file, run_jq,
+    run_jwt_sign, run_jwt_verify, run_markdown_to_html, run_semver_compare, run_sql_format,
+    run_text_tool, EscapeKind, TextAction,
+};
+pub use tools::devtools_plus::{
+    available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert,
+    run_url_parse,
+};
+pub use tools::files::{
+    format_bytes, run_copy, run_du, run_hash_file, run_hash_text, run_search, DuEntry, DuReport,
+    HashAlgorithm, HashResult, SearchMatch, SearchOptions,
+};
+pub use tools::files_extra::{
+    format_dedup_report, format_rename_plan, run_archive, run_batch_rename, run_dedup,
+    run_sysinfo, run_watch_polling, ArchiveAction, DedupReport, DuplicateGroup, RenameOptions,
+    RenamePlanItem,
+};
+pub use tools::files_more::{
+    run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files,
+    run_loc, run_ps, run_split_file, EolMode,
+};
+pub use tools::network::{
+    parse_ports, run_dns, run_download, run_ping, run_ping_with_callback, run_port_check,
+    run_request, DnsRecord, DnsRecordType, DownloadResult, HttpMethod, PortStatus, RequestResponse,
+};
+pub use tools::network_extra::{
+    format_headers_report, format_ip_report, format_subnet_report, format_tls_report,
+    run_headers_inspect, run_ip_info, run_serve, run_subnet, run_tls_check, run_whois,
+    HeadersReport, IpReport, RedirectHop, SubnetInfo, TlsCertInfo,
+};
+pub use tools::network_more::{
+    constant_time_eq, format_bench_report, hmac_sha256, run_bench, run_hmac_sha256_hex, run_lookup,
+    run_mac_format, run_mac_generate, run_password_strength, run_pbkdf2_sha256_hex, run_probe,
+    run_ws_send, BenchReport,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Result;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(prefix: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("med_cli_rs_{}_{}", prefix, nanos))
+    }
+
+    #[test]
+    fn copy_single_file_creates_destination() -> Result<()> {
+        let temp_root = unique_temp_dir("copy");
+        let src_file = temp_root.join("ornek.txt");
+        let dest_dir = temp_root.join("hedef");
+
+        fs::create_dir_all(&temp_root)?;
+        fs::write(&src_file, "merhaba")?;
+
+        let msg = run_copy(
+            src_file.to_str().unwrap_or_default(),
+            dest_dir.to_str().unwrap_or_default(),
+            false,
+        )?;
+        assert!(msg.contains("Kopyalandı"));
+        assert_eq!(fs::read_to_string(dest_dir.join("ornek.txt"))?, "merhaba");
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn copy_dir_requires_recursive_flag() -> Result<()> {
+        let temp_root = unique_temp_dir("copy_dir");
+        let src_dir = temp_root.join("kaynak");
+        let dest_dir = temp_root.join("hedef");
+
+        fs::create_dir_all(&src_dir)?;
+        let err = run_copy(
+            src_dir.to_str().unwrap_or_default(),
+            dest_dir.to_str().unwrap_or_default(),
+            false,
+        );
+        assert!(err.is_err());
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn parse_ports_handles_lists_and_ranges() -> Result<()> {
+        assert_eq!(
+            parse_ports("443, 80, 8000-8002, 80")?,
+            vec![80, 443, 8000, 8001, 8002]
+        );
+        assert!(parse_ports("").is_err());
+        assert!(parse_ports("0").is_err());
+        assert!(parse_ports("90-80").is_err());
+        assert!(parse_ports("abc").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hash_text_and_file_match_known_vectors() -> Result<()> {
+        let sha = run_hash_text(
+            "abc",
+            HashAlgorithm::Sha256,
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+        );
+        assert_eq!(sha.digest.len(), 64);
+        assert_eq!(sha.matches, Some(true));
+
+        let md5_empty = run_hash_text(
+            "",
+            HashAlgorithm::Md5,
+            Some("d41d8cd98f00b204e9800998ecf8427e"),
+        );
+        assert_eq!(md5_empty.matches, Some(true));
+
+        let temp_root = unique_temp_dir("hash");
+        fs::create_dir_all(&temp_root)?;
+        let f = temp_root.join("data.txt");
+        fs::write(&f, "abc")?;
+        let file_hash = run_hash_file(
+            f.to_str().unwrap_or_default(),
+            HashAlgorithm::Sha256,
+            Some(&sha.digest),
+        )?;
+        assert_eq!(file_hash.matches, Some(true));
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn search_finds_name_and_content_matches() -> Result<()> {
+        let temp_root = unique_temp_dir("search");
+        fs::create_dir_all(temp_root.join("alt"))?;
+        fs::write(
+            temp_root.join("notlar.txt"),
+            "birinci satır\nRust çok hızlı\n",
+        )?;
+        fs::write(temp_root.join("alt/kod.rs"), "fn main() {}\n")?;
+
+        let by_name = run_search(&SearchOptions {
+            root: temp_root.to_string_lossy().into_owned(),
+            name_query: Some("kod".into()),
+            content_query: None,
+            case_sensitive: false,
+            max_results: 10,
+        })?;
+        assert_eq!(by_name.len(), 1);
+
+        let by_content = run_search(&SearchOptions {
+            root: temp_root.to_string_lossy().into_owned(),
+            name_query: None,
+            content_query: Some("rust".into()),
+            case_sensitive: false,
+            max_results: 10,
+        })?;
+        assert_eq!(by_content.len(), 1);
+        assert_eq!(by_content[0].line_number, Some(2));
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn du_calculates_sorted_sizes() -> Result<()> {
+        let temp_root = unique_temp_dir("du");
+        fs::create_dir_all(&temp_root)?;
+        fs::write(temp_root.join("kucuk.bin"), vec![1u8; 10])?;
+        fs::write(temp_root.join("buyuk.bin"), vec![2u8; 100])?;
+
+        let report = run_du(temp_root.to_str().unwrap_or_default(), 10)?;
+        assert_eq!(report.total_bytes, 110);
+        assert_eq!(report.entries[0].name, "buyuk.bin");
+        assert_eq!(report.entries[1].name, "kucuk.bin");
+        assert_eq!(format_bytes(1024), "1.00 KB");
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn json_format_minify_and_validate() -> Result<()> {
+        let raw = r#"{"a":1,"b":[2,3]}"#;
+        let pretty = run_json(raw, JsonAction::Format)?;
+        assert!(pretty.contains('\n'));
+        assert_eq!(run_json(&pretty, JsonAction::Minify)?, raw);
+        let check = run_json(raw, JsonAction::Validate)?;
+        assert!(check.contains("Geçerli JSON"));
+        assert!(run_json("{bozuk", JsonAction::Validate).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn encode_roundtrip_base64_and_url() -> Result<()> {
+        let text = "Merhaba Dünya! ?a=1&b=2";
+        let b64 = run_encode(text, EncodeKind::Base64, EncodeAction::Encode)?;
+        assert_eq!(
+            run_encode(&b64, EncodeKind::Base64, EncodeAction::Decode)?,
+            text
+        );
+
+        let b64u = run_encode(text, EncodeKind::Base64Url, EncodeAction::Encode)?;
+        assert!(!b64u.contains('+'));
+        assert!(!b64u.contains('/'));
+        assert_eq!(
+            run_encode(&b64u, EncodeKind::Base64Url, EncodeAction::Decode)?,
+            text
+        );
+
+        let encoded = run_encode(text, EncodeKind::Url, EncodeAction::Encode)?;
+        assert_eq!(
+            run_encode(&encoded, EncodeKind::Url, EncodeAction::Decode)?,
+            text
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn jwt_decode_parses_header_payload_and_exp() -> Result<()> {
+        let header = base64_encode(br#"{"alg":"HS256","typ":"JWT"}"#, true);
+        let payload = base64_encode(br#"{"sub":"123","name":"Ali","exp":2000000000}"#, true);
+        let token = format!("Bearer {}.{}.imza", header, payload);
+        let decoded = run_jwt_decode(&token)?;
+        assert!(decoded.header_pretty.contains("HS256"));
+        assert!(decoded.payload_pretty.contains("Ali"));
+        assert_eq!(decoded.signature, "imza");
+        assert!(!decoded.time_notes.is_empty());
+        assert!(run_jwt_decode("tek-parca").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn generators_produce_expected_shapes() -> Result<()> {
+        let uuids = run_gen_uuid(3)?;
+        assert_eq!(uuids.len(), 3);
+        for u in &uuids {
+            assert_eq!(u.len(), 36);
+            assert_eq!(u.as_bytes()[14], b'4');
+        }
+        let pws = run_gen_password(&PasswordOptions {
+            length: 20,
+            uppercase: true,
+            lowercase: true,
+            digits: true,
+            symbols: false,
+            count: 2,
+        })?;
+        assert_eq!(pws.len(), 2);
+        assert_eq!(pws[0].len(), 20);
+        Ok(())
+    }
+
+    #[test]
+    fn time_conversions_are_consistent() -> Result<()> {
+        let epoch = run_time_from_timestamp("0")?;
+        assert_eq!(epoch.utc_readable, "1970-01-01 00:00:00");
+        assert_eq!(epoch.utc_iso, "1970-01-01T00:00:00Z");
+
+        let millis = run_time_from_timestamp("1700000000000")?;
+        assert_eq!(millis.unix_seconds, 1_700_000_000);
+
+        let back = run_time_from_datetime(&millis.utc_iso)?;
+        assert_eq!(back.unix_seconds, 1_700_000_000);
+        Ok(())
+    }
+
+    #[test]
+    fn subnet_calculates_ipv4_cidr() -> Result<()> {
+        let info = run_subnet("192.168.1.42/24")?;
+        assert_eq!(info.network.to_string(), "192.168.1.0");
+        assert_eq!(info.broadcast.to_string(), "192.168.1.255");
+        assert_eq!(info.netmask.to_string(), "255.255.255.0");
+        assert_eq!(info.usable_hosts, 254);
+
+        let host = run_subnet("10.0.0.5/32")?;
+        assert_eq!(host.usable_hosts, 1);
+        assert!(run_subnet("999.0.0.1/24").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn regex_and_diff_work_on_text() -> Result<()> {
+        let rx = run_regex_test(r"(\w+)=(\d+)", "a=10\nb=20", false)?;
+        assert!(rx.contains("Toplam 2 eşleşme"));
+        assert!(rx.contains("grup 1: \"a\""));
+
+        let d = run_diff_texts("satir1\nsatir2\n", "satir1\nsatir3\n");
+        assert!(d.contains("- satir2"));
+        assert!(d.contains("+ satir3"));
+        assert!(run_diff_texts("ayni", "ayni").contains("fark yok"));
+        Ok(())
+    }
+
+    #[test]
+    fn convert_number_and_color() -> Result<()> {
+        let num = run_convert_number("0xff")?;
+        assert!(num.contains("DEC (10) : 255"));
+        assert!(num.contains("BIN (2)  : 0b11111111"));
+
+        let col = run_convert_color("#ff0000")?;
+        assert!(col.contains("RGB : rgb(255, 0, 0)"));
+        assert!(col.contains("HSL : hsl(0, 100%, 50%)"));
+
+        let from_rgb = run_convert_color("rgb(0, 255, 0)")?;
+        assert!(from_rgb.contains("#00FF00"));
+        Ok(())
+    }
+
+    #[test]
+    fn cron_and_format_converters() -> Result<()> {
+        let cron_out = run_cron_explain("*/15 9-17 * * 1-5", 3)?;
+        assert!(cron_out.contains("Sonraki 3 çalışma zamanı"));
+        assert!(run_cron_explain("hatali cron", 2).is_err());
+
+        let json_in = r#"[{"ad":"Ali","yas":30},{"ad":"Ece","yas":25}]"#;
+        let csv = run_format_convert(json_in, DataFormat::Json, DataFormat::Csv)?;
+        assert!(csv.contains("ad,yas"));
+        let back_json = run_format_convert(&csv, DataFormat::Csv, DataFormat::Json)?;
+        assert!(back_json.contains("Ali"));
+
+        let yaml = run_format_convert(r#"{"a":1,"b":"merhaba"}"#, DataFormat::Json, DataFormat::Yaml)?;
+        let toml_out = run_format_convert(&yaml, DataFormat::Yaml, DataFormat::Toml)?;
+        assert!(toml_out.contains("a = 1"));
+        Ok(())
+    }
+
+    #[test]
+    fn qr_and_mock_generate_output() -> Result<()> {
+        let qr = run_qr("https://example.com", None)?;
+        assert!(qr.contains('█'));
+
+        let mock_users = run_mock(MockKind::UsersJson, 2)?;
+        let parsed: serde_json::Value = serde_json::from_str(&mock_users)?;
+        assert_eq!(parsed.as_array().map(|a| a.len()), Some(2));
+        Ok(())
+    }
+
+    #[test]
+    fn archive_dedup_and_rename_roundtrip() -> Result<()> {
+        let temp_root = unique_temp_dir("files_extra");
+        let src_dir = temp_root.join("src");
+        let zip_path = temp_root.join("paket.zip");
+        let out_dir = temp_root.join("out");
+        fs::create_dir_all(&src_dir)?;
+        fs::write(src_dir.join("a.txt"), "ayni-icerik")?;
+        fs::write(src_dir.join("b.txt"), "ayni-icerik")?;
+
+        let dedup = run_dedup(src_dir.to_str().unwrap_or_default())?;
+        assert_eq!(dedup.groups.len(), 1);
+        assert_eq!(dedup.reclaimable_bytes, 11);
+
+        let _ = run_archive(
+            ArchiveAction::Create,
+            src_dir.to_str().unwrap_or_default(),
+            zip_path.to_str().unwrap_or_default(),
+        )?;
+        let _ = run_archive(
+            ArchiveAction::Extract,
+            zip_path.to_str().unwrap_or_default(),
+            out_dir.to_str().unwrap_or_default(),
+        )?;
+        assert_eq!(fs::read_to_string(out_dir.join("a.txt"))?, "ayni-icerik");
+
+        let preview = run_batch_rename(&RenameOptions {
+            dir: out_dir.to_string_lossy().into_owned(),
+            prefix: "pre_".into(),
+            suffix: String::new(),
+            find: String::new(),
+            replace: String::new(),
+            numbered: true,
+            apply: false,
+        })?;
+        assert_eq!(preview.len(), 2);
+        assert!(out_dir.join("a.txt").exists());
+
+        let _ = run_batch_rename(&RenameOptions {
+            dir: out_dir.to_string_lossy().into_owned(),
+            prefix: "pre_".into(),
+            suffix: String::new(),
+            find: String::new(),
+            replace: String::new(),
+            numbered: true,
+            apply: true,
+        })?;
+        assert!(out_dir.join("pre_001_a.txt").exists());
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn jq_sql_curl_and_escape_work() -> Result<()> {
+        let json = r#"{"users":[{"email":"ali@ornek.com"},{"email":"ece@ornek.com"}]}"#;
+        assert!(run_jq(json, "users[0].email")?.contains("ali@ornek.com"));
+        assert!(run_jq(json, "users.*.email")?.contains("ece@ornek.com"));
+
+        let sql = run_sql_format("select id, name from users where id = 1 and active = 1", false);
+        assert!(sql.contains("SELECT"));
+        assert!(sql.contains("\nFROM"));
+        assert!(sql.contains("\nWHERE"));
+
+        let parsed = run_curl_parse("curl -X POST -H 'Content-Type: application/json' -d '{\"a\":1}' https://example.com/api")?;
+        assert!(parsed.contains("--method post"));
+        assert!(parsed.contains("https://example.com/api"));
+
+        let esc = run_escape("<a & b>", EscapeKind::Html, false)?;
+        assert_eq!(esc, "&lt;a &amp; b&gt;");
+        assert_eq!(run_escape(&esc, EscapeKind::Html, true)?, "<a & b>");
+        let uesc = run_escape("ğüş", EscapeKind::Unicode, false)?;
+        assert_eq!(run_escape(&uesc, EscapeKind::Unicode, true)?, "ğüş");
+        Ok(())
+    }
+
+    #[test]
+    fn text_md_chmod_semver_and_hexdump() -> Result<()> {
+        assert_eq!(run_text_tool("merhaba dunya", TextAction::Snake), "merhaba_dunya");
+        assert_eq!(run_text_tool("merhaba dunya", TextAction::Camel), "merhabaDunya");
+        assert_eq!(run_text_tool("merhaba dunya", TextAction::Kebab), "merhaba-dunya");
+        assert!(run_text_tool("b\na\nb", TextAction::Uniq).lines().count() == 2);
+
+        let html = run_markdown_to_html("# Başlık\n\nMerhaba **dünya**");
+        assert!(html.contains("<h1>Başlık</h1>"));
+        assert!(html.contains("<strong>dünya</strong>"));
+
+        let ch = run_chmod("755")?;
+        assert!(ch.contains("rwxr-xr-x"));
+        assert!(run_chmod("rwxr-x---")?.contains("750"));
+
+        assert!(run_semver_compare("1.5.3", "^1.2.0")?.contains("Uyumlu"));
+        assert!(run_semver_compare("2.0.0", "^1.2.0")?.contains("Uyumsuz"));
+        assert!(run_semver_compare("1.2.0", "1.1.9")?.contains("daha yeni"));
+
+        let dump = run_hexdump_bytes(b"Hello, Rust!", 64);
+        assert!(dump.contains("48 65 6c 6c"));
+        assert!(dump.contains("|Hello, Rust!|"));
+        Ok(())
+    }
+
+    #[test]
+    fn jwt_sign_verify_crypto_lookup_and_mac() -> Result<()> {
+        let tok = run_jwt_sign(r#"{"sub":"42","role":"admin"}"#, "gizli")?;
+        assert!(run_jwt_verify(&tok, "gizli")?);
+        assert!(!run_jwt_verify(&tok, "yanlis")?);
+
+        // RFC 4231 Test Case 2 (HMAC-SHA256)
+        assert_eq!(
+            run_hmac_sha256_hex("Jefe", "what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert!(run_password_strength("Tr0ub4dor&3!xyz").contains("bit"));
+        assert!(run_lookup("404")?.contains("Not Found"));
+        assert!(run_lookup("5432")?.contains("PostgreSQL"));
+
+        let mac = run_mac_format("aa-bb-cc-dd-ee-ff")?;
+        assert!(mac.contains("AA:BB:CC:DD:EE:FF"));
+        assert!(mac.contains("aabb.ccdd.eeff"));
+        assert_eq!(run_mac_generate(1)?.len(), 17);
+        Ok(())
+    }
+
+    #[test]
+    fn env_eol_split_join_and_clean() -> Result<()> {
+        let temp_root = unique_temp_dir("files_more");
+        fs::create_dir_all(temp_root.join("node_modules"))?;
+        fs::write(temp_root.join(".env"), "A=1\nB=\nA=2\n")?;
+        fs::write(temp_root.join(".env.example"), "A=x\nB=y\nC=z\n")?;
+        fs::write(temp_root.join("line.txt"), "bir\r\niki\r\n")?;
+        fs::write(temp_root.join("big.bin"), vec![7u8; 3000])?;
+
+        let env_out = run_env_check(
+            temp_root.join(".env").to_str().unwrap_or_default(),
+            Some(temp_root.join(".env.example").to_str().unwrap_or_default()),
+        )?;
+        assert!(env_out.contains("C"));
+        assert!(env_out.contains("Tekrarlanan"));
+
+        assert!(run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Detect)?.contains("CRLF"));
+        let _ = run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Lf)?;
+        assert!(run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Detect)?.contains("LF"));
+
+        let parts_dir = temp_root.join("parts");
+        let _ = run_split_file(
+            temp_root.join("big.bin").to_str().unwrap_or_default(),
+            1,
+            parts_dir.to_str().unwrap_or_default(),
+        )?;
+        let joined = temp_root.join("joined.bin");
+        let _ = run_join_files(
+            parts_dir.join("big.bin.part001").to_str().unwrap_or_default(),
+            joined.to_str().unwrap_or_default(),
+        )?;
+        assert_eq!(fs::read(&joined)?.len(), 3000);
+
+        let clean_preview = run_clean_scan(temp_root.to_str().unwrap_or_default(), false)?;
+        assert!(clean_preview.contains("node_modules"));
+
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn url_unit_gitignore_and_config_roundtrip() -> Result<()> {
+        let u = run_url_parse("https://example.com:8443/api/v1?a=1&b=hello#top")?;
+        assert!(u.contains("Scheme   : https"));
+        assert!(u.contains("Port     : 8443"));
+        assert!(u.contains("a = 1"));
+        assert!(u.contains("b = hello"));
+
+        assert!(run_unit_convert(1.0, "KiB", "B")?.contains("1024 B"));
+        assert!(run_unit_convert(0.0, "c", "f")?.contains("32 F"));
+        assert!(run_unit_convert(2.0, "h", "m")?.contains("120 m"));
+        assert!(run_unit_convert(1.0, "km", "m")?.contains("1000 m"));
+
+        let gi = run_gitignore("rust,node")?;
+        assert!(gi.contains("/target/"));
+        assert!(gi.contains("node_modules/"));
+
+        let temp_root = unique_temp_dir("config");
+        let cfg_path = temp_root.join("state.json");
+        let cfg = GuiConfig {
+            dark_mode: true,
+            favorites: vec!["Json".to_string(), "Subnet".to_string()],
+            history: vec![SavedHistoryEntry {
+                tool_id: "Json".to_string(),
+                tool_label: "JSON".to_string(),
+                time: "12:00:00".to_string(),
+                status: "Formatla".to_string(),
+                is_error: false,
+                output: "{}".to_string(),
+            }],
+        };
+        save_gui_config_to(&cfg_path, &cfg)?;
+        let loaded = load_gui_config_from(&cfg_path)?;
+        assert!(loaded.dark_mode);
+        assert_eq!(loaded.favorites.len(), 2);
+        assert_eq!(loaded.history.len(), 1);
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+}
