@@ -25,12 +25,12 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         separator::Separator,
         sidebar::{
-            Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu,
+            Sidebar, SidebarCollapsible, SidebarFooter, SidebarHeader, SidebarItem, SidebarMenu,
             SidebarMenuItem, SidebarToggleButton,
         },
         switch::Switch,
         text::TextView,
-        ActiveTheme as _, Sizable as _, Theme, ThemeMode,
+        ActiveTheme as _, Collapsible as _, Icon, Sizable as _, Theme, ThemeMode,
     },
     prelude::FluentBuilder as _,
     *,
@@ -53,6 +53,75 @@ const SIDEBAR_AUTO_COLLAPSE_PX: f32 = 860.;
 const SPLIT_BREAKPOINT_PX: f32 = 1000.;
 const COMPACT_BREAKPOINT_PX: f32 = 720.;
 const WIDE_PADDING_BREAKPOINT_PX: f32 = 1400.;
+
+#[derive(Clone)]
+struct IconSidebarGroup {
+    icon: IconName,
+    label: SharedString,
+    collapsed: bool,
+    menu: SidebarMenu,
+}
+
+impl IconSidebarGroup {
+    fn new(icon: IconName, label: impl Into<SharedString>, menu: SidebarMenu) -> Self {
+        Self {
+            icon,
+            label: label.into(),
+            collapsed: false,
+            menu,
+        }
+    }
+}
+
+impl gpui_kit::component::Collapsible for IconSidebarGroup {
+    fn is_collapsed(&self) -> bool {
+        self.collapsed
+    }
+
+    fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
+    }
+}
+
+impl SidebarItem for IconSidebarGroup {
+    fn render(
+        self,
+        id: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        let id = id.into();
+        let fg = cx.theme().sidebar_foreground.opacity(0.75);
+        div()
+            .id(id.clone())
+            .flex()
+            .flex_col()
+            .relative()
+            .when(!self.collapsed, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2()
+                        .h_8()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(fg)
+                        .child(Icon::new(self.icon).small().text_color(fg))
+                        .child(self.label),
+                )
+            })
+            .child(
+                self.menu
+                    .collapsed(self.collapsed)
+                    .render(format!("{}-menu", id), window, cx)
+                    .into_any_element(),
+            )
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct PageOutput {
@@ -513,14 +582,14 @@ impl MedCliApp {
             vec_show_guide: true,
             vec_auto_fetched: false,
             vec_qdrant_url: inp(DEFAULT_QDRANT_URL, &vec_q_url, window, cx),
-            vec_qdrant_key: inp("Opsiyonel (Qdrant Cloud)", "", window, cx),
+            vec_qdrant_key: inp("Opsiyonel (Cloud)", "", window, cx),
             vec_collection: inp("ornek_koleksiyon", &vec_col, window, cx),
             vec_embed_url: inp(DEFAULT_EMBEDDING_URL, &vec_e_url, window, cx),
             vec_embed_model: inp(DEFAULT_EMBEDDING_MODEL, &vec_e_model, window, cx),
-            vec_embed_key: inp("Opsiyonel (Bearer token)", "", window, cx),
+            vec_embed_key: inp("Opsiyonel", "", window, cx),
             vec_chat_url: inp(DEFAULT_CHAT_URL, &vec_c_url, window, cx),
             vec_chat_model: inp(DEFAULT_CHAT_MODEL, &vec_c_model, window, cx),
-            vec_chat_key: inp("Opsiyonel (Bearer token)", "", window, cx),
+            vec_chat_key: inp("Opsiyonel", "", window, cx),
             vec_size: inp("1024", "1024", window, cx),
             vec_limit: inp("5", &vec_tk, window, cx),
             vec_min_score: inp("0.25", &vec_ms, window, cx),
@@ -1091,7 +1160,7 @@ impl MedCliApp {
             for page in fav_items {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
-            sidebar = sidebar.child(SidebarGroup::new("Favoriler").child(menu));
+            sidebar = sidebar.child(IconSidebarGroup::new(IconName::Star, "Favoriler", menu));
         }
 
         if !network_items.is_empty() {
@@ -1099,7 +1168,8 @@ impl MedCliApp {
             for page in network_items {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
-            sidebar = sidebar.child(SidebarGroup::new("Ağ & Güvenlik").child(menu));
+            sidebar =
+                sidebar.child(IconSidebarGroup::new(IconName::Globe, "Ağ & Güvenlik", menu));
         }
 
         if !file_items.is_empty() {
@@ -1107,7 +1177,8 @@ impl MedCliApp {
             for page in file_items {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
-            sidebar = sidebar.child(SidebarGroup::new("Dosya & Sistem").child(menu));
+            sidebar =
+                sidebar.child(IconSidebarGroup::new(IconName::Folder, "Dosya & Sistem", menu));
         }
 
         if !dev_items.is_empty() {
@@ -1115,7 +1186,11 @@ impl MedCliApp {
             for page in dev_items {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
-            sidebar = sidebar.child(SidebarGroup::new("Geliştirici Araçları").child(menu));
+            sidebar = sidebar.child(IconSidebarGroup::new(
+                IconName::SquareTerminal,
+                "Geliştirici Araçları",
+                menu,
+            ));
         }
 
         if !vector_items.is_empty() {
@@ -1123,7 +1198,11 @@ impl MedCliApp {
             for page in vector_items {
                 menu = menu.child(self.sidebar_item(page, cx));
             }
-            sidebar = sidebar.child(SidebarGroup::new("Vektör DB (RAG)").child(menu));
+            sidebar = sidebar.child(IconSidebarGroup::new(
+                IconName::Database,
+                "Vektör DB (RAG)",
+                menu,
+            ));
         }
 
         sidebar.footer(

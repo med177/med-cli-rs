@@ -8,7 +8,7 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         switch::Switch,
         text::TextView,
-        ActiveTheme as _, Disableable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
     },
     prelude::FluentBuilder as _,
     *,
@@ -399,8 +399,25 @@ impl MedCliApp {
             .outline()
             .small()
             .w_full()
-            .icon(IconName::ChevronDown)
-            .label(btn_label)
+            .justify_start()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_start()
+                    .gap_2()
+                    .w_full()
+                    .min_w_0()
+                    .child(Icon::new(IconName::ChevronDown).small())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_left()
+                            .child(btn_label),
+                    ),
+            )
             .dropdown_menu(move |mut menu, _, _| {
                 if items.is_empty() {
                     return menu.item(PopupMenuItem::label(empty_hint));
@@ -609,7 +626,7 @@ impl MedCliApp {
 
         let col_dd = self.render_string_dropdown(
             "vec-col-dd",
-            "Koleksiyon (Qdrant)",
+            "Koleksiyon",
             cur_col,
             cols,
             "Önce 'Koleksiyonları Yenile' tıklayın",
@@ -623,7 +640,7 @@ impl MedCliApp {
         );
         let model_dd = self.render_string_dropdown(
             "vec-chat-model-dd",
-            "Sohbet Modeli (Ollama / OpenAI)",
+            "Sohbet Modeli",
             cur_model,
             models,
             "Önce 'Modelleri Yenile' tıklayın",
@@ -639,9 +656,9 @@ impl MedCliApp {
             .flex()
             .flex_wrap()
             .items_end()
-            .gap_2()
-            .child(div().w(px(165.)).child(col_dd))
-            .child(div().flex_1().min_w(px(200.)).child(model_dd))
+            .gap_3()
+            .child(div().w(px(150.)).child(col_dd))
+            .child(div().w(px(210.)).child(model_dd))
             .child(div().w(px(72.)).child(self.form_field(
                 "Top-K",
                 Input::new(&self.vec_limit),
@@ -816,22 +833,17 @@ impl MedCliApp {
             .flex_wrap()
             .items_end()
             .gap_3()
-            .child(div().flex_1().min_w(px(200.)).child(self.form_field(
+            .child(div().flex_1().min_w(px(220.)).max_w(px(340.)).child(self.form_field(
                 "Qdrant URL",
                 Input::new(&self.vec_qdrant_url),
                 cx,
             )))
-            .child(div().w(px(150.)).child(self.form_field(
+            .child(div().w(px(140.)).child(self.form_field(
                 "Koleksiyon",
                 Input::new(&self.vec_collection),
                 cx,
             )))
-            .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                "Embedding URL (OpenAI uyumlu)",
-                Input::new(&self.vec_embed_url),
-                cx,
-            )))
-            .child(div().w(px(195.)).child(embed_dd))
+            .child(div().w(px(185.)).child(embed_dd))
             .child(self.vec_btn(
                 "vec-ingest-refresh-models",
                 "Modelleri Yenile",
@@ -840,28 +852,40 @@ impl MedCliApp {
                 cx,
             ));
 
-        let chat_url_row = div()
+        let url_row = div()
             .flex()
             .flex_wrap()
+            .items_end()
             .gap_3()
-            .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                "Chat URL (OpenAI uyumlu)",
+            .child(div().flex_1().min_w(px(280.)).child(self.form_field(
+                "Embedding URL",
+                Input::new(&self.vec_embed_url),
+                cx,
+            )))
+            .child(div().flex_1().min_w(px(280.)).child(self.form_field(
+                "Chat URL",
                 Input::new(&self.vec_chat_url),
                 cx,
-            )))
-            .child(div().w(px(160.)).child(self.form_field(
-                "Chat API Key (opsiyonel)",
-                Input::new(&self.vec_chat_key),
+            )));
+
+        let key_row = div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_3()
+            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
+                "Qdrant API Key",
+                Input::new(&self.vec_qdrant_key),
                 cx,
             )))
-            .child(div().w(px(160.)).child(self.form_field(
-                "Embedding Key (opsiyonel)",
+            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
+                "Embedding Key",
                 Input::new(&self.vec_embed_key),
                 cx,
             )))
-            .child(div().w(px(160.)).child(self.form_field(
-                "Qdrant API Key (opsiyonel)",
-                Input::new(&self.vec_qdrant_key),
+            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
+                "Chat API Key",
+                Input::new(&self.vec_chat_key),
                 cx,
             )));
 
@@ -998,7 +1022,8 @@ impl MedCliApp {
 
         let rows: Vec<AnyElement> = vec![
             conn_row.into_any_element(),
-            chat_url_row.into_any_element(),
+            url_row.into_any_element(),
+            key_row.into_any_element(),
             params_row.into_any_element(),
             dir_row.into_any_element(),
             single_row.into_any_element(),
@@ -1018,18 +1043,18 @@ impl MedCliApp {
             .flex()
             .flex_wrap()
             .items_end()
-            .gap_2()
-            .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+            .gap_3()
+            .child(div().flex_1().min_w(px(220.)).max_w(px(340.)).child(self.form_field(
                 "Qdrant URL",
                 Input::new(&self.vec_qdrant_url),
                 cx,
             )))
-            .child(div().w(px(150.)).child(self.form_field(
+            .child(div().w(px(160.)).child(self.form_field(
                 "Koleksiyon",
                 Input::new(&self.vec_collection),
                 cx,
             )))
-            .child(div().w(px(90.)).child(self.form_field(
+            .child(div().w(px(96.)).child(self.form_field(
                 "Boyut",
                 Input::new(&self.vec_size),
                 cx,
