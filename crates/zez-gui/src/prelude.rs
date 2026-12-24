@@ -16,7 +16,7 @@ pub(crate) use gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::{Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState},
         label::Label,
-        resizable::{h_resizable, resizable_panel},
+        resizable::{h_resizable, resizable_panel, v_resizable},
         scroll::ScrollableElement as _,
         separator::Separator,
         sidebar::{
@@ -45,7 +45,8 @@ pub(crate) use crate::theme;
 pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::{
     app_icon, ClearOutput, CloseEditorTab, ClosePalette, CopyOutput, FormatEditorFile,
-    GoToEditorLine, OpenPalette, OutputViewMode, SaveAllEditorFiles, SaveEditorFile, ToggleHistory,
-    ZoomInEditor, ZoomOutEditor, ZoomResetEditor, COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX,
-    SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX, WIDE_PADDING_BREAKPOINT_PX,
+    GoToEditorLine, OpenPalette, OutputViewMode, SaveAllEditorFiles, SaveEditorFile,
+    ToggleEditorTerminal, ToggleHistory, ZoomInEditor, ZoomOutEditor, ZoomResetEditor,
+    COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX, SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX,
+    WIDE_PADDING_BREAKPOINT_PX,
 };

@@ -40,6 +40,10 @@ pub use tools::editor::{
     EditorEntry, EditorFileContent, LineEnding, DEFAULT_IGNORED_DIRS,
     DEFAULT_MAX_EDITOR_FILE_BYTES,
 };
+pub use tools::editor_terminal::{
+    detect_available_shells, open_external_terminal, resolve_cd_command,
+    run_terminal_command_streaming, TerminalShell, TerminalStreamEvent,
+};
 pub use tools::extras::{
     format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
     run_secrets_scan, run_tail_follow, run_tail_snapshot, PortProcessEntry, SecretFinding,

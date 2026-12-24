@@ -165,3 +165,55 @@ fn test_format_editor_content_modes() {
         format_editor_content("let x = 1;   \n\n\n\nlet y = 2;\t", "rust", LineEnding::Lf).unwrap();
     assert_eq!(ws_out, "let x = 1;\n\n\nlet y = 2;\n");
 }
+
+#[test]
+fn test_terminal_shells_cd_and_streaming() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+    use zez::{
+        detect_available_shells, resolve_cd_command, run_terminal_command_streaming,
+        TerminalStreamEvent,
+    };
+
+    let shells = detect_available_shells();
+    assert!(!shells.is_empty());
+
+    let dir = tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    assert_eq!(
+        resolve_cd_command(dir.path(), "cd sub").unwrap().unwrap(),
+        zez::resolve_absolute_path(&sub)
+    );
+    assert!(resolve_cd_command(dir.path(), "cd sub && echo hi").is_none());
+    assert!(resolve_cd_command(dir.path(), "cd olmayan")
+        .unwrap()
+        .is_err());
+
+    let events = Arc::new(Mutex::new(Vec::<TerminalStreamEvent>::new()));
+    let ev_clone = events.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    run_terminal_command_streaming(
+        &shells[0],
+        dir.path(),
+        "echo ZEZ_TERM_OK",
+        cancel,
+        move |ev| {
+            ev_clone.lock().unwrap().push(ev);
+        },
+    )
+    .unwrap();
+
+    let collected = events.lock().unwrap();
+    assert!(collected.iter().any(|ev| match ev {
+        TerminalStreamEvent::Stdout(line) => line.contains("ZEZ_TERM_OK"),
+        _ => false,
+    }));
+    assert!(collected.iter().any(|ev| matches!(
+        ev,
+        TerminalStreamEvent::Finished {
+            cancelled: false,
+            ..
+        }
+    )));
+}

@@ -43,6 +43,8 @@ cargo clippy -p zez --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+For live Windows GUI smoke-testing (UI Automation/AccessKit clicks, DPI-aware screenshots, and stderr/backtrace capture) after changing `crates/zez-gui/src/`, follow [.agents/skills/zez-gui-test/SKILL.md](.agents/skills/zez-gui-test/SKILL.md).
+
 ## LLM Wiki Workflow (`wiki/`)
 
 This repository uses the `wiki/` directory (Karpathy LLM Wiki pattern) so AI agents can track context and progress in one place:

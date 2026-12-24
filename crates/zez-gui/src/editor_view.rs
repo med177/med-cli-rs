@@ -93,6 +93,19 @@ pub(crate) struct CodeEditorView {
     pub(crate) modal_input: Entity<InputState>,
     pub(crate) status_msg: Option<(bool, SharedString)>,
     pub(crate) _modal_input_sub: Subscription,
+
+    // Alt entegre terminal paneli durumu
+    pub(crate) terminal_open: bool,
+    pub(crate) terminal_shells: Vec<zez::TerminalShell>,
+    pub(crate) terminal_selected_shell: usize,
+    pub(crate) terminal_cwd: Option<PathBuf>,
+    pub(crate) terminal_input: Entity<InputState>,
+    pub(crate) terminal_output: Vec<crate::editor_terminal::TerminalLine>,
+    pub(crate) terminal_history: Vec<String>,
+    pub(crate) terminal_running: bool,
+    pub(crate) terminal_cancel: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) terminal_last_result: Option<(bool, String)>,
+    pub(crate) _terminal_input_sub: Subscription,
 }
 
 impl EventEmitter<EditorShellEvent> for CodeEditorView {}
@@ -112,6 +125,12 @@ impl CodeEditorView {
             InputState::new(window, cx).placeholder(lang.pick("Dosya ara...", "Search files..."))
         });
         let modal_input = cx.new(|cx| InputState::new(window, cx));
+        let terminal_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(lang.pick(
+                "Komut yazıp Enter'a basın (ör. git status, cargo check)...",
+                "Type a command and press Enter (e.g. git status, cargo check)...",
+            ))
+        });
 
         let filter_sub = cx.subscribe(&tree_filter, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -131,6 +150,18 @@ impl CodeEditorView {
                 }
             },
         );
+
+        let terminal_input_sub = cx.subscribe_in(
+            &terminal_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.run_terminal_input(window, cx);
+                }
+            },
+        );
+
+        let terminal_shells = zez::detect_available_shells();
 
         let mut view = Self {
             dark_mode,
@@ -154,6 +185,17 @@ impl CodeEditorView {
             modal_input,
             status_msg: None,
             _modal_input_sub: modal_input_sub,
+            terminal_open: false,
+            terminal_shells,
+            terminal_selected_shell: 0,
+            terminal_cwd: None,
+            terminal_input,
+            terminal_output: Vec::new(),
+            terminal_history: Vec::new(),
+            terminal_running: false,
+            terminal_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            terminal_last_result: None,
+            _terminal_input_sub: terminal_input_sub,
         };
 
         if let Some(dir) = initial_dir {
@@ -351,6 +393,18 @@ impl CodeEditorView {
                             )
                         })
                     })
+                    .child(
+                        Button::new("ed-toggle-terminal")
+                            .cursor_pointer()
+                            .when(self.terminal_open, |b| b.primary())
+                            .when(!self.terminal_open, |b| b.outline())
+                            .small()
+                            .icon(IconName::SquareTerminal)
+                            .label(self.t("Terminal", "Terminal"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_terminal(window, cx);
+                            })),
+                    )
                     .child(
                         Button::new("ed-switch-toolkit")
                             .cursor_pointer()
@@ -698,6 +752,17 @@ impl CodeEditorView {
                             .label(enc_label)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.open_encoding_modal(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("ed-sb-term")
+                            .cursor_pointer()
+                            .when(self.terminal_open, |b| b.primary())
+                            .when(!self.terminal_open, |b| b.ghost())
+                            .xsmall()
+                            .label(self.t("Terminal", "Terminal"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_terminal(window, cx);
                             })),
                     )
                     .child(
@@ -1181,10 +1246,32 @@ impl Render for CodeEditorView {
             .size_range(px(190.)..px(520.))
             .child(self.render_tree_sidebar(cx));
 
+        let editor_body = self.render_editor_body(cx);
         let editor_panel = resizable_panel()
             .size(px(900.))
             .size_range(px(320.)..px(3000.))
-            .child(self.render_editor_body(cx));
+            .child(if self.terminal_open {
+                let code_pane = resizable_panel()
+                    .size(px(520.))
+                    .size_range(px(140.)..px(2400.))
+                    .child(editor_body);
+                let term_pane = resizable_panel()
+                    .size(px(240.))
+                    .size_range(px(120.)..px(1200.))
+                    .child(self.render_terminal_panel(cx));
+                div()
+                    .size_full()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(
+                        v_resizable("editor-term-split")
+                            .child(code_pane)
+                            .child(term_pane),
+                    )
+                    .into_any_element()
+            } else {
+                editor_body
+            });
 
         div()
             .relative()
@@ -1218,6 +1305,9 @@ impl Render for CodeEditorView {
             }))
             .on_action(cx.listener(|this, _: &ZoomResetEditor, _, cx| {
                 this.reset_font_size(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleEditorTerminal, window, cx| {
+                this.toggle_terminal(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ClosePalette, _, cx| {
                 if this.modal.is_some() {

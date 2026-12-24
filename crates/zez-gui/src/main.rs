@@ -2,6 +2,7 @@ mod app;
 mod app_actions;
 mod cli_preview;
 mod editor_actions;
+mod editor_terminal;
 mod editor_tree;
 mod editor_view;
 mod forms_devtools;
@@ -51,7 +52,8 @@ actions!(
         GoToEditorLine,
         ZoomInEditor,
         ZoomOutEditor,
-        ZoomResetEditor
+        ZoomResetEditor,
+        ToggleEditorTerminal
     ]
 );
 
@@ -120,6 +122,8 @@ fn main() {
             KeyBinding::new("ctrl-=", ZoomInEditor, None),
             KeyBinding::new("ctrl--", ZoomOutEditor, None),
             KeyBinding::new("ctrl-0", ZoomResetEditor, None),
+            KeyBinding::new("ctrl-`", ToggleEditorTerminal, None),
+            KeyBinding::new("ctrl-j", ToggleEditorTerminal, None),
         ]);
 
         let options = WindowOptions {

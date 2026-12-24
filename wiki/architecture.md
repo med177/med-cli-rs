@@ -22,7 +22,7 @@
 - **GUI (`crates/zez-gui/src/`):** `gpui-kit 1.1.0` (`tree-sitter` 16 dil) masaüstü arayüzü.
   - Kök kabuk (`startup.rs`): `AppShell` (`Loading → Launcher → Toolkit | Editor`) açılış yükleme ve seçim ekranı ile iki bağımsız çalışma alanını yönetir.
   - İskelet: `main`, `prelude`, `startup`, `app`, `app_actions`, `presets`, `tray`, `ui_fields`, `ui_header`, `ui_output`, `ui_palette`, `ui_root`, `ui_sidebar`.
-  - Kod Editörü (`CodeEditorView`): `editor_view`, `editor_tree`, `editor_actions` (bağımsız dizin ağacı, çoklu sekme, `tree-sitter` renklendirme, kaydet/yeniden adlandır/sil).
+  - Kod Editörü (`CodeEditorView`): `editor_view`, `editor_tree`, `editor_actions`, `editor_terminal` (bağımsız dizin ağacı, çoklu sekme, `tree-sitter` renklendirme, kaydet/yeniden adlandır/sil, alt entegre terminal paneli).
   - Sayfa & yardımcılar: `page` (87 `Page` varyantı), `i18n` (TUR/ENG), `cli_preview`, `table_view`, `theme`.
   - Formlar: `forms_network*`, `forms_files*`, `forms_devtools*`, `forms_extras`, `forms_plus`, `forms_plugins`, `forms_vector`, `forms_roadmap`.
 - **Kalıcı Yapılandırma (`src/tools/config.rs`):** `GuiConfig` (`dark_mode`, `language`, `favorites`, `history`, `vector`, `presets`, `open_tabs`, `recent_editor_dirs`, `last_editor_dir`, `last_editor_files`, `editor_font_size`). **API anahtarları diske yazılmaz.**

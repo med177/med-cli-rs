@@ -71,3 +71,11 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 ## [2026-12-24] fix | `Duplicate a11y node id` panic'i ve ağaç satırı erişilebilirliği
 - **Özet:** `ui_fields.rs` (`form_field`, `textarea_with_file`, `path_field`) ve `forms_plugins.rs` içindeki `Label::new` çağrılarına benzersiz `.id(...)` eklendi; `editor_tree.rs` ağaç düğmelerine `.accessibility_label(...)` eklendi.
 - **Doğrulama:** `cargo build -p zez-gui` (0 uyarı); 10 adımlı canlı UI Automation testi (`Araç Kutusunu Aç` → `Kod Editörü` → `AGENTS.md` → `Formatla` → `A+` → `LF` → `UTF-8` → `Kapat` → `Ana Ekran` → `minierp-restapi-go`): **10/10 OK**, `EXITED=False`, `ERR_LEN=0`.
+
+## [2026-12-24] feat | Kod editörü altı entegre terminal paneli (`editor_terminal.rs`)
+- **Özet:** `src/tools/editor_terminal.rs` (otomatik shell algılama, `cd` çözümleme, canlı `stdout`/`stderr` akışı, iptal/kill, harici terminal başlatma) ve `crates/zez-gui/src/editor_terminal.rs` (`v_resizable` alt panel, shell seçici butonlar, `Dışarıda Aç`, komut geçmişi çipleri, `Durdur`/`Temizle`, `Ctrl+\`` / `Ctrl+J` kısayolları) eklendi.
+- **Doğrulama:** `cargo test -p zez --test editor_core` (7/7), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), canlı UI Automation testi (`minierp-restapi-go` → `Terminal` → `CMD` → `PowerShell` → `Temizle`): `EXITED=False`, `ERR_LEN=0`.
+
+## [2026-12-24] docs | `zez-gui-test` workspace skill'i oluşturuldu
+- **Özet:** `.agents/skills/zez-gui-test/SKILL.md` (agent verimliliği için İngilizce) ve parametreli `.agents/skills/zez-gui-test/scripts/smoke_test.ps1` (AccessKit/UI Automation buton tıklama, `RUST_BACKTRACE=1` stderr denetimi ve DPI-farkındalıklı ekran görüntüsü alma) projeye eklendi.
+- **Doğrulama:** `smoke_test.ps1 -ListButtons -Clicks "minierp-restapi-go,Terminal,CMD,PowerShell,Temizle" -ScreenshotPath ...` → **`[RESULT] PASS`** (`1882x1346` tam pencere görüntüsü `read_file` ile doğrulandı, geçici dosya temizlendi).

@@ -53,6 +53,7 @@ impl CodeEditorView {
             return;
         }
         self.root_dir = Some(abs.clone());
+        self.terminal_cwd = Some(abs.clone());
         self.expanded_dirs.clear();
         self.expanded_dirs.insert(abs.clone());
         self.dir_cache.clear();
