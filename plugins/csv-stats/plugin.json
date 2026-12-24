@@ -10,6 +10,7 @@
   "params": [
     {
       "name": "file",
+      "kind": "file",
       "label": "CSV veya JSON Dosyası",
       "label_en": "CSV or JSON File",
       "flag": "--file",

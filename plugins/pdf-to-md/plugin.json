@@ -10,6 +10,7 @@
   "params": [
     {
       "name": "file",
+      "kind": "file",
       "label": "PDF Dosya Yolu",
       "label_en": "PDF File Path",
       "flag": "--file",
@@ -19,6 +20,7 @@
     },
     {
       "name": "out",
+      "kind": "save_file",
       "label": "Çıktı .md Dosyası (boş = ekrana yaz)",
       "label_en": "Output .md File (empty = stdout)",
       "flag": "--out",

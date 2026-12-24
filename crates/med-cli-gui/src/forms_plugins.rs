@@ -329,8 +329,74 @@ impl MedCliApp {
         for (idx, param) in selected.manifest.params.iter().enumerate() {
             if let Some((_, input_ent)) = self.plugin_param_inputs.get(idx) {
                 let label = param.display_label(is_en).to_string();
-                param_rows.push(
-                    div()
+                let btn_id = format!("plugin-pick-{}-{}", selected.manifest.id, idx);
+                let row: AnyElement = match param.effective_kind() {
+                    "file" => self
+                        .path_field(btn_id, label, input_ent, false, cx)
+                        .into_any_element(),
+                    "dir" => self
+                        .path_field(btn_id, label, input_ent, true, cx)
+                        .into_any_element(),
+                    "save_file" => {
+                        let target = input_ent.clone();
+                        let def_name = {
+                            let cur = input_ent.read(cx).value().to_string();
+                            std::path::Path::new(&cur)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .filter(|s| !s.is_empty())
+                        };
+                        let pick_lbl = self.t("Kaydet...", "Save As...");
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                Label::new(label)
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(cx.theme().foreground),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .max_w(px(560.))
+                                    .child(div().flex_1().min_w(px(180.)).child(Input::new(input_ent).small()))
+                                    .child(
+                                        Button::new(SharedString::from(btn_id))
+                                            .cursor_pointer()
+                                            .outline()
+                                            .small()
+                                            .label(pick_lbl)
+                                            .on_click(cx.listener(move |_, _, window, cx| {
+                                                let start_dir = std::env::current_dir()
+                                                    .unwrap_or_else(|_| std::path::PathBuf::from("."));
+                                                let rx = cx.prompt_for_new_path(
+                                                    &start_dir,
+                                                    def_name.as_deref(),
+                                                );
+                                                let target = target.clone();
+                                                cx.spawn_in(window, async move |_, cx| {
+                                                    if let Ok(Ok(Some(chosen))) = rx.await {
+                                                        let path_s =
+                                                            chosen.to_string_lossy().into_owned();
+                                                        let _ = target.update_in(
+                                                            cx,
+                                                            |st, window, cx| {
+                                                                st.set_value(path_s, window, cx);
+                                                            },
+                                                        );
+                                                    }
+                                                })
+                                                .detach();
+                                            })),
+                                    ),
+                            )
+                            .into_any_element()
+                    }
+                    _ => div()
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -342,7 +408,8 @@ impl MedCliApp {
                         )
                         .child(div().max_w(px(460.)).child(Input::new(input_ent).small()))
                         .into_any_element(),
-                );
+                };
+                param_rows.push(row);
             }
         }
 

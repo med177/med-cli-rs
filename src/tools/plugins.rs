@@ -24,6 +24,10 @@ pub struct PluginParam {
     pub required: bool,
     #[serde(default)]
     pub placeholder: String,
+    /// İsteğe bağlı alan türü: `"text"`, `"file"`, `"dir"`, `"save_file"`.
+    /// Boş bırakılırsa ad/etiket/placeholder'dan otomatik tahmin edilir.
+    #[serde(default)]
+    pub kind: String,
 }
 
 impl PluginParam {
@@ -35,6 +39,76 @@ impl PluginParam {
         } else {
             &self.name
         }
+    }
+
+    /// GUI'de dosya/klasör seçici buton gösterilip gösterilmeyeceğini döndürür:
+    /// `"file"`, `"dir"`, `"save_file"` veya `"text"`.
+    pub fn effective_kind(&self) -> &'static str {
+        match self.kind.trim().to_ascii_lowercase().as_str() {
+            "file" => return "file",
+            "dir" | "directory" | "folder" => return "dir",
+            "save_file" | "save" | "output_file" => return "save_file",
+            "text" | "string" => return "text",
+            _ => {}
+        }
+
+        let name = self.name.to_ascii_lowercase();
+        let flag = self.flag.trim_start_matches('-').to_ascii_lowercase();
+        let label = format!("{} {}", self.label, self.label_en).to_lowercase();
+        let ph = self.placeholder.to_ascii_lowercase();
+
+        let is_dir_name = matches!(
+            name.as_str(),
+            "dir" | "directory" | "folder" | "repo" | "out_dir" | "output_dir" | "root"
+        ) || matches!(
+            flag.as_str(),
+            "dir" | "directory" | "folder" | "repo" | "out-dir" | "output-dir"
+        );
+        if is_dir_name
+            || label.contains("klasör")
+            || label.contains("dizin")
+            || label.contains("folder")
+            || label.contains("directory")
+            || label.contains("repo")
+        {
+            // Eğer "out" özellikle bir dosya uzantısı belirtmiyorsa klasör olarak kabul et
+            if !label.contains(".md") && !label.contains(".json") && !label.contains(".sql") {
+                return "dir";
+            }
+        }
+
+        let is_output_file = matches!(name.as_str(), "out" | "output")
+            || matches!(flag.as_str(), "out" | "output")
+            || label.contains("çıktı .")
+            || label.contains("output .")
+            || label.contains("çıktı görsel")
+            || label.contains("output image");
+        if is_output_file {
+            return "save_file";
+        }
+
+        let is_input_file = matches!(
+            name.as_str(),
+            "file" | "db" | "input" | "collection" | "env_file" | "pdf" | "image" | "csv" | "path"
+        ) || matches!(
+            flag.as_str(),
+            "file" | "db" | "input" | "collection" | "env" | "pdf" | "image"
+        ) || label.contains("dosya")
+            || label.contains("file")
+            || label.contains("veritabanı")
+            || label.contains("görsel")
+            || ph.contains(".db")
+            || ph.contains(".csv")
+            || ph.contains(".json")
+            || ph.contains(".pdf")
+            || ph.contains(".png")
+            || ph.contains(".webp")
+            || ph.contains(".env");
+        if is_input_file {
+            return "file";
+        }
+
+        "text"
     }
 }
 
@@ -295,6 +369,7 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
             default: "med-cli-rs".to_string(),
             required: false,
             placeholder: "İsim girin...".to_string(),
+            kind: "text".to_string(),
         }],
     };
     let json = serde_json::to_string_pretty(&manifest)?;

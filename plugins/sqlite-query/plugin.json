@@ -10,6 +10,7 @@
   "params": [
     {
       "name": "db",
+      "kind": "file",
       "label": "Veritabanı Dosyası (.db/.sqlite)",
       "label_en": "Database File (.db/.sqlite)",
       "flag": "--db",

@@ -10,6 +10,7 @@
   "params": [
     {
       "name": "repo",
+      "kind": "dir",
       "label": "Repo Klasörü",
       "label_en": "Repo Path",
       "flag": "--repo",

@@ -897,6 +897,55 @@ mod tests {
         let p = &map["hello-plugin"];
         assert_eq!(p.manifest.version, "1.0.0");
         assert!(!p.manifest.params.is_empty());
+        assert_eq!(p.manifest.params[0].effective_kind(), "text");
+
+        let file_param = PluginParam {
+            name: "csv_in".to_string(),
+            label: "Veri Dosyası".to_string(),
+            label_en: String::new(),
+            flag: "--in".to_string(),
+            default: String::new(),
+            required: false,
+            placeholder: "veri.csv".to_string(),
+            kind: String::new(),
+        };
+        assert_eq!(file_param.effective_kind(), "file");
+
+        let dir_param = PluginParam {
+            name: "repo".to_string(),
+            label: "Repo Klasörü".to_string(),
+            label_en: String::new(),
+            flag: "--repo".to_string(),
+            default: ".".to_string(),
+            required: false,
+            placeholder: ".".to_string(),
+            kind: String::new(),
+        };
+        assert_eq!(dir_param.effective_kind(), "dir");
+
+        let save_param = PluginParam {
+            name: "output".to_string(),
+            label: "Çıktı Görseli".to_string(),
+            label_en: String::new(),
+            flag: "--output".to_string(),
+            default: String::new(),
+            required: false,
+            placeholder: "out.webp".to_string(),
+            kind: String::new(),
+        };
+        assert_eq!(save_param.effective_kind(), "save_file");
+
+        let explicit_text = PluginParam {
+            name: "db".to_string(),
+            label: "Veritabanı Adı".to_string(),
+            label_en: String::new(),
+            flag: "--db".to_string(),
+            default: "mydb".to_string(),
+            required: false,
+            placeholder: "mydb".to_string(),
+            kind: "text".to_string(),
+        };
+        assert_eq!(explicit_text.effective_kind(), "text");
 
         fs::remove_dir_all(&temp_root)?;
         Ok(())
