@@ -1,0 +1,29 @@
+{
+  "id": "dns-compare",
+  "name": "DNS Karşılaştırıcı",
+  "name_en": "DNS Compare",
+  "description": "Bir domaini Sistem, Cloudflare (1.1.1.1) ve Google (8.8.8.8) DNS'te karşılaştırır",
+  "description_en": "Compare DNS responses across System, Cloudflare (1.1.1.1), and Google (8.8.8.8)",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "domain",
+      "label": "Alan Adı (Domain)",
+      "label_en": "Domain",
+      "flag": "--domain",
+      "default": "example.com",
+      "required": true,
+      "placeholder": "example.com"
+    },
+    {
+      "name": "type",
+      "label": "Kayıt Tipi (A / AAAA / MX / TXT)",
+      "label_en": "Record Type (A / AAAA / MX / TXT)",
+      "flag": "--type",
+      "default": "A",
+      "placeholder": "A"
+    }
+  ]
+}

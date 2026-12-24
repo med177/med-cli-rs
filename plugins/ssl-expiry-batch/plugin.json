@@ -1,0 +1,29 @@
+{
+  "id": "ssl-expiry-batch",
+  "name": "Toplu SSL Süre Kontrolü",
+  "name_en": "Batch SSL Expiry Check",
+  "description": "Birden fazla alan adının SSL/TLS sertifika bitiş tarihlerini ve kalan gün sayısını kontrol eder",
+  "description_en": "Check SSL/TLS certificate expiry dates and remaining days for multiple domains",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "domains",
+      "label": "Domain Listesi (virgülle ayrılmış)",
+      "label_en": "Domains (comma-separated)",
+      "flag": "--domains",
+      "default": "example.com,github.com",
+      "required": true,
+      "placeholder": "example.com,github.com"
+    },
+    {
+      "name": "warn_days",
+      "label": "Uyarı Eşiği (gün)",
+      "label_en": "Warning Threshold (days)",
+      "flag": "--warn-days",
+      "default": "30",
+      "placeholder": "30"
+    }
+  ]
+}

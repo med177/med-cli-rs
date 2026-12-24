@@ -1,0 +1,29 @@
+{
+  "id": "sqlite-query",
+  "name": "SQLite Sorgu",
+  "name_en": "SQLite Query",
+  "description": "Yerel .db / .sqlite dosyasında tablo listeleme ve salt okunur SQL sorgulama",
+  "description_en": "List tables and run read-only SQL queries on local .db / .sqlite files",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "db",
+      "label": "Veritabanı Dosyası (.db/.sqlite)",
+      "label_en": "Database File (.db/.sqlite)",
+      "flag": "--db",
+      "default": "",
+      "required": true,
+      "placeholder": "C:\\yol\\veri.db"
+    },
+    {
+      "name": "sql",
+      "label": "SQL Sorgusu (boş = tabloları listele)",
+      "label_en": "SQL Query (empty = list tables)",
+      "flag": "--sql",
+      "default": "",
+      "placeholder": "SELECT * FROM users LIMIT 20;"
+    }
+  ]
+}

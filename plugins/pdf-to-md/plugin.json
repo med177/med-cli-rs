@@ -1,0 +1,29 @@
+{
+  "id": "pdf-to-md",
+  "name": "PDF → Markdown",
+  "name_en": "PDF → Markdown",
+  "description": "PDF dosyalarından metin çıkarıp Markdown olarak üretir (pdftotext veya yerleşik ayrıştırıcı)",
+  "description_en": "Extract text from PDF files as Markdown (uses pdftotext or built-in fallback extractor)",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "file",
+      "label": "PDF Dosya Yolu",
+      "label_en": "PDF File Path",
+      "flag": "--file",
+      "default": "",
+      "required": true,
+      "placeholder": "dokuman.pdf"
+    },
+    {
+      "name": "out",
+      "label": "Çıktı .md Dosyası (boş = ekrana yaz)",
+      "label_en": "Output .md File (empty = stdout)",
+      "flag": "--out",
+      "default": "",
+      "placeholder": "dokuman.md"
+    }
+  ]
+}

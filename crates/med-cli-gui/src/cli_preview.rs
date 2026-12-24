@@ -399,7 +399,9 @@ impl MedCliApp {
                 cmd
             }
             Page::Plugins => {
-                if let Some(p) = self.plugins_list.get(self.selected_plugin_idx) {
+                if self.plugin_manage_mode {
+                    "med-cli-rs plugin list".to_string()
+                } else if let Some(p) = self.plugins_list.get(self.selected_plugin_idx) {
                     format!("med-cli-rs plugin run {}", p.manifest.id)
                 } else {
                     "med-cli-rs plugin list".to_string()

@@ -1,0 +1,61 @@
+{
+  "id": "db-backup",
+  "name": "DB Yedekleme (MySQL/PG)",
+  "name_en": "DB Backup (MySQL/PG)",
+  "description": "Yerel veya Docker içindeki MySQL/PostgreSQL için tarih etiketli dump (varsayılan dry-run)",
+  "description_en": "Timestamped dump for local or Docker MySQL/PostgreSQL (dry-run by default)",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "engine",
+      "label": "Motor (mysql / postgres)",
+      "label_en": "Engine (mysql / postgres)",
+      "flag": "--engine",
+      "default": "mysql",
+      "placeholder": "mysql"
+    },
+    {
+      "name": "db",
+      "label": "Veritabanı Adı",
+      "label_en": "Database Name",
+      "flag": "--db",
+      "default": "mydb",
+      "required": true,
+      "placeholder": "mydb"
+    },
+    {
+      "name": "user",
+      "label": "Kullanıcı",
+      "label_en": "User",
+      "flag": "--user",
+      "default": "root",
+      "placeholder": "root"
+    },
+    {
+      "name": "container",
+      "label": "Docker Container (yerel için boş bırak)",
+      "label_en": "Docker Container (empty = local)",
+      "flag": "--container",
+      "default": "",
+      "placeholder": "mysql8"
+    },
+    {
+      "name": "out",
+      "label": "Çıktı Klasörü",
+      "label_en": "Output Directory",
+      "flag": "--out",
+      "default": "./backups",
+      "placeholder": "./backups"
+    },
+    {
+      "name": "apply",
+      "label": "Mod (preview / apply)",
+      "label_en": "Mode (preview / apply)",
+      "flag": "--mode",
+      "default": "preview",
+      "placeholder": "preview"
+    }
+  ]
+}

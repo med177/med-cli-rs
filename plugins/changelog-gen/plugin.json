@@ -1,0 +1,36 @@
+{
+  "id": "changelog-gen",
+  "name": "Changelog Üretici",
+  "name_en": "Changelog Generator",
+  "description": "İki git tag veya aralık arasındaki commit'lerden Markdown CHANGELOG üretir",
+  "description_en": "Generate Markdown CHANGELOG entries between two git tags or refs",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "repo",
+      "label": "Repo Klasörü",
+      "label_en": "Repo Path",
+      "flag": "--repo",
+      "default": "../..",
+      "placeholder": "."
+    },
+    {
+      "name": "from",
+      "label": "Başlangıç Tag/Ref (boş = son tag)",
+      "label_en": "From Tag/Ref (empty = latest tag)",
+      "flag": "--from",
+      "default": "",
+      "placeholder": "v0.1.0"
+    },
+    {
+      "name": "to",
+      "label": "Bitiş Ref",
+      "label_en": "To Ref",
+      "flag": "--to",
+      "default": "HEAD",
+      "placeholder": "HEAD"
+    }
+  ]
+}

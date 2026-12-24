@@ -1,0 +1,28 @@
+{
+  "id": "env-audit",
+  "name": "ENV Kullanım Denetimi",
+  "name_en": "ENV Usage Audit",
+  "description": "Koddaki process.env / std::env::var / os.getenv kullanımlarını .env dosyasıyla karşılaştırır",
+  "description_en": "Compare env var usages in code against a .env file to spot missing keys",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "dir",
+      "label": "Proje Klasörü",
+      "label_en": "Project Directory",
+      "flag": "--dir",
+      "default": "../..",
+      "placeholder": "."
+    },
+    {
+      "name": "env_file",
+      "label": ".env Dosyası",
+      "label_en": ".env File",
+      "flag": "--env",
+      "default": ".env",
+      "placeholder": ".env"
+    }
+  ]
+}

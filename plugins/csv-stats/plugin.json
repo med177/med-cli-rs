@@ -1,0 +1,29 @@
+{
+  "id": "csv-stats",
+  "name": "CSV / JSON İstatistik",
+  "name_en": "CSV / JSON Stats",
+  "description": "CSV veya JSON dizisi dosyalarında satır, boş değer, min/max/ortalama ve benzersiz değer özeti",
+  "description_en": "Quick summary stats (rows, nulls, min/max/avg, unique counts) for CSV or JSON array files",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "file",
+      "label": "CSV veya JSON Dosyası",
+      "label_en": "CSV or JSON File",
+      "flag": "--file",
+      "default": "",
+      "required": true,
+      "placeholder": "veri.csv"
+    },
+    {
+      "name": "delimiter",
+      "label": "CSV Ayraç (boş = otomatik)",
+      "label_en": "CSV Delimiter (empty = auto)",
+      "flag": "--delimiter",
+      "default": "",
+      "placeholder": ", veya ;"
+    }
+  ]
+}

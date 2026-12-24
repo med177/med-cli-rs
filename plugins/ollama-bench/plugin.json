@@ -1,0 +1,36 @@
+{
+  "id": "ollama-bench",
+  "name": "Ollama Model Benchmark",
+  "name_en": "Ollama Model Benchmark",
+  "description": "Ollama modellerini aynı prompt ile test edip süre ve token/sn hızını karşılaştırır",
+  "description_en": "Benchmark Ollama models with the same prompt and compare latency and tokens/sec",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "url",
+      "label": "Ollama URL",
+      "label_en": "Ollama URL",
+      "flag": "--url",
+      "default": "http://localhost:11434",
+      "placeholder": "http://localhost:11434"
+    },
+    {
+      "name": "models",
+      "label": "Modeller (virgülle, boş = otomatik chat)",
+      "label_en": "Models (comma-separated, empty = auto)",
+      "flag": "--models",
+      "default": "qwen2.5:7b",
+      "placeholder": "qwen2.5:7b,gpt-oss:latest"
+    },
+    {
+      "name": "prompt",
+      "label": "Test Sorusu",
+      "label_en": "Test Prompt",
+      "flag": "--prompt",
+      "default": "Rust dilinin 3 temel avantajını tek cümleyle özetle.",
+      "placeholder": "Test prompt..."
+    }
+  ]
+}

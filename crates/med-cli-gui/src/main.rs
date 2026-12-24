@@ -14,6 +14,7 @@ mod page;
 mod table_view;
 mod theme;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
@@ -68,6 +69,37 @@ pub(crate) enum OutputViewMode {
     Raw,
     Markdown,
     Table,
+}
+
+const APP_ICON_ASSET: &str = "app-icon.png";
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/app-icon.png");
+
+/// `gpui_kit::assets::Assets` varsayılan ikonlarını koruyarak uygulama ikonunu gömer.
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON_ASSET {
+            return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        if APP_ICON_ASSET.starts_with(path) && !paths.iter().any(|p| p.as_ref() == APP_ICON_ASSET) {
+            paths.push(SharedString::from(APP_ICON_ASSET));
+        }
+        Ok(paths)
+    }
+}
+
+fn app_icon(size_px: f32) -> impl IntoElement {
+    img(APP_ICON_ASSET)
+        .w(px(size_px))
+        .h(px(size_px))
+        .flex_shrink_0()
+        .object_fit(ObjectFit::Contain)
 }
 
 /// Responsive yerleşim kırılım noktaları (mantıksal piksel).
@@ -451,6 +483,7 @@ pub(crate) struct MedCliApp {
 
     // Harici Eklenti Sistemi (plugin.json)
     pub(crate) plugins_list: Vec<med_cli_rs::LoadedPlugin>,
+    pub(crate) plugin_manage_mode: bool,
     pub(crate) selected_plugin_idx: usize,
     pub(crate) plugin_param_inputs: Vec<(String, Entity<InputState>)>,
     pub(crate) plugin_extra_args: Entity<InputState>,
@@ -771,6 +804,7 @@ impl MedCliApp {
             tail_ignore_case: true,
 
             plugins_list: med_cli_rs::discover_plugins(),
+            plugin_manage_mode: true,
             selected_plugin_idx: 0,
             plugin_param_inputs: Vec::new(),
             plugin_extra_args: inp("--flag value", "", window, cx),
@@ -1649,10 +1683,6 @@ impl MedCliApp {
             .into_iter()
             .filter(|p| p.matches_filter(&filter))
             .collect();
-        let plugin_items: Vec<Page> = Page::PLUGIN_PAGES
-            .into_iter()
-            .filter(|p| p.matches_filter(&filter))
-            .collect();
 
         let mut sidebar = Sidebar::new("main-sidebar")
             .collapsible(SidebarCollapsible::Offcanvas)
@@ -1669,26 +1699,38 @@ impl MedCliApp {
                             .flex()
                             .items_center()
                             .justify_between()
+                            .gap_2()
                             .child(
                                 div()
                                     .flex()
-                                    .flex_col()
-                                    .gap_0p5()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(app_icon(32.))
                                     .child(
                                         div()
-                                            .text_base()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(cx.theme().foreground)
-                                            .child("med-cli-rs"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(self.t(
-                                                "65 Araçlı Masaüstü Kutusu",
-                                                "65-Tool Desktop Kit",
-                                            )),
+                                            .flex()
+                                            .flex_col()
+                                            .gap_0p5()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .text_base()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(cx.theme().foreground)
+                                                    .truncate()
+                                                    .child("med-cli-rs"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .truncate()
+                                                    .child(self.t(
+                                                        "65 Araçlı Masaüstü Kutusu",
+                                                        "65-Tool Desktop Kit",
+                                                    )),
+                                            ),
                                     ),
                             )
                             .child(
@@ -1787,14 +1829,77 @@ impl MedCliApp {
             vector_items,
             cx,
         );
-        sidebar = add_group(
-            sidebar,
-            "plugins",
-            IconName::Puzzle,
-            self.t("Eklentiler", "Plugins"),
-            plugin_items,
-            cx,
-        );
+        let q_lower = filter.trim().to_lowercase();
+        let is_en = self.lang == Lang::En;
+        let filtered_plugins: Vec<(usize, &med_cli_rs::LoadedPlugin)> = self
+            .plugins_list
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                if q_lower.is_empty() {
+                    true
+                } else {
+                    p.manifest.id.to_lowercase().contains(&q_lower)
+                        || p.manifest.name.to_lowercase().contains(&q_lower)
+                        || p.manifest.name_en.to_lowercase().contains(&q_lower)
+                        || p.manifest.description.to_lowercase().contains(&q_lower)
+                        || p.manifest.description_en.to_lowercase().contains(&q_lower)
+                }
+            })
+            .collect();
+        let show_manage_row = q_lower.is_empty()
+            || self
+                .t("eklenti ekle yönet", "add manage plugins")
+                .contains(&q_lower)
+            || !filtered_plugins.is_empty();
+        if show_manage_row || !filtered_plugins.is_empty() {
+            let mut plugin_menu = SidebarMenu::new();
+            let mut plugin_count = 0usize;
+            if show_manage_row {
+                plugin_count += 1;
+                plugin_menu = plugin_menu.child(
+                    SidebarMenuItem::new(self.t("+ Eklenti Ekle & Yönet", "+ Add & Manage Plugins"))
+                        .cursor_pointer()
+                        .active(self.active_page == Page::Plugins && self.plugin_manage_mode)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.plugin_manage_mode = true;
+                            this.switch_page(Page::Plugins, window, cx);
+                            cx.notify();
+                        })),
+                );
+            }
+            for (idx, p) in filtered_plugins {
+                plugin_count += 1;
+                let item_label = p.manifest.display_name(is_en).to_string();
+                let is_active = self.active_page == Page::Plugins
+                    && !self.plugin_manage_mode
+                    && self.selected_plugin_idx == idx;
+                plugin_menu = plugin_menu.child(
+                    SidebarMenuItem::new(item_label)
+                        .cursor_pointer()
+                        .active(is_active)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.selected_plugin_idx = idx;
+                            this.plugin_manage_mode = false;
+                            this.rebuild_plugin_param_inputs(window, cx);
+                            this.switch_page(Page::Plugins, window, cx);
+                            cx.notify();
+                        })),
+                );
+            }
+            let expanded = has_filter || !self.collapsed_groups.contains("plugins");
+            let show_divider = group_idx > 0;
+            sidebar = sidebar.child(IconSidebarGroup::new(
+                "plugins",
+                IconName::Blocks,
+                self.t("Eklentiler", "Plugins"),
+                plugin_count,
+                expanded,
+                show_divider,
+                plugin_menu,
+                on_group_toggle.clone(),
+            ));
+        }
 
         let is_tr = self.lang == Lang::Tr;
         let lang_tur_btn = Button::new("lang-tr-btn")
@@ -2322,6 +2427,9 @@ impl MedCliApp {
                                 cx.notify();
                             })),
                     )
+                    .when(sidebar_collapsed, |el| {
+                        el.child(div().pt(px(2.)).child(app_icon(28.)))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -2333,13 +2441,40 @@ impl MedCliApp {
                                 div()
                                     .text_2xl()
                                     .font_weight(FontWeight::BOLD)
-                                    .child(page.title_for(self.lang)),
+                                    .child(if page == Page::Plugins && !self.plugin_manage_mode {
+                                        self.plugins_list
+                                            .get(self.selected_plugin_idx)
+                                            .map(|p| {
+                                                p.manifest
+                                                    .display_name(self.lang == Lang::En)
+                                                    .to_string()
+                                            })
+                                            .unwrap_or_else(|| page.title_for(self.lang).to_string())
+                                    } else if page == Page::Plugins {
+                                        self.t("Eklenti Ekle & Yönet", "Add & Manage Plugins")
+                                            .to_string()
+                                    } else {
+                                        page.title_for(self.lang).to_string()
+                                    }),
                             )
                             .child(
                                 div()
                                     .text_sm()
                                     .text_color(muted)
-                                    .child(page.description_for(self.lang)),
+                                    .child(if page == Page::Plugins && !self.plugin_manage_mode {
+                                        self.plugins_list
+                                            .get(self.selected_plugin_idx)
+                                            .map(|p| {
+                                                p.manifest
+                                                    .display_description(self.lang == Lang::En)
+                                                    .to_string()
+                                            })
+                                            .unwrap_or_else(|| {
+                                                page.description_for(self.lang).to_string()
+                                            })
+                                    } else {
+                                        page.description_for(self.lang).to_string()
+                                    }),
                             ),
                     ),
             )
@@ -3121,7 +3256,7 @@ impl Render for MedCliApp {
 
 fn main() {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(AppAssets)
         .run(|cx| {
             gpui_kit::init(cx);
             theme::install_vscode_dark_theme(cx);

@@ -8,7 +8,8 @@ use gpui_kit::{
     *,
 };
 use med_cli_rs::{
-    create_sample_plugin, default_plugins_dir, discover_plugins, format_plugins_list, run_plugin,
+    create_sample_plugin, default_plugins_dir, discover_plugins, format_plugins_list,
+    plugin_search_dirs, run_plugin,
 };
 
 use crate::i18n::Lang;
@@ -54,12 +55,22 @@ impl MedCliApp {
 
     #[inline(never)]
     pub(crate) fn render_plugins_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.plugin_manage_mode || self.plugins_list.is_empty() {
+            self.render_plugins_manage_view(cx)
+        } else {
+            self.render_selected_plugin_view(cx)
+        }
+    }
+
+    #[inline(never)]
+    fn render_plugins_manage_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let is_en = self.lang == Lang::En;
         let plugins_dir = default_plugins_dir();
+        let search_dirs = plugin_search_dirs();
         let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
 
-        let top_bar = div()
+        let actions = div()
             .flex()
             .flex_wrap()
             .items_center()
@@ -67,9 +78,9 @@ impl MedCliApp {
             .child(
                 Button::new("plugin-reload-btn")
                     .cursor_pointer()
-                    .outline()
+                    .primary()
                     .small()
-                    .label(self.t("Yenile", "Refresh"))
+                    .label(self.t("Eklentileri Yenile", "Refresh Plugins"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.reload_plugins(window, cx);
                         let txt = format_plugins_list(&this.plugins_list);
@@ -109,65 +120,44 @@ impl MedCliApp {
                             }
                         }
                     })),
-            )
+            );
+
+        let dirs_card = div()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
+            .flex()
+            .flex_col()
+            .gap_1p5()
             .child(
                 div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t("Eklenti Arama Dizinleri", "Plugin Search Directories")),
+            )
+            .children(search_dirs.into_iter().map(|d| {
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(format!("• {}", d.display()))
+            }))
+            .child(
+                div()
+                    .pt_1()
                     .text_xs()
                     .text_color(muted)
                     .child(format!(
                         "{}: {}",
-                        self.t("Dizin", "Dir"),
-                        plugins_dir.display()
+                        self.t("Yeni eklenti eklemek için", "To add a new plugin, create"),
+                        plugins_dir
+                            .join("<eklenti-adi>")
+                            .join("plugin.json")
+                            .display()
                     )),
             );
 
-        if self.plugins_list.is_empty() {
-            return div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(top_bar)
-                .child(
-                    div()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(border)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(self.t(
-                            "Henüz yüklü eklenti bulunamadı. 'plugins/<ad>/plugin.json' ekleyip 'Yenile' butonuna tıklayın veya 'Örnek Eklenti Oluştur' ile başlayın.",
-                            "No plugins found yet. Add 'plugins/<name>/plugin.json' and click 'Refresh', or start with 'Create Sample Plugin'.",
-                        )),
-                )
-                .into_any_element();
-        }
-
-        let selector_chips = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1p5()
-            .children(self.plugins_list.iter().enumerate().map(|(idx, p)| {
-                let selected = idx == self.selected_plugin_idx;
-                let btn = Button::new(SharedString::from(format!("plugin-sel-{}", idx)))
-                    .cursor_pointer()
-                    .small()
-                    .label(p.manifest.display_name(is_en).to_string())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.selected_plugin_idx = idx;
-                        this.rebuild_plugin_param_inputs(window, cx);
-                        cx.notify();
-                    }));
-                if selected {
-                    btn.primary().into_any_element()
-                } else {
-                    btn.outline().into_any_element()
-                }
-            }));
-
-        let selected = &self.plugins_list[self.selected_plugin_idx];
-        let info_card = div()
+        let guide_card = div()
             .p_3()
             .rounded_md()
             .border_1()
@@ -179,24 +169,160 @@ impl MedCliApp {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!(
-                        "{} (v{}) — {}",
-                        selected.manifest.display_name(is_en),
-                        selected.manifest.version,
-                        selected.manifest.id
-                    )),
+                    .child(self.t("Nasıl Eklenti Eklenir?", "How to Add a Plugin")),
             )
+            .child(div().text_xs().text_color(muted).child(self.t(
+                "1. Yukarıdaki klasörlerden birinde yeni bir alt klasör oluşturun (ör. plugins/aracim/).",
+                "1. Create a subfolder in one of the directories above (e.g. plugins/my-tool/).",
+            )))
+            .child(div().text_xs().text_color(muted).child(self.t(
+                "2. İçine plugin.json (id, name, command, args, params) ve çalıştırılabilir dosyanızı (.exe / .mjs / .ps1 / .sh) koyun.",
+                "2. Place plugin.json (id, name, command, args, params) and your executable (.exe / .mjs / .ps1 / .sh) inside.",
+            )))
+            .child(div().text_xs().text_color(muted).child(self.t(
+                "3. 'Eklentileri Yenile' butonuna tıklayın — sol menüde alt alta otomatik listelenecektir.",
+                "3. Click 'Refresh Plugins' — it will appear vertically in the left sidebar automatically.",
+            )));
+
+        let list_header = div()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(format!(
+                "{} ({})",
+                self.t("Yüklü Eklentiler", "Installed Plugins"),
+                self.plugins_list.len()
+            ));
+
+        let rows: Vec<AnyElement> = if self.plugins_list.is_empty() {
+            vec![div()
+                .text_xs()
+                .text_color(muted)
+                .child(self.t(
+                    "Henüz yüklü eklenti bulunamadı.",
+                    "No plugins installed yet.",
+                ))
+                .into_any_element()]
+        } else {
+            self.plugins_list
+                .iter()
+                .enumerate()
+                .map(|(idx, p)| {
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(border)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(format!(
+                                            "{} (v{}) — {}",
+                                            p.manifest.display_name(is_en),
+                                            p.manifest.version,
+                                            p.manifest.id
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(p.manifest.display_description(is_en).to_string()),
+                                ),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("plugin-open-{}", idx)))
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .label(self.t("Aç", "Open"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.selected_plugin_idx = idx;
+                                    this.plugin_manage_mode = false;
+                                    this.rebuild_plugin_param_inputs(window, cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element()
+                })
+                .collect()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(actions)
+            .child(dirs_card)
+            .child(guide_card)
+            .child(list_header)
+            .child(div().flex().flex_col().gap_1p5().children(rows))
+            .into_any_element()
+    }
+
+    #[inline(never)]
+    fn render_selected_plugin_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let is_en = self.lang == Lang::En;
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let selected = &self.plugins_list[self.selected_plugin_idx];
+
+        let meta_bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .p_2p5()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
             .child(
                 div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(selected.manifest.display_description(is_en).to_string()),
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!(
+                                "id: {}  •  v{}  •  {}",
+                                selected.manifest.id,
+                                selected.manifest.version,
+                                selected.manifest.command
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .truncate()
+                            .child(format!("{}", selected.manifest_path.display())),
+                    ),
             )
             .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(format!("{}", selected.manifest_path.display())),
+                Button::new("plugin-back-manage")
+                    .cursor_pointer()
+                    .outline()
+                    .small()
+                    .label(self.t("Eklenti Yönetimi", "Manage Plugins"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.plugin_manage_mode = true;
+                        cx.notify();
+                    })),
             );
 
         let mut param_rows: Vec<AnyElement> = Vec::new();
@@ -293,9 +419,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_3()
-            .child(top_bar)
-            .child(selector_chips)
-            .child(info_card)
+            .child(meta_bar)
             .children(param_rows)
             .child(extra_row)
             .child(div().flex().child(run_btn))

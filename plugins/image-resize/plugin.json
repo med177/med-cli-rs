@@ -1,0 +1,46 @@
+{
+  "id": "image-resize",
+  "name": "Görsel Boyutlandır / Dönüştür",
+  "name_en": "Image Resize / Convert",
+  "description": "ImageMagick veya FFmpeg ile görsel boyutlandırma ve format dönüştürme (varsayılan dry-run)",
+  "description_en": "Resize and convert images via ImageMagick or FFmpeg (dry-run by default)",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "input",
+      "label": "Kaynak Görsel",
+      "label_en": "Input Image",
+      "flag": "--input",
+      "default": "../../assets/gui_screenshot.png",
+      "required": true,
+      "placeholder": "giris.png"
+    },
+    {
+      "name": "output",
+      "label": "Çıktı Görseli",
+      "label_en": "Output Image",
+      "flag": "--output",
+      "default": "./resized.webp",
+      "required": true,
+      "placeholder": "cikis.webp"
+    },
+    {
+      "name": "width",
+      "label": "Genişlik (px, oran korunur)",
+      "label_en": "Width (px, keeps aspect)",
+      "flag": "--width",
+      "default": "1200",
+      "placeholder": "1200"
+    },
+    {
+      "name": "mode",
+      "label": "Mod (preview / apply)",
+      "label_en": "Mode (preview / apply)",
+      "flag": "--mode",
+      "default": "preview",
+      "placeholder": "preview"
+    }
+  ]
+}

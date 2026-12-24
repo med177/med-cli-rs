@@ -1,0 +1,28 @@
+{
+  "id": "git-summary",
+  "name": "Git Özet Raporu",
+  "name_en": "Git Summary Report",
+  "description": "Bir repoda son N günün commit özeti, yazarlar ve en çok değişen dosyaları raporlar",
+  "description_en": "Summarize recent commits, top authors, and most changed files for the last N days",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "repo",
+      "label": "Repo Klasörü",
+      "label_en": "Repo Path",
+      "flag": "--repo",
+      "default": "../..",
+      "placeholder": "."
+    },
+    {
+      "name": "days",
+      "label": "Son Kaç Gün",
+      "label_en": "Last N Days",
+      "flag": "--days",
+      "default": "30",
+      "placeholder": "30"
+    }
+  ]
+}

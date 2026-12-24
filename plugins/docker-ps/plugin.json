@@ -1,0 +1,36 @@
+{
+  "id": "docker-ps",
+  "name": "Docker Container Yönetimi",
+  "name_en": "Docker Containers",
+  "description": "Çalışan/tüm container'ları listele, son logları gör veya yeniden başlat",
+  "description_en": "List running/all Docker containers, view recent logs, or restart a container",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "action",
+      "label": "İşlem (ps / ps-all / logs / restart)",
+      "label_en": "Action (ps / ps-all / logs / restart)",
+      "flag": "--action",
+      "default": "ps",
+      "placeholder": "ps"
+    },
+    {
+      "name": "target",
+      "label": "Container Adı/ID (logs/restart için)",
+      "label_en": "Container Name/ID (for logs/restart)",
+      "flag": "--target",
+      "default": "",
+      "placeholder": "qdrant-test"
+    },
+    {
+      "name": "lines",
+      "label": "Log Satır Sayısı",
+      "label_en": "Log Tail Lines",
+      "flag": "--lines",
+      "default": "40",
+      "placeholder": "40"
+    }
+  ]
+}

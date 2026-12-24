@@ -1,0 +1,36 @@
+{
+  "id": "prompt-templates",
+  "name": "AI Prompt Şablonları",
+  "name_en": "AI Prompt Templates",
+  "description": "Hazır mühendislik prompt şablonlarını (code-review, sql-optimize, commit-msg, rag-system) üretir",
+  "description_en": "Generate reusable engineering prompt templates (code-review, sql-optimize, commit-msg, rag-system)",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "template",
+      "label": "Şablon (boş = listele)",
+      "label_en": "Template (empty = list)",
+      "flag": "--template",
+      "default": "",
+      "placeholder": "code-review"
+    },
+    {
+      "name": "input",
+      "label": "Konu / Girdi Metni",
+      "label_en": "Topic / Input Text",
+      "flag": "--input",
+      "default": "",
+      "placeholder": "Buraya kod, SQL veya konu yazın..."
+    },
+    {
+      "name": "lang",
+      "label": "Çıktı Dili (tr / en)",
+      "label_en": "Output Language (tr / en)",
+      "flag": "--lang",
+      "default": "tr",
+      "placeholder": "tr"
+    }
+  ]
+}
