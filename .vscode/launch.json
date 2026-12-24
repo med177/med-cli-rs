@@ -6,8 +6,8 @@
             "request": "launch",
             "name": "Debug: GUI",
             "cargo": {
-                "args": ["build", "-p", "med-cli-gui"],
-                "filter": { "name": "med-cli-gui", "kind": "bin" }
+                "args": ["build", "-p", "zez-gui"],
+                "filter": { "name": "zez-gui", "kind": "bin" }
             },
             "cwd": "${workspaceFolder}"
         },
@@ -16,8 +16,8 @@
             "request": "launch",
             "name": "Debug: ping",
             "cargo": {
-                "args": ["build", "--bin=med-cli-rs"],
-                "filter": { "name": "med-cli-rs", "kind": "bin" }
+                "args": ["build", "--bin=zez"],
+                "filter": { "name": "zez", "kind": "bin" }
             },
             "args": ["ping", "8.8.8.8", "--count", "4"],
             "cwd": "${workspaceFolder}"
@@ -27,8 +27,8 @@
             "request": "launch",
             "name": "Debug: request",
             "cargo": {
-                "args": ["build", "--bin=med-cli-rs"],
-                "filter": { "name": "med-cli-rs", "kind": "bin" }
+                "args": ["build", "--bin=zez"],
+                "filter": { "name": "zez", "kind": "bin" }
             },
             "args": ["request", "--url", "https://httpbin.org/get"],
             "cwd": "${workspaceFolder}"
@@ -38,8 +38,8 @@
             "request": "launch",
             "name": "Debug: copy",
             "cargo": {
-                "args": ["build", "--bin=med-cli-rs"],
-                "filter": { "name": "med-cli-rs", "kind": "bin" }
+                "args": ["build", "--bin=zez"],
+                "filter": { "name": "zez", "kind": "bin" }
             },
             "args": ["copy", "--source", "src/main.rs", "--destination", "backup"],
             "cwd": "${workspaceFolder}"
@@ -49,8 +49,8 @@
             "request": "launch",
             "name": "Debug: özel argümanlar",
             "cargo": {
-                "args": ["build", "--bin=med-cli-rs"],
-                "filter": { "name": "med-cli-rs", "kind": "bin" }
+                "args": ["build", "--bin=zez"],
+                "filter": { "name": "zez", "kind": "bin" }
             },
             "args": ["${input:args}"],
             "cwd": "${workspaceFolder}"

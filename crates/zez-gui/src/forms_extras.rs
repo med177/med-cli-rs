@@ -9,7 +9,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
     run_secrets_scan, run_tail_snapshot, TailOptions,
 };

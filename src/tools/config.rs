@@ -45,24 +45,36 @@ pub fn gui_config_path() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
-            return PathBuf::from(appdata).join("med-cli-rs").join("gui_state.json");
+            return PathBuf::from(appdata).join("zez").join("gui_state.json");
         }
     }
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("med-cli-rs").join("gui_state.json");
+        return PathBuf::from(xdg).join("zez").join("gui_state.json");
     }
     if let Ok(home) = std::env::var("HOME") {
         return PathBuf::from(home)
             .join(".config")
-            .join("med-cli-rs")
+            .join("zez")
             .join("gui_state.json");
     }
-    PathBuf::from(".med-cli-rs-state.json")
+    PathBuf::from(".zez-state.json")
 }
 
 pub fn load_gui_config() -> GuiConfig {
     let path = gui_config_path();
-    load_gui_config_from(&path).unwrap_or_default()
+    if path.exists() {
+        return load_gui_config_from(&path).unwrap_or_default();
+    }
+    // Eski `med-cli-rs` kurulumundan tek seferlik geriye dönük uyumluluk
+    if let Some(parent) = path.parent().and_then(|p| p.parent()) {
+        let legacy = parent.join("med-cli-rs").join("gui_state.json");
+        if legacy.exists() {
+            if let Ok(cfg) = load_gui_config_from(&legacy) {
+                return cfg;
+            }
+        }
+    }
+    GuiConfig::default()
 }
 
 pub fn load_gui_config_from(path: &std::path::Path) -> Result<GuiConfig> {

@@ -1,25 +1,25 @@
 # Derleme, Cross-Compilation ve Sürüm (Deploy) Rehberi
 
-Bu rehber, `med-cli-rs` CLI ve `med-cli-gui` masaüstü uygulamalarını farklı işletim sistemleri için derlemek ve GitHub Actions ile otomatik sürüm (release) üretmek için başvuru dokümanıdır.
+Bu rehber, `zez` CLI ve `zez-gui` masaüstü uygulamalarını farklı işletim sistemleri için derlemek ve GitHub Actions ile otomatik sürüm (release) üretmek için başvuru dokümanıdır.
 
 ---
 
 ## 1. Yerel Release Derlemesi
 
-### CLI (`med-cli-rs`)
+### CLI (`zez`)
 Kök `Cargo.toml` içindeki `[profile.release]` ayarları (`strip = true`, `lto = true`, `opt-level = "z"`) boyut optimizasyonu için yapılandırılmıştır:
 
 ```bash
-cargo build -p med-cli-rs --release
+cargo build -p zez --release
 ```
 
 Çıktı konumu:
-- Windows: `target/release/med-cli-rs.exe`
-- Linux / macOS: `target/release/med-cli-rs`
+- Windows: `target/release/zez.exe`
+- Linux / macOS: `target/release/zez`
 
-### Masaüstü GUI (`med-cli-gui`)
+### Masaüstü GUI (`zez-gui`)
 ```bash
-cargo build -p med-cli-gui --release
+cargo build -p zez-gui --release
 ```
 
 > Not: `gpui-kit` güncel kararlı Rust sürümünü (`rustup update stable`) gerektirir.
@@ -48,7 +48,7 @@ rustup target add aarch64-apple-darwin   # Apple Silicon (M1/M2/M3/M4)
 
 ```bash
 cargo install cross
-cross build -p med-cli-rs --release --target x86_64-unknown-linux-musl
+cross build -p zez --release --target x86_64-unknown-linux-musl
 ```
 
 `cross`, Docker ile gerçek bir Linux ortamında derleme yapar. `musl` hedefi statik binary ürettiği için hedef makinede ekstra sistem kütüphanesi gerekmez.
@@ -69,9 +69,9 @@ Bu depodaki aktif workflow dosyası: [`.github/workflows/release.yml`](.github/w
 
 Her `v*` etiketi pushlandığında (veya GitHub Actions sekmesinden elle `workflow_dispatch` ile tetiklendiğinde) 3 platform için otomatik CLI binary'si üretilir:
 
-- `med-cli-rs-windows-x64.exe` (`x86_64-pc-windows-msvc`)
-- `med-cli-rs-linux-x64` (`x86_64-unknown-linux-musl`)
-- `med-cli-rs-macos-arm64` (`aarch64-apple-darwin`)
+- `zez-windows-x64.exe` (`x86_64-pc-windows-msvc`)
+- `zez-linux-x64` (`x86_64-unknown-linux-musl`)
+- `zez-macos-arm64` (`aarch64-apple-darwin`)
 
 ### Yeni Sürüm (Tag) Yayınlama
 
@@ -100,16 +100,16 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: med-cli-rs.exe
-            artifact: med-cli-rs-windows-x64.exe
+            bin: zez.exe
+            artifact: zez-windows-x64.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            bin: med-cli-rs
-            artifact: med-cli-rs-linux-x64
+            bin: zez
+            artifact: zez-linux-x64
           - os: macos-latest
             target: aarch64-apple-darwin
-            bin: med-cli-rs
-            artifact: med-cli-rs-macos-arm64
+            bin: zez
+            artifact: zez-macos-arm64
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -126,10 +126,10 @@ jobs:
 
       - name: Testler
         if: matrix.os != 'ubuntu-latest'
-        run: cargo test -p med-cli-rs
+        run: cargo test -p zez
 
       - name: CLI Release derlemesi
-        run: cargo build -p med-cli-rs --release --target ${{ matrix.target }}
+        run: cargo build -p zez --release --target ${{ matrix.target }}
 
       - name: Çıktıyı yeniden adlandır
         shell: bash
@@ -152,7 +152,7 @@ Artifact yerine doğrudan GitHub **Releases** sayfasına yüklemek istersen work
 1. `Cargo.toml` içindeki `version` alanını güncelle.
 2. Doğrulama komutlarını çalıştır:
    - `cargo check --workspace`
-   - `cargo test -p med-cli-rs`
+   - `cargo test -p zez`
    - `cargo clippy --workspace --all-targets`
    - `cargo fmt --check`
 3. Değişiklikleri commit ve push et, ardından `vX.Y.Z` tag'ini pushla.

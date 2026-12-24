@@ -7,7 +7,7 @@
 # Yerel ortam ve uygulama durumu
 .env
 .env.local
-.med-cli-rs-state.json
+.zez-state.json
 *.log
 /backup/
 

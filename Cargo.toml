@@ -1,9 +1,9 @@
 [workspace]
-members = [".", "crates/med-cli-gui"]
+members = [".", "crates/zez-gui"]
 resolver = "2"
 
 [package]
-name = "med-cli-rs"
+name = "zez"
 version = "0.1.0"
 edition = "2021"
 

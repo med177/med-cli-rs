@@ -1,13 +1,13 @@
 # AGENTS.md
 
-Bu dosya, `med-cli-rs` deposunda çalışan kodlama ajanları için rehberdir.
+Bu dosya, `zez` deposunda çalışan kodlama ajanları için rehberdir.
 
 ## Proje Özeti
 
-`med-cli-rs`, Rust (Edition 2021) ile yazılmış bir Cargo workspace'tir. CLI ve masaüstü GUI uygulamaları ortak bir çekirdek kütüphane (`src/lib.rs` ve `src/tools/*`) üzerinden aynı **60 aracı** (GUI'de **62 sayfa**) paylaşır:
+`zez`, Rust (Edition 2021) ile yazılmış bir Cargo workspace'tir. CLI ve masaüstü GUI uygulamaları ortak bir çekirdek kütüphane (`src/lib.rs` ve `src/tools/*`) üzerinden aynı **60 aracı** (GUI'de **62 sayfa**) paylaşır:
 
-- `med-cli-rs` (kök paket): Ortak çekirdek kütüphane (`src/lib.rs`, `src/tools/`) ve komut satırı aracı (`src/main.rs`, ayrıca `completions` alt komutu). Boyut odaklı `[profile.release]` (`strip = true`, `lto = true`, `opt-level = "z"`) bu paket için korunur.
-- `crates/med-cli-gui`: `gpui-kit` tabanlı masaüstü form uygulaması (ikonlu ve daraltılabilir sidebar grupları, **TUR/ENG** çift dil desteği, kalıcı favoriler/geçmiş/tema/dil/vektör ayarları, `Ctrl+K` komut paleti, native dosya/klasör seçici, Markdown çıktısı, canlı CLI komut önizlemesi, panoya kopyalama ve dosyaya kaydetme).
+- `zez` (kök paket): Ortak çekirdek kütüphane (`src/lib.rs`, `src/tools/`) ve komut satırı aracı (`src/main.rs`, ayrıca `completions` alt komutu). Boyut odaklı `[profile.release]` (`strip = true`, `lto = true`, `opt-level = "z"`) bu paket için korunur.
+- `crates/zez-gui`: `gpui-kit` tabanlı masaüstü form uygulaması (ikonlu ve daraltılabilir sidebar grupları, **TUR/ENG** çift dil desteği, kalıcı favoriler/geçmiş/tema/dil/vektör ayarları, `Ctrl+K` komut paleti, native dosya/klasör seçici, Markdown çıktısı, canlı CLI komut önizlemesi, panoya kopyalama ve dosyaya kaydetme).
 
 Mevcut araçlar (`src/tools/`):
 - **Ağ & Güvenlik (`network.rs`, `network_extra.rs`, `network_more.rs` — 17 araç):** `request`, `ping`, `port`, `download`, `dns`, `tls`, `headers`, `ip`, `subnet`, `whois`, `serve`, `bench`, `lookup`, `mac`, `probe`, `ws`, `crypto`
@@ -18,12 +18,12 @@ Mevcut araçlar (`src/tools/`):
 
 ## Dizin Yapısı
 
-- `Cargo.toml` / `Cargo.lock`: Workspace ve kök paket (`med-cli-rs`) tanımları
+- `Cargo.toml` / `Cargo.lock`: Workspace ve kök paket (`zez`) tanımları
 - `src/lib.rs`: Ortak dışa aktarımlar (`pub use tools::...`) ve 27 çevrimdışı birim testi
 - `src/tools/{mod,config,network,network_extra,network_more,files,files_extra,files_more,devtools,devtools_extra,devtools_more,devtools_plus,vector}.rs`: Kategori bazlı çekirdek araç modülleri
 - `src/main.rs`: CLI (`clap` derive + `clap_complete`) giriş noktası
-- `crates/med-cli-gui/Cargo.toml`: Masaüstü arayüzü paket tanımı (`gpui-kit = "1.1.0"`)
-- `crates/med-cli-gui/src/{main,i18n,page,cli_preview,theme,forms_network,forms_network_more,forms_files,forms_files_more,forms_devtools,forms_devtools_more,forms_plus,forms_vector}.rs`: Sidebar'lı GPUI Kit arayüzü
+- `crates/zez-gui/Cargo.toml`: Masaüstü arayüzü paket tanımı (`gpui-kit = "1.1.0"`)
+- `crates/zez-gui/src/{main,i18n,page,cli_preview,theme,forms_network,forms_network_more,forms_files,forms_files_more,forms_devtools,forms_devtools_more,forms_plus,forms_vector}.rs`: Sidebar'lı GPUI Kit arayüzü
 - `.github/workflows/release.yml`: Windows, Linux (`musl`) ve macOS (`aarch64`) CLI ve Windows GUI release derleme workflow'u
 - `README.md` / `README.tr.md` / `DEPLOY.md`: İngilizce ve Türkçe kullanım, cross-compilation ve GitHub Actions sürümleme notları
 - `.vscode/launch.json`: `codelldb` hata ayıklama profilleri (`GUI`, `ping`, `request`, `copy`, özel argümanlar)
@@ -38,18 +38,18 @@ Bu ortam Windows (PowerShell 5.1) kullanır. Komutları birbirine bağlarken `&&
 cargo check --workspace
 
 # CLI derlemesi ve boyut optimizasyonlu release derlemesi
-cargo build -p med-cli-rs
-cargo build -p med-cli-rs --release
+cargo build -p zez
+cargo build -p zez --release
 
 # GUI derlemesi ve çalıştırma
-cargo build -p med-cli-gui
-cargo run -p med-cli-gui
+cargo build -p zez-gui
+cargo run -p zez-gui
 
 # Testleri çalıştırma
-cargo test -p med-cli-rs
+cargo test -p zez
 
 # Shell completion üretme
-cargo run -p med-cli-rs -- completions powershell
+cargo run -p zez -- completions powershell
 
 # Lint ve biçimlendirme kontrolü
 cargo clippy --workspace --all-targets
@@ -65,7 +65,7 @@ Notlar:
 ## Kodlama Kuralları
 
 - **Dil:** Kullanıcıya yönelik çıktı, hata mesajları, yeni dokümantasyon ve yorumlar Türkçe olmalıdır.
-- **Ortak çekirdek:** Yeni bir CLI/UI yeteneği eklerken iş mantığını `src/tools/` altına koyup `src/lib.rs`'ten dışa aktarın; `src/main.rs` ve `crates/med-cli-gui/src/` yalnızca arayüz katmanı olarak kalsın.
+- **Ortak çekirdek:** Yeni bir CLI/UI yeteneği eklerken iş mantığını `src/tools/` altına koyup `src/lib.rs`'ten dışa aktarın; `src/main.rs` ve `crates/zez-gui/src/` yalnızca arayüz katmanı olarak kalsın.
 - **Hata yönetimi:** `anyhow::Result` ve `anyhow::bail!` / `anyhow::anyhow!` kullanın; üretim yolunda `unwrap()`/`expect()` eklemekten kaçının.
 - **CLI arayüzü:** `clap` derive makrolarını (`Parser`, `Subcommand`, `ValueEnum`) kullanın. Kısa (`-x`) ve uzun (`--xxx`) adların mevcut komutlarla çakışmadığından emin olun.
 - **Async / Blocking ayrımı:** CLI giriş noktası `#[tokio::main]` kullanır. GUI tarafında UI thread'ini bloklamamak için ağ (`reqwest`, `serve`, `ws`, `bench`, `probe`) ve dosya/sistem işlemlerini `cx.background_executor().spawn(...)` ile arka plan Tokio çalışma zamanında çalıştırın.
@@ -76,4 +76,4 @@ Notlar:
 ## Değişiklik Yaparken Dikkat Edilecekler
 
 - `run_request` içinde `--body` verildiğinde özel bir `Content-Type` başlığı yoksa varsayılan olarak `Content-Type: application/json` atanır.
-- Her kod değişikliğinden sonra en az `cargo check --workspace` (mümkünse `cargo test -p med-cli-rs` ve `cargo clippy --workspace --all-targets`) çalıştırıp sonucu doğrulayın.
+- Her kod değişikliğinden sonra en az `cargo check --workspace` (mümkünse `cargo test -p zez` ve `cargo clippy --workspace --all-targets`) çalıştırıp sonucu doğrulayın.

@@ -8,7 +8,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     format_bytes, format_dedup_report, format_rename_plan, run_archive, run_batch_rename,
     run_copy, run_dedup, run_du, run_hash_file, run_hash_text, run_search, run_sysinfo,
     run_watch_polling, ArchiveAction, HashAlgorithm, RenameOptions, SearchOptions,
@@ -583,7 +583,7 @@ impl MedCliApp {
             );
             return;
         }
-        let abs_dest = med_cli_rs::resolve_absolute_path(std::path::Path::new(&destination));
+        let abs_dest = zez::resolve_absolute_path(std::path::Path::new(&destination));
         self.last_output_path = Some(abs_dest);
         self.run_blocking_task(
             "Kopyalanıyor...",
@@ -765,7 +765,7 @@ impl MedCliApp {
             );
             return;
         }
-        let abs_dest = med_cli_rs::resolve_absolute_path(std::path::Path::new(&dest));
+        let abs_dest = zez::resolve_absolute_path(std::path::Path::new(&dest));
         self.last_output_path = Some(abs_dest);
         self.run_blocking_task(
             "Arşiv işleniyor...",

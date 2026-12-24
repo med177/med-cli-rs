@@ -1,10 +1,10 @@
-# med-cli-rs
+# zez
 
 [Türkçe](README.tr.md) | **English**
 
-**med-cli-rs** is a multipurpose **CLI toolkit** written in Rust (Edition 2021) paired with a **`gpui-kit`**-based **desktop GUI** sharing the exact same core library.
+**zez** is a multipurpose **CLI toolkit** written in Rust (Edition 2021) paired with a **`gpui-kit`**-based **desktop GUI** sharing the exact same core library.
 
-It brings together **60 CLI tools** (organized into **62 GUI pages**, including a dedicated **Vector DB (RAG)** section) in a single lightweight binary (`med-cli-rs`) and a modern desktop interface (`med-cli-gui`).
+It brings together **60 CLI tools** (organized into **62 GUI pages**, including a dedicated **Vector DB (RAG)** section) in a single lightweight binary (`zez`) and a modern desktop interface (`zez-gui`).
 
 > Windows x64 `release` CLI binary settings (`strip = true`, `lto = true`, `opt-level = "z"`).
 
@@ -15,12 +15,12 @@ It brings together **60 CLI tools** (organized into **62 GUI pages**, including 
 - **Shared core architecture:** All business logic lives under `src/lib.rs` and `src/tools/`; both the CLI and GUI run the exact same implementations.
 - **Built-in toolset:** Network & security, file & system, developer utilities, and **Qdrant Vector DB / RAG** support in one place.
 - **Lightweight & cross-platform:** Built with predominantly pure-Rust dependencies targeting Windows, Linux (`musl`), and macOS (`aarch64`).
-- **Modern desktop GUI (`med-cli-gui`):**
+- **Modern desktop GUI (`zez-gui`):**
   - Collapsible, icon-headed sidebar groups (**Favorites**, **Network & Security**, **Files & System**, **Developer Tools**, **Vector DB (RAG)**) with live search filtering
   - **Bilingual UI (`TUR` / `ENG`)** switchable live from the sidebar footer and persisted across restarts
   - **`Ctrl+K` command palette** for fast keyboard navigation across all tools (searches both Turkish and English names/descriptions)
   - **Persistent settings:** Theme (dark/light), language, favorite tools, last 25 history entries, and Vector DB/RAG connection settings (without storing API keys on disk)
-  - **Live CLI command preview:** Shows the equivalent `med-cli-rs ...` command for the active form with one-click copy
+  - **Live CLI command preview:** Shows the equivalent `zez ...` command for the active form with one-click copy
   - **Native file / folder pickers** (`Browse...` and `Load from File...`)
   - **Markdown rendering** (`TextView::markdown`) in the RAG chat bubbles and toggleable `Markdown` / `Raw Text` output panel
   - Background Tokio execution so network and file operations never block the UI thread
@@ -32,7 +32,7 @@ It brings together **60 CLI tools** (organized into **62 GUI pages**, including 
 ## Screenshots
 
 ### Desktop GUI — Vector DB Collections & Sources
-![med-cli-gui Vector DB Collections and Sources](assets/gui_screenshot.png)
+![zez-gui Vector DB Collections and Sources](assets/gui_screenshot.png)
 
 ---
 
@@ -97,7 +97,7 @@ It brings together **60 CLI tools** (organized into **62 GUI pages**, including 
 | `mock` | Lorem ipsum, fake user JSON, email, and IPv4 generator |
 | `jq` | JSON path queries (`users[0].email`, `items.*.id`, `length`) |
 | `sql` | SQL formatter and single-line minifier |
-| `curl` | Parse `curl` commands into `med-cli-rs request` equivalents |
+| `curl` | Parse `curl` commands into `zez request` equivalents |
 | `escape` | JSON, HTML entity, and Unicode (`\uXXXX`) escape/unescape |
 | `text` | Stats, sort, uniq, reverse, trim, and `camel`/`snake`/`kebab`/`Pascal` case conversions |
 | `md` | Markdown → HTML converter |
@@ -127,7 +127,7 @@ Zero extra dependencies — built directly on the existing `reqwest` + `serde_js
 In the GUI, **Vector DB (RAG)** appears as its own top-level sidebar group with three pages (**RAG Chat**, **Ingest**, and **Collections & Sources**), auto-fetching Ollama models and Qdrant collections, smart defaults (`qwen2.5:7b` for chat and `bge-m3:latest` for embeddings when installed), and Markdown repair for chunked code blocks and pasted escaped Markdown.
 
 ### Vector DB — RAG Chat
-![med-cli-gui RAG Chat](assets/gui_screenshot_rag.png)
+![zez-gui RAG Chat](assets/gui_screenshot_rag.png)
 
 ---
 
@@ -141,21 +141,21 @@ In the GUI, **Vector DB (RAG)** appears as its own top-level sidebar group with 
 ### Build & Run the CLI
 ```bash
 # Size-optimized release build
-cargo build -p med-cli-rs --release
+cargo build -p zez --release
 
 # Run directly from source
-cargo run -p med-cli-rs -- --help
+cargo run -p zez -- --help
 ```
 
 ### Run the Desktop GUI
 ```bash
-cargo run -p med-cli-gui
+cargo run -p zez-gui
 ```
 
 ### Shell Autocompletion (Optional)
 ```powershell
 # PowerShell
-med-cli-rs completions powershell | Out-String | Invoke-Expression
+zez completions powershell | Out-String | Invoke-Expression
 ```
 Supported shells: `bash`, `elvish`, `fish`, `powershell`, `zsh`.
 
@@ -165,40 +165,40 @@ Supported shells: `bash`, `elvish`, `fish`, `powershell`, `zsh`.
 
 ```bash
 # Network & Security
-med-cli-rs request --method get --url https://httpbin.org/get
-med-cli-rs port 127.0.0.1 --ports 80,443,8000-8002
-med-cli-rs tls example.com --port 443
-med-cli-rs subnet 192.168.1.0/24
-med-cli-rs bench https://httpbin.org/get -n 20 -c 5
-med-cli-rs serve --dir . --port 8080
+zez request --method get --url https://httpbin.org/get
+zez port 127.0.0.1 --ports 80,443,8000-8002
+zez tls example.com --port 443
+zez subnet 192.168.1.0/24
+zez bench https://httpbin.org/get -n 20 -c 5
+zez serve --dir . --port 8080
 
 # Files & System
-med-cli-rs hash --file Cargo.toml --algorithm sha256
-med-cli-rs archive create --source src --destination src.zip
-med-cli-rs dedup .
-med-cli-rs rename --dir ./files --prefix new_ --numbered
-med-cli-rs env .env --example .env.example
-med-cli-rs loc .
-med-cli-rs clean . # preview only; add --apply to delete
+zez hash --file Cargo.toml --algorithm sha256
+zez archive create --source src --destination src.zip
+zez dedup .
+zez rename --dir ./files --prefix new_ --numbered
+zez env .env --example .env.example
+zez loc .
+zez clean . # preview only; add --apply to delete
 
 # Developer Tools
-med-cli-rs json '{"a":1,"b":2}' --action format
-med-cli-rs jq '{"users":[{"email":"a@b.com"}]}' 'users[0].email'
-med-cli-rs convert color "#3b82f6"
-med-cli-rs cron "*/15 9-17 * * 1-5" --next 5
-med-cli-rs gen uuid --count 3
-med-cli-rs time 1700000000
-med-cli-rs url "https://example.com:8443/api?a=1#top"
-med-cli-rs unit 1 GiB MiB
-med-cli-rs gitignore rust,vscode,windows
+zez json '{"a":1,"b":2}' --action format
+zez jq '{"users":[{"email":"a@b.com"}]}' 'users[0].email'
+zez convert color "#3b82f6"
+zez cron "*/15 9-17 * * 1-5" --next 5
+zez gen uuid --count 3
+zez time 1700000000
+zez url "https://example.com:8443/api?a=1#top"
+zez unit 1 GiB MiB
+zez gitignore rust,vscode,windows
 
 # Vector DB (Qdrant) & RAG (Ollama / OpenAI-compatible)
-med-cli-rs vector collections
-med-cli-rs vector models
-med-cli-rs vector ingest-dir docs ./notes --extensions md,txt --auto-create --replace-source
-med-cli-rs vector sources docs
-med-cli-rs vector ask docs "What is the restart order?" --limit 5 --chat-model qwen2.5:7b
-med-cli-rs vector ask docs "What is the restart order?" --context-only
+zez vector collections
+zez vector models
+zez vector ingest-dir docs ./notes --extensions md,txt --auto-create --replace-source
+zez vector sources docs
+zez vector ask docs "What is the restart order?" --limit 5 --chat-model qwen2.5:7b
+zez vector ask docs "What is the restart order?" --context-only
 ```
 
 ---
@@ -206,7 +206,7 @@ med-cli-rs vector ask docs "What is the restart order?" --context-only
 ## Project Structure
 
 ```text
-med-cli-rs/
+zez/
 ├── Cargo.toml                  # Workspace + root package (CLI & core)
 ├── src/
 │   ├── lib.rs                  # Shared exports and 27 offline unit tests
@@ -218,7 +218,7 @@ med-cli-rs/
 │       ├── devtools*.rs        # Developer tools (26)
 │       └── vector.rs           # Qdrant REST, OpenAI-compatible embeddings/chat, RAG & chunking
 ├── crates/
-│   └── med-cli-gui/
+│   └── zez-gui/
 │       ├── Cargo.toml          # gpui-kit = "1.1.0"
 │       └── src/                # Sidebar GUI, TUR/ENG i18n, Ctrl+K palette, Markdown viewer, CLI preview
 ├── .github/workflows/
@@ -238,7 +238,7 @@ med-cli-rs/
 cargo check --workspace
 
 # Run offline unit tests (27 tests)
-cargo test -p med-cli-rs
+cargo test -p zez
 
 # Lint check
 cargo clippy --workspace --all-targets
@@ -255,9 +255,9 @@ See [**DEPLOY.md**](DEPLOY.md) for detailed local build, `cross` / `musl` cross-
 
 [`.github/workflows/release.yml`](.github/workflows/release.yml) automatically builds and uploads CLI binaries for 3 platforms whenever a `v*` tag is pushed (or when triggered manually):
 
-- `med-cli-rs-windows-x64.exe` (`x86_64-pc-windows-msvc`)
-- `med-cli-rs-linux-x64` (`x86_64-unknown-linux-musl`)
-- `med-cli-rs-macos-arm64` (`aarch64-apple-darwin`)
+- `zez-windows-x64.exe` (`x86_64-pc-windows-msvc`)
+- `zez-linux-x64` (`x86_64-unknown-linux-musl`)
+- `zez-macos-arm64` (`aarch64-apple-darwin`)
 
 ---
 

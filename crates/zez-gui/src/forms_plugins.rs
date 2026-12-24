@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
-use med_cli_rs::{
+use zez::{
     check_plugin_requirements, create_sample_plugin, default_plugins_dir, discover_plugins,
     format_plugins_list, plugin_search_dirs, run_plugin,
 };

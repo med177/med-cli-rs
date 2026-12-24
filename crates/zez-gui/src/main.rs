@@ -40,7 +40,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
-use med_cli_rs::{
+use zez::{
     format_vector_pretty, load_gui_config, normalize_markdown_display, resolve_absolute_path,
     run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind,
     EscapeKind, GuiConfig, HashAlgorithm, HttpMethod, MockKind, QrPreview, RagSourceHit,
@@ -54,7 +54,7 @@ use table_view::{parse_output_table, render_parsed_table};
 use tokio::sync::watch;
 
 actions!(
-    med_cli_gui,
+    zez_gui,
     [
         OpenPalette,
         ClosePalette,
@@ -482,7 +482,7 @@ pub(crate) struct MedCliApp {
     pub(crate) tail_ignore_case: bool,
 
     // Harici Eklenti Sistemi (plugin.json)
-    pub(crate) plugins_list: Vec<med_cli_rs::LoadedPlugin>,
+    pub(crate) plugins_list: Vec<zez::LoadedPlugin>,
     pub(crate) plugin_manage_mode: bool,
     pub(crate) selected_plugin_idx: usize,
     pub(crate) plugin_param_inputs: Vec<(String, Entity<InputState>)>,
@@ -711,7 +711,7 @@ impl MedCliApp {
             clean_dir: inp(".", ".", window, cx),
             clip_text: ta("Panoya yazılacak metin...", window, cx),
 
-            json_input: ta("{\"ad\":\"med-cli-rs\",\"surum\":1}", window, cx),
+            json_input: ta("{\"ad\":\"zez\",\"surum\":1}", window, cx),
             encode_kind: EncodeKind::Base64,
             encode_input: ta("Kodlanacak veya çözülecek metin...", window, cx),
             jwt_input: ta("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...", window, cx),
@@ -803,7 +803,7 @@ impl MedCliApp {
             tail_filter: inp("ERROR|WARN", "", window, cx),
             tail_ignore_case: true,
 
-            plugins_list: med_cli_rs::discover_plugins(),
+            plugins_list: zez::discover_plugins(),
             plugin_manage_mode: true,
             selected_plugin_idx: 0,
             plugin_param_inputs: Vec::new(),
@@ -822,8 +822,8 @@ impl MedCliApp {
         if lang == Lang::En {
             app.apply_language_placeholders(lang, window, cx);
             window.set_window_title(lang.pick(
-                "med-cli-rs — 65 Araçlı Masaüstü Kutusu",
-                "med-cli-rs — 65-Tool Desktop Kit",
+                "zez — 65 Araçlı Masaüstü Kutusu",
+                "zez — 65-Tool Desktop Kit",
             ));
         }
         if matches!(
@@ -1442,8 +1442,8 @@ impl MedCliApp {
         self.lang = lang;
         self.apply_language_placeholders(lang, window, cx);
         let win_title = lang.pick(
-            "med-cli-rs — 65 Araçlı Masaüstü Kutusu",
-            "med-cli-rs — 65-Tool Desktop Kit",
+            "zez — 65 Araçlı Masaüstü Kutusu",
+            "zez — 65-Tool Desktop Kit",
         );
         window.set_window_title(win_title);
         self.persist_config();
@@ -1719,7 +1719,7 @@ impl MedCliApp {
                                                     .font_weight(FontWeight::BOLD)
                                                     .text_color(cx.theme().foreground)
                                                     .truncate()
-                                                    .child("med-cli-rs"),
+                                                    .child("zez"),
                                             )
                                             .child(
                                                 div()
@@ -1831,7 +1831,7 @@ impl MedCliApp {
         );
         let q_lower = filter.trim().to_lowercase();
         let is_en = self.lang == Lang::En;
-        let filtered_plugins: Vec<(usize, &med_cli_rs::LoadedPlugin)> = self
+        let filtered_plugins: Vec<(usize, &zez::LoadedPlugin)> = self
             .plugins_list
             .iter()
             .enumerate()
@@ -3276,7 +3276,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(480.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("med-cli-rs — 65 Araçlı Masaüstü Kutusu".into()),
+                    title: Some("zez — 65 Araçlı Masaüstü Kutusu".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

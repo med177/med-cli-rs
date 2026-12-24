@@ -8,7 +8,7 @@ const VSCODE_DARK_THEME_NAME: &str = "VS Code Dark+";
 /// VS Code Dark Modern / Dark+ paletine dayalı özel koyu tema tanımı.
 /// Varsayılan `neutral-950` (#0a0a0a) yerine `#1f1f1f` / `#252526` tonlarını kullanır.
 const VSCODE_DARK_THEME_JSON: &str = r##"{
-  "name": "med-cli-rs VS Code Dark+",
+  "name": "zez VS Code Dark+",
   "themes": [
     {
       "is_default": false,

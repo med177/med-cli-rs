@@ -6,7 +6,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     format_bench_report, run_bench, run_hmac_sha256_hex, run_lookup, run_mac_format,
     run_mac_generate, run_password_strength, run_pbkdf2_sha256_hex, run_probe, run_ws_send,
 };

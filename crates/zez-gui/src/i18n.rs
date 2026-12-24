@@ -80,7 +80,7 @@ pub fn lookup_en(tr: &str) -> Option<&'static str> {
         "CLI komutu kopyalandı" => "CLI command copied",
         "Kaydedilecek dosya adı girin" => "Enter a file name to save",
         "62 Araçlı Masaüstü Kutusu" => "62-Tool Desktop Kit",
-        "med-cli-rs — 62 Araçlı Masaüstü Kutusu" => "med-cli-rs — 62-Tool Desktop Kit",
+        "zez — 62 Araçlı Masaüstü Kutusu" => "zez — 62-Tool Desktop Kit",
 
         // Ana menü grupları
         "Favoriler" => "Favorites",
@@ -307,7 +307,7 @@ pub fn lookup_en(tr: &str) -> Option<&'static str> {
         "SQL Sorgusu" => "SQL Query",
         "Formatla" => "Format",
         "cURL Komutu" => "cURL Command",
-        "med-cli-rs'e Çevir" => "Convert to med-cli-rs",
+        "zez'e Çevir" => "Convert to zez",
         "Kaçış Türü" => "Escape Kind",
         "Escape Et" => "Escape",
         "Unescape Et" => "Unescape",

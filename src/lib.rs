@@ -96,7 +96,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        std::env::temp_dir().join(format!("med_cli_rs_{}_{}", prefix, nanos))
+        std::env::temp_dir().join(format!("zez_{}_{}", prefix, nanos))
     }
 
     #[test]

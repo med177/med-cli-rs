@@ -6,7 +6,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert,
     run_url_parse,
 };

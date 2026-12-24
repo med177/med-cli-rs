@@ -6,7 +6,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files,
     run_loc, run_ps, run_split_file, EolMode,
 };

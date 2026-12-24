@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::{generate, Shell};
-use med_cli_rs::{
+use zez::{
     format_bench_report, format_bytes, format_dedup_report, format_headers_report,
     format_ip_report, format_port_proc_report, format_rename_plan, format_secrets_report,
     format_subnet_report, format_tls_report,
@@ -39,7 +39,7 @@ use std::path::PathBuf;
 use tokio::sync::watch;
 
 #[derive(Parser)]
-#[command(name = "med-cli-rs", version, about)]
+#[command(name = "zez", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -1161,7 +1161,7 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
         },
         Commands::Completions { shell } => {
             let mut cmd = Cli::command();
-            generate(shell, &mut cmd, "med-cli-rs", &mut std::io::stdout());
+            generate(shell, &mut cmd, "zez", &mut std::io::stdout());
         }
     }
     Ok(())

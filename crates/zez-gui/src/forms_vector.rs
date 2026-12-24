@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
-use med_cli_rs::{
+use zez::{
     chunk_text_structured, embed_texts, estimate_chunk_stats, format_chunks_jsonl,
     format_vector_json, format_vector_pretty, list_openai_models, normalize_markdown_display,
     parse_float_vector,
@@ -1585,11 +1585,11 @@ impl MedCliApp {
 
             enum StreamEvt {
                 Context {
-                    hits: Vec<med_cli_rs::RagSourceHit>,
+                    hits: Vec<zez::RagSourceHit>,
                     context_markdown: String,
                 },
                 Delta(String),
-                Done(anyhow::Result<med_cli_rs::RagAnswer>),
+                Done(anyhow::Result<zez::RagAnswer>),
             }
 
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<StreamEvt>();

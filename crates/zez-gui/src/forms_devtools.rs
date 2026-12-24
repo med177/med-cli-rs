@@ -8,7 +8,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     parse_color_to_rgb, run_convert_color, run_convert_number, run_cron_explain, run_diff_files,
     run_diff_texts, run_encode, run_format_convert, run_gen_password, run_gen_uuid, run_json,
     run_jwt_decode, run_mock, run_qr_detailed, run_regex_test, run_time_from_datetime,

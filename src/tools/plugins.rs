@@ -292,7 +292,7 @@ pub struct PluginRunResult {
     pub stderr: String,
 }
 
-/// Kullanıcının varsayılan eklenti klasörü (`<config_dir>/med-cli-rs/plugins`).
+/// Kullanıcının varsayılan eklenti klasörü (`<config_dir>/zez/plugins`).
 pub fn default_plugins_dir() -> PathBuf {
     gui_config_path()
         .parent()
@@ -426,7 +426,7 @@ pub fn run_plugin(plugin: &LoadedPlugin, user_args: &[String]) -> Result<PluginR
 pub fn format_plugins_list(plugins: &[LoadedPlugin]) -> String {
     if plugins.is_empty() {
         return format!(
-            "Henüz yüklü eklenti yok.\nEklenti dizini: {}\nÖrnek oluşturmak için: med-cli-rs plugin init-sample",
+            "Henüz yüklü eklenti yok.\nEklenti dizini: {}\nÖrnek oluşturmak için: zez plugin init-sample",
             default_plugins_dir().display()
         );
     }
@@ -459,7 +459,7 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
             "main.ps1".to_string(),
         ],
         "main.ps1",
-        "param([string]$Name = 'Dünya')\nWrite-Output \"Merhaba, $Name! (med-cli-rs eklentisi çalışıyor)\"\n",
+        "param([string]$Name = 'Dünya')\nWrite-Output \"Merhaba, $Name! (zez eklentisi çalışıyor)\"\n",
     );
 
     #[cfg(not(target_os = "windows"))]
@@ -467,7 +467,7 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
         "sh",
         vec!["main.sh".to_string()],
         "main.sh",
-        "#!/bin/sh\nNAME=\"${2:-Dünya}\"\necho \"Merhaba, $NAME! (med-cli-rs eklentisi çalışıyor)\"\n",
+        "#!/bin/sh\nNAME=\"${2:-Dünya}\"\necho \"Merhaba, $NAME! (zez eklentisi çalışıyor)\"\n",
     );
 
     fs::write(dir.join(script_name), script_body)?;
@@ -486,7 +486,7 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
             label: "İsim".to_string(),
             label_en: "Name".to_string(),
             flag: "-Name".to_string(),
-            default: "med-cli-rs".to_string(),
+            default: "zez".to_string(),
             required: false,
             placeholder: "İsim girin...".to_string(),
             kind: "text".to_string(),

@@ -11,7 +11,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     format_bytes, format_headers_report, format_ip_report, format_subnet_report, format_tls_report,
     run_dns, run_download, run_headers_inspect, run_ip_info, run_ping, run_port_check, run_request,
     run_serve, run_subnet, run_tls_check, run_whois, DnsRecordType, HttpMethod,

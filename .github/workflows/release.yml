@@ -13,16 +13,16 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: med-cli-rs.exe
-            artifact: med-cli-rs-windows-x64.exe
+            bin: zez.exe
+            artifact: zez-windows-x64.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            bin: med-cli-rs
-            artifact: med-cli-rs-linux-x64
+            bin: zez
+            artifact: zez-linux-x64
           - os: macos-latest
             target: aarch64-apple-darwin
-            bin: med-cli-rs
-            artifact: med-cli-rs-macos-arm64
+            bin: zez
+            artifact: zez-macos-arm64
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -39,10 +39,10 @@ jobs:
 
       - name: Testler
         if: matrix.os != 'ubuntu-latest'
-        run: cargo test -p med-cli-rs
+        run: cargo test -p zez
 
       - name: CLI Release derlemesi
-        run: cargo build -p med-cli-rs --release --target ${{ matrix.target }}
+        run: cargo build -p zez --release --target ${{ matrix.target }}
 
       - name: Çıktıyı yeniden adlandır
         shell: bash
@@ -65,14 +65,14 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: GUI Release derlemesi
-        run: cargo build -p med-cli-gui --release --target x86_64-pc-windows-msvc
+        run: cargo build -p zez-gui --release --target x86_64-pc-windows-msvc
 
       - name: Çıktıyı yeniden adlandır
         shell: bash
-        run: cp "target/x86_64-pc-windows-msvc/release/med-cli-gui.exe" "med-cli-gui-windows-x64.exe"
+        run: cp "target/x86_64-pc-windows-msvc/release/zez-gui.exe" "zez-gui-windows-x64.exe"
 
       - name: Artifact yükle
         uses: actions/upload-artifact@v4
         with:
-          name: med-cli-gui-windows-x64.exe
-          path: med-cli-gui-windows-x64.exe
+          name: zez-gui-windows-x64.exe
+          path: zez-gui-windows-x64.exe

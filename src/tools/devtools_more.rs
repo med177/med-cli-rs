@@ -199,7 +199,7 @@ pub fn run_sql_format(sql: &str, minify: bool) -> String {
     formatted.trim().to_string()
 }
 
-// ---------- 3. cURL → med-cli-rs / HTTP Taslak Çevirici ----------
+// ---------- 3. cURL → zez / HTTP Taslak Çevirici ----------
 
 pub fn run_curl_parse(cmd: &str) -> Result<String> {
     let args = tokenize_shell_like(cmd);
@@ -265,7 +265,7 @@ pub fn run_curl_parse(cmd: &str) -> Result<String> {
     });
 
     let mut cli_cmd = format!(
-        "med-cli-rs request --method {} --url \"{}\"",
+        "zez request --method {} --url \"{}\"",
         final_method.to_ascii_lowercase(),
         url
     );
@@ -285,7 +285,7 @@ pub fn run_curl_parse(cmd: &str) -> Result<String> {
     }
 
     Ok(format!(
-        "med-cli-rs komutu:\n{}\n\nHTTP Özeti:\n{}",
+        "zez komutu:\n{}\n\nHTTP Özeti:\n{}",
         cli_cmd, http_raw
     ))
 }

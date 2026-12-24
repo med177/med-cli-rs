@@ -23,7 +23,7 @@
       "headers": {
         "Content-Type": "application/json"
       },
-      "body": "{\"source\":\"med-cli-rs\",\"plugin\":\"mini-postman\"}"
+      "body": "{\"source\":\"zez\",\"plugin\":\"mini-postman\"}"
     }
   ]
 }

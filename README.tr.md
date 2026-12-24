@@ -1,10 +1,10 @@
-# med-cli-rs
+# zez
 
 [English](README.md) | **Türkçe**
 
-**med-cli-rs**, Rust (Edition 2021) ile geliştirilmiş çok amaçlı bir **CLI araç kutusu** ve aynı çekirdek kütüphaneyi paylaşan **`gpui-kit`** tabanlı **masaüstü GUI** uygulamasıdır.
+**zez**, Rust (Edition 2021) ile geliştirilmiş çok amaçlı bir **CLI araç kutusu** ve aynı çekirdek kütüphaneyi paylaşan **`gpui-kit`** tabanlı **masaüstü GUI** uygulamasıdır.
 
-Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en sık kullanılan **60 CLI aracını** (GUI'de özel **Vektör DB (RAG)** bölümüyle birlikte **62 sayfa**) tek bir hafif ikili dosyada (`med-cli-rs`) ve modern bir masaüstü arayüzünde (`med-cli-gui`) bir araya getirir.
+Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en sık kullanılan **60 CLI aracını** (GUI'de özel **Vektör DB (RAG)** bölümüyle birlikte **62 sayfa**) tek bir hafif ikili dosyada (`zez`) ve modern bir masaüstü arayüzünde (`zez-gui`) bir araya getirir.
 
 > Windows x64 `release` CLI ikili ayarları (`strip = true`, `lto = true`, `opt-level = "z"`).
 
@@ -15,12 +15,12 @@ Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en s
 - **Ortak çekirdek mimari:** Tüm iş mantığı `src/lib.rs` ve `src/tools/` altında yer alır; CLI ve GUI birebir aynı araçları çalıştırır.
 - **Yerleşik araç seti:** Ağ & güvenlik, dosya & sistem, geliştirici yardımcıları ve **Qdrant Vektör DB / RAG** desteği tek yerde.
 - **Hafif ve cross-platform:** Saf Rust ağırlıklı bağımlılıklarla Windows, Linux (`musl`) ve macOS (`aarch64`) hedeflerine uygundur.
-- **Modern masaüstü arayüzü (`med-cli-gui`):**
+- **Modern masaüstü arayüzü (`zez-gui`):**
   - İkonlu ve daraltılabilir sidebar grupları (**Favoriler**, **Ağ & Güvenlik**, **Dosya & Sistem**, **Geliştirici Araçları**, **Vektör DB (RAG)**) ve canlı arama filtresi
   - **Çift dilli arayüz (`TUR` / `ENG`):** Sidebar altından anında değiştirilebilir ve kalıcı olarak saklanır
   - **`Ctrl+K` komut paleti** ile tüm araçlara klavyeden hızlı geçiş (Türkçe ve İngilizce ad/açıklama arar)
   - **Kalıcı ayarlar:** Açık/koyu tema, dil, favori araçlar, son 25 komut geçmişi ve Vektör DB/RAG bağlantı ayarları (API anahtarları diske yazılmaz) yerel JSON dosyasında saklanır
-  - **Canlı CLI komut önizlemesi:** Formdaki değerlere göre eşdeğer `med-cli-rs ...` komutunu gösterip tek tıkla kopyalama
+  - **Canlı CLI komut önizlemesi:** Formdaki değerlere göre eşdeğer `zez ...` komutunu gösterip tek tıkla kopyalama
   - **Native dosya / klasör seçici** (`Seç...` ve `Dosyadan Yükle...` butonları)
   - **Markdown desteği** (`TextView::markdown`): RAG sohbet balonlarında ve `Markdown` / `Ham Metin` geçişli çıktı panelinde
   - Çıktıyı panoya kopyalama, dosyaya kaydetme ve arayüzü bloklamadan arka plan Tokio yürütme
@@ -32,7 +32,7 @@ Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en s
 ## Ekran Görüntüleri
 
 ### Masaüstü GUI — Vektör DB Koleksiyon & Kaynaklar
-![med-cli-gui Vektör DB Koleksiyon ve Kaynaklar](assets/gui_screenshot.png)
+![zez-gui Vektör DB Koleksiyon ve Kaynaklar](assets/gui_screenshot.png)
 
 ---
 
@@ -97,7 +97,7 @@ Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en s
 | `mock` | Lorem ipsum, sahte kullanıcı JSON, e-posta ve IPv4 üretici |
 | `jq` | JSON path sorgulama (`users[0].email`, `items.*.id`, `length`) |
 | `sql` | SQL sorgu formatlama ve tek satıra indirme |
-| `curl` | `curl` komutunu `med-cli-rs request` ve HTTP özetine çevirme |
+| `curl` | `curl` komutunu `zez request` ve HTTP özetine çevirme |
 | `escape` | JSON, HTML entity ve Unicode (`\uXXXX`) escape/unescape |
 | `text` | İstatistik, sırala, uniq, ters çevir, trim ve `camel`/`snake`/`kebab`/`Pascal` case dönüşümleri |
 | `md` | Markdown → HTML dönüştürücü |
@@ -129,7 +129,7 @@ Ek bağımlılık yoktur — mevcut `reqwest` + `serde_json` yığını üzerind
 GUI'de **Vektör DB (RAG)** kendi ana sidebar grubu altında 3 sayfaya ayrılır (**RAG Sohbet**, **İndeksle**, **Koleksiyon & Kaynaklar**); Ollama modelleri ve Qdrant koleksiyonları otomatik çekilir, kuruluysa varsayılan olarak `qwen2.5:7b` ve `bge-m3:latest` seçilir.
 
 ### Vektör DB — RAG Sohbet
-![med-cli-gui RAG Sohbet](assets/gui_screenshot_rag.png)
+![zez-gui RAG Sohbet](assets/gui_screenshot_rag.png)
 
 ---
 
@@ -143,21 +143,21 @@ GUI'de **Vektör DB (RAG)** kendi ana sidebar grubu altında 3 sayfaya ayrılır
 ### CLI'ı Derleme ve Çalıştırma
 ```bash
 # Release (boyut optimizasyonlu) CLI derlemesi
-cargo build -p med-cli-rs --release
+cargo build -p zez --release
 
 # Doğrudan kaynak koddan çalıştırma
-cargo run -p med-cli-rs -- --help
+cargo run -p zez -- --help
 ```
 
 ### Masaüstü GUI'yi Çalıştırma
 ```bash
-cargo run -p med-cli-gui
+cargo run -p zez-gui
 ```
 
 ### Shell Otomatik Tamamlama (Opsiyonel)
 ```powershell
 # PowerShell
-med-cli-rs completions powershell | Out-String | Invoke-Expression
+zez completions powershell | Out-String | Invoke-Expression
 ```
 Desteklenen kabuklar: `bash`, `elvish`, `fish`, `powershell`, `zsh`.
 
@@ -167,40 +167,40 @@ Desteklenen kabuklar: `bash`, `elvish`, `fish`, `powershell`, `zsh`.
 
 ```bash
 # Ağ & Güvenlik
-med-cli-rs request --method get --url https://httpbin.org/get
-med-cli-rs port 127.0.0.1 --ports 80,443,8000-8002
-med-cli-rs tls example.com --port 443
-med-cli-rs subnet 192.168.1.0/24
-med-cli-rs bench https://httpbin.org/get -n 20 -c 5
-med-cli-rs serve --dir . --port 8080
+zez request --method get --url https://httpbin.org/get
+zez port 127.0.0.1 --ports 80,443,8000-8002
+zez tls example.com --port 443
+zez subnet 192.168.1.0/24
+zez bench https://httpbin.org/get -n 20 -c 5
+zez serve --dir . --port 8080
 
 # Dosya & Sistem
-med-cli-rs hash --file Cargo.toml --algorithm sha256
-med-cli-rs archive create --source src --destination src.zip
-med-cli-rs dedup .
-med-cli-rs rename --dir ./dosyalar --prefix yeni_ --numbered
-med-cli-rs env .env --example .env.example
-med-cli-rs loc .
-med-cli-rs clean . # yalnızca önizleme; silmek için --apply
+zez hash --file Cargo.toml --algorithm sha256
+zez archive create --source src --destination src.zip
+zez dedup .
+zez rename --dir ./dosyalar --prefix yeni_ --numbered
+zez env .env --example .env.example
+zez loc .
+zez clean . # yalnızca önizleme; silmek için --apply
 
 # Geliştirici Araçları
-med-cli-rs json '{"a":1,"b":2}' --action format
-med-cli-rs jq '{"users":[{"email":"a@b.com"}]}' 'users[0].email'
-med-cli-rs convert color "#3b82f6"
-med-cli-rs cron "*/15 9-17 * * 1-5" --next 5
-med-cli-rs gen uuid --count 3
-med-cli-rs time 1700000000
-med-cli-rs url "https://example.com:8443/api?a=1#top"
-med-cli-rs unit 1 GiB MiB
-med-cli-rs gitignore rust,vscode,windows
+zez json '{"a":1,"b":2}' --action format
+zez jq '{"users":[{"email":"a@b.com"}]}' 'users[0].email'
+zez convert color "#3b82f6"
+zez cron "*/15 9-17 * * 1-5" --next 5
+zez gen uuid --count 3
+zez time 1700000000
+zez url "https://example.com:8443/api?a=1#top"
+zez unit 1 GiB MiB
+zez gitignore rust,vscode,windows
 
 # Vektör DB (Qdrant) & RAG (Ollama / OpenAI uyumlu)
-med-cli-rs vector collections
-med-cli-rs vector models
-med-cli-rs vector ingest-dir docs ./notlar --extensions md,txt --auto-create --replace-source
-med-cli-rs vector sources docs
-med-cli-rs vector ask docs "Restart sırası nedir?" --limit 5 --chat-model qwen2.5:7b
-med-cli-rs vector ask docs "Restart sırası nedir?" --context-only
+zez vector collections
+zez vector models
+zez vector ingest-dir docs ./notlar --extensions md,txt --auto-create --replace-source
+zez vector sources docs
+zez vector ask docs "Restart sırası nedir?" --limit 5 --chat-model qwen2.5:7b
+zez vector ask docs "Restart sırası nedir?" --context-only
 ```
 
 ---
@@ -208,7 +208,7 @@ med-cli-rs vector ask docs "Restart sırası nedir?" --context-only
 ## Proje Yapısı
 
 ```text
-med-cli-rs/
+zez/
 ├── Cargo.toml                  # Workspace + kök paket (CLI & core)
 ├── src/
 │   ├── lib.rs                  # Ortak dışa aktarımlar ve 27 birim testi
@@ -220,7 +220,7 @@ med-cli-rs/
 │       ├── devtools*.rs        # Geliştirici araçları (26)
 │       └── vector.rs           # Qdrant REST, OpenAI uyumlu embedding/chat, RAG ve chunking
 ├── crates/
-│   └── med-cli-gui/
+│   └── zez-gui/
 │       ├── Cargo.toml          # gpui-kit = "1.1.0"
 │       └── src/                # Sidebar GUI, TUR/ENG i18n, Ctrl+K palet, Markdown görüntüleyici, CLI önizleme
 ├── .github/workflows/
@@ -240,7 +240,7 @@ med-cli-rs/
 cargo check --workspace
 
 # Birim testler (çevrimdışı, 27 test)
-cargo test -p med-cli-rs
+cargo test -p zez
 
 # Lint kontrolü
 cargo clippy --workspace --all-targets
@@ -257,9 +257,9 @@ Ayrıntılı yerel derleme, `cross` / `musl` cross-compilation, macOS notları v
 
 Depoda bulunan [`.github/workflows/release.yml`](.github/workflows/release.yml), `v*` etiketi pushlandığında (veya elle tetiklendiğinde) otomatik olarak 3 platform için CLI binary'si üretip GitHub Actions artifact'i olarak yükler:
 
-- `med-cli-rs-windows-x64.exe` (`x86_64-pc-windows-msvc`)
-- `med-cli-rs-linux-x64` (`x86_64-unknown-linux-musl`)
-- `med-cli-rs-macos-arm64` (`aarch64-apple-darwin`)
+- `zez-windows-x64.exe` (`x86_64-pc-windows-msvc`)
+- `zez-linux-x64` (`x86_64-unknown-linux-musl`)
+- `zez-macos-arm64` (`aarch64-apple-darwin`)
 
 ---
 

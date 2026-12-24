@@ -7,7 +7,7 @@ use gpui_kit::{
     },
     *,
 };
-use med_cli_rs::{
+use zez::{
     run_chmod, run_curl_parse, run_escape, run_hexdump_file, run_jq, run_jwt_sign, run_jwt_verify,
     run_markdown_to_html, run_semver_compare, run_sql_format, run_text_tool, EscapeKind,
     TextAction,

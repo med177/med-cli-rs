@@ -4316,48 +4316,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "med-cli-gui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "embed-resource",
- "gpui-kit",
- "med-cli-rs",
- "tokio",
-]
-
-[[package]]
-name = "med-cli-rs"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "clap",
- "clap_complete",
- "flate2",
- "futures-util",
- "getrandom 0.4.4",
- "md-5",
- "native-tls",
- "ping",
- "qrcode",
- "regex",
- "reqwest 0.11.27",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "sysinfo",
- "tar",
- "tokio",
- "tokio-native-tls",
- "tokio-tungstenite",
- "toml 1.2.3+spec-1.1.0",
- "x509-parser",
- "zip",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9408,6 +9366,48 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zez"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "clap",
+ "clap_complete",
+ "flate2",
+ "futures-util",
+ "getrandom 0.4.4",
+ "md-5",
+ "native-tls",
+ "ping",
+ "qrcode",
+ "regex",
+ "reqwest 0.11.27",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "sysinfo",
+ "tar",
+ "tokio",
+ "tokio-native-tls",
+ "tokio-tungstenite",
+ "toml 1.2.3+spec-1.1.0",
+ "x509-parser",
+ "zip",
+]
+
+[[package]]
+name = "zez-gui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "gpui-kit",
+ "tokio",
+ "zez",
 ]
 
 [[package]]
