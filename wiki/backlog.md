@@ -11,7 +11,7 @@ Henüz aktif plana alınmamış fikirler ve bilinen iyileştirme alanları burad
 - [x] CI içinde `wiki/` içi kırık göreli Markdown linklerini kontrol eden küçük bir adım eklenebilir. (`2026-12-24`)
 
 ## Yeni Özellik Fikirleri
-- [ ] `zez` eklenti deposu / dizini için örnek bir `.wasm` eklenti şablonu (`plugin init-wasm`).
-- [ ] `pipe` komutu için kayıtlı YAML/JSON iş akışı dosyalarını çalıştırma (`zez pipe --workflow dosya.json`).
+- [x] `zez` eklenti deposu / dizini için örnek bir `.wasm` eklenti şablonu (`plugin init-wasm`). (`2026-12-24`)
+- [x] `pipe` komutu için kayıtlı YAML/JSON iş akışı dosyalarını çalıştırma (`zez pipe --workflow dosya.json`). (`2026-12-24`)
 - [x] Yerel SQLite RAG (`LocalVectorDb`) için toplu klasör indeksleme (`local-ingest-dir`). (`2026-12-24`)
 - [ ] `v0.2.0` etiketiyle ilk tam Windows/Linux/macOS CLI + GUI release doğrulaması.

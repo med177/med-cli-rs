@@ -3,7 +3,7 @@
 **Kaynaklar:** `src/tools/{plugins,plugins_extra}.rs` | **Şema:** `schemas/plugin.schema.json` | **CLI:** `src/cli/plugin.rs` | **GUI:** `forms_plugins.rs`.
 
 ## Komutlar
-- `plugin list` / `dir` / `info <id>` / `init-sample`
+- `plugin list` / `dir` / `info <id>` / `init-sample` / `init-wasm [--dir <yol>]`
 - `plugin install <git-url> [--dir <yol>]` — Git deposundan eklenti kurar veya günceller.
 - `plugin validate <plugin.json>` — Şema kurallarına göre doğrulama raporu üretir.
 - `plugin run <id> [--allow-perms <izinler>] -- ...` — Manifest izinlerini denetler; `runtime: "wasm"` ise sandbox'ta çalıştırır.

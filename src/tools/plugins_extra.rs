@@ -263,3 +263,66 @@ pub fn run_wasm_plugin(
         elapsed_ms: started.elapsed().as_millis(),
     })
 }
+
+/// Örnek WASM eklenti şablonu: `(func (export "run") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add)`.
+const SAMPLE_WASM_ADD: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version 1
+    0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f, // type: (i32, i32) -> i32
+    0x03, 0x02, 0x01, 0x00, // function section
+    0x07, 0x07, 0x01, 0x03, b'r', b'u', b'n', 0x00, 0x00, // export "run"
+    0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a,
+    0x0b, // code: local.get 0; local.get 1; i32.add
+];
+
+/// Verilen eklenti kök dizininde `wasmi` sandbox'ta çalışan örnek bir `.wasm` eklenti şablonu oluşturur.
+pub fn create_sample_wasm_plugin(plugins_root: &Path) -> Result<PathBuf> {
+    let dir = plugins_root.join("sample-wasm-plugin");
+    fs::create_dir_all(&dir)?;
+    let wasm_path = dir.join("plugin.wasm");
+    fs::write(&wasm_path, SAMPLE_WASM_ADD)?;
+
+    let manifest = serde_json::json!({
+        "id": "sample-wasm-plugin",
+        "name": "Örnek WASM Eklentisi",
+        "name_en": "Sample WASM Plugin",
+        "description": "Yakıt sınırlı wasmi sandbox içinde iki tam sayıyı toplayan örnek eklenti (run).",
+        "description_en": "Sample fuel-limited wasmi sandbox plugin adding two integers (run).",
+        "version": "1.0.0",
+        "runtime": "wasm",
+        "command": "plugin.wasm",
+        "permissions": [],
+        "platforms": ["windows", "linux", "macos"],
+        "requires": [],
+        "args": [],
+        "params": [
+            {
+                "name": "a",
+                "label": "Sayı A",
+                "label_en": "Number A",
+                "flag": "",
+                "default": "19",
+                "required": true,
+                "placeholder": "19",
+                "kind": "text"
+            },
+            {
+                "name": "b",
+                "label": "Sayı B",
+                "label_en": "Number B",
+                "flag": "",
+                "default": "23",
+                "required": true,
+                "placeholder": "23",
+                "kind": "text"
+            }
+        ]
+    });
+    fs::write(
+        dir.join("plugin.json"),
+        serde_json::to_string_pretty(&manifest)?,
+    )?;
+
+    let readme = "# Örnek WASM Eklentisi\n\nBu eklenti `wasmi` sandbox içinde ağ ve dosya erişimi olmadan çalışır.\n\nÇalıştırmak için:\n\n```powershell\nzez plugin run sample-wasm-plugin 19 23\n```\n";
+    fs::write(dir.join("README.md"), readme)?;
+    Ok(dir)
+}

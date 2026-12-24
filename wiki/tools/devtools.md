@@ -6,4 +6,4 @@
 - **Kimlik & Güvenlik:** `jwt`, `jwt-sign`, `gen` (`uuid`, `password`), `cert` (yerel PEM/DER)
 - **Zaman & Hesaplama:** `time`, `cron`, `convert` (`number`, `color`), `bits` (bit maskesi ve tabanlar), `unit`, `chmod`, `semver`, `hexdump`
 - **Web & Mock:** `url`, `curl`, `snippet` (cURL → Rust/Python/JS/Go), `qr`, `mock`, `fake` (Türkçe sahte veri), `gitignore`
-- **Geliştirici Operasyon & Otomasyon:** `git` (commit istatistikleri, büyük dosyalar), `env-diff` (maskeli `.env` karşılaştırma), `docker` (`ps`/`logs`), `pipe` (çok adımlı iş akışı zinciri)
+- **Geliştirici Operasyon & Otomasyon:** `git` (commit istatistikleri, büyük dosyalar), `env-diff` (maskeli `.env` karşılaştırma), `docker` (`ps`/`logs`), `pipe` (çok adımlı iş akışı zinciri, `--workflow dosya.json|yaml`)

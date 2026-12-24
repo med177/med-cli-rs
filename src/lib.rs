@@ -76,7 +76,10 @@ pub use tools::network_roadmap::{
     ScanHostResult, ScanReport, SpeedtestReport, TracerouteHop, TracerouteReport,
     GRAPHQL_INTROSPECTION_QUERY,
 };
-pub use tools::pipeline::{run_pipeline, PipelineReport, PipelineStepTrace};
+pub use tools::pipeline::{
+    load_workflow_file, run_pipeline, run_workflow_file, PipelineReport, PipelineStepTrace,
+    WorkflowSpec,
+};
 pub use tools::plugins::{
     check_plugin_requirements, create_sample_plugin, default_plugins_dir, discover_plugins,
     discover_plugins_in_dir, find_plugin, format_plugins_list, load_plugin_manifest,
@@ -84,8 +87,8 @@ pub use tools::plugins::{
     PluginRunResult,
 };
 pub use tools::plugins_extra::{
-    check_plugin_permissions, install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest,
-    ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
+    check_plugin_permissions, create_sample_wasm_plugin, install_plugin_from_git, run_wasm_plugin,
+    validate_plugin_manifest, ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
 };
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,

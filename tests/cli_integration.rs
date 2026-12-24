@@ -310,3 +310,66 @@ fn cli_vector_local_ingest_dir_and_query() {
         .success()
         .stdout(predicate::str::contains("Yerel SQLite vektör arama"));
 }
+
+#[test]
+fn cli_plugin_init_wasm_and_pipe_workflow() {
+    let dir = tempdir().unwrap();
+
+    // plugin init-wasm -> validate -> run-wasm (sample WASM add: 17 + 25 = 42)
+    zez_cmd()
+        .args(["plugin", "init-wasm", "--dir", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("sample-wasm-plugin"));
+
+    let plugin_dir = dir.path().join("sample-wasm-plugin");
+    let manifest = plugin_dir.join("plugin.json");
+    let wasm = plugin_dir.join("plugin.wasm");
+    assert!(wasm.is_file());
+
+    zez_cmd()
+        .args(["plugin", "validate", manifest.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Manifest geçerli"));
+
+    zez_cmd()
+        .args([
+            "--json",
+            "plugin",
+            "run-wasm",
+            wasm.to_str().unwrap(),
+            "--func",
+            "run",
+            "17",
+            "25",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("42"));
+
+    // pipe --workflow (JSON & YAML)
+    let wf_json = dir.path().join("wf.json");
+    fs::write(
+        &wf_json,
+        r#"{"name":"demo","input":"{\"user\":{\"name\":\"zez\"}}","steps":["jq:user.name","upper"]}"#,
+    )
+    .unwrap();
+    zez_cmd()
+        .args(["pipe", "--workflow", wf_json.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ZEZ"));
+
+    let wf_yaml = dir.path().join("wf.yaml");
+    fs::write(
+        &wf_yaml,
+        "name: yaml-demo\ninput: merhaba\nsteps:\n  - upper\n",
+    )
+    .unwrap();
+    zez_cmd()
+        .args(["pipe", "--workflow", wf_yaml.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("MERHABA"));
+}

@@ -10,6 +10,11 @@ pub enum PluginAction {
         id: String,
     },
     InitSample,
+    /// `wasmi` sandbox'ta çalışan örnek bir `.wasm` eklenti şablonu oluşturur
+    InitWasm {
+        #[arg(long)]
+        dir: Option<String>,
+    },
     /// Git URL üzerinden eklenti kurar veya günceller
     Install {
         url: String,
@@ -56,6 +61,12 @@ pub async fn run(action: PluginAction) -> Result<()> {
         PluginAction::InitSample => {
             let dir = create_sample_plugin(&default_plugins_dir())?;
             out!("Örnek eklenti oluşturuldu: {}", dir.display());
+        }
+        PluginAction::InitWasm { dir } => {
+            let root = dir.map(PathBuf::from).unwrap_or_else(default_plugins_dir);
+            let created = create_sample_wasm_plugin(&root)?;
+            emit_data(&serde_json::json!({ "dir": created.to_string_lossy() }));
+            out!("Örnek WASM eklentisi oluşturuldu: {}", created.display());
         }
         PluginAction::Install { url, dir } => {
             let target = dir.as_deref().map(Path::new);

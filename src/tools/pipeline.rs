@@ -1,9 +1,11 @@
 //! İş akışı / zincirleme (`pipe`) motoru.
 //! Bir adımın çıktısı sonraki adımın girdisi olarak aktarılır.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fs;
+use std::path::Path;
 
 use crate::tools::devtools::{run_encode, run_json, EncodeAction, EncodeKind, JsonAction};
 use crate::tools::devtools_extra::{run_format_convert, DataFormat};
@@ -130,4 +132,49 @@ pub async fn run_pipeline(initial_input: &str, step_specs: &[String]) -> Result<
         steps: traces,
         output: current,
     })
+}
+
+/// JSON veya YAML iş akışı dosyası tanımı (`zez pipe --workflow <dosya>`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowSpec {
+    pub name: String,
+    pub description: String,
+    pub input: Option<String>,
+    pub steps: Vec<String>,
+}
+
+/// JSON veya YAML biçimindeki bir iş akışı dosyasını okuyup doğrular.
+pub fn load_workflow_file(path: &Path) -> Result<WorkflowSpec> {
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("İş akışı dosyası okunamadı: {}", path.display()))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let spec: WorkflowSpec = if matches!(ext.as_str(), "yaml" | "yml") {
+        serde_yaml_ng::from_str(&raw)
+            .with_context(|| format!("YAML iş akışı ayrıştırılamadı: {}", path.display()))?
+    } else {
+        serde_json::from_str(&raw)
+            .with_context(|| format!("JSON iş akışı ayrıştırılamadı: {}", path.display()))?
+    };
+    if spec.steps.is_empty() {
+        bail!("İş akışı dosyasında en az bir adım ('steps') tanımlanmalıdır.");
+    }
+    Ok(spec)
+}
+
+/// Kayıtlı bir JSON/YAML iş akışı dosyasını çalıştırır (`input_override` varsa dosyadaki girdiyi ezer).
+pub async fn run_workflow_file(
+    path: &Path,
+    input_override: Option<&str>,
+) -> Result<PipelineReport> {
+    let spec = load_workflow_file(path)?;
+    let initial = input_override
+        .map(str::to_string)
+        .or(spec.input)
+        .unwrap_or_default();
+    run_pipeline(&initial, &spec.steps).await
 }
