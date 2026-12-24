@@ -50,6 +50,10 @@ pub struct GuiConfig {
     pub vector: SavedVectorSettings,
     pub presets: Vec<SavedPreset>,
     pub open_tabs: Vec<String>,
+    pub recent_editor_dirs: Vec<String>,
+    pub last_editor_dir: Option<String>,
+    pub last_editor_files: Vec<String>,
+    pub editor_font_size: Option<f32>,
 }
 
 pub fn gui_config_path() -> PathBuf {

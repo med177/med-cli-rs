@@ -395,6 +395,30 @@ impl MedCliApp {
                                 })),
                         )
                     })
+                    .child(
+                        Button::new("header-open-editor")
+                            .cursor_pointer()
+                            .outline()
+                            .small()
+                            .icon(IconName::Code)
+                            .when(!is_compact, |btn| {
+                                btn.label(self.t("Kod Editörü", "Code Editor"))
+                            })
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ToolkitShellEvent::OpenEditor);
+                            })),
+                    )
+                    .child(
+                        Button::new("header-open-launcher")
+                            .cursor_pointer()
+                            .ghost()
+                            .small()
+                            .when(!is_compact, |btn| btn.label(self.t("Ana Ekran", "Home")))
+                            .when(is_compact, |btn| btn.icon(IconName::House))
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ToolkitShellEvent::OpenLauncher);
+                            })),
+                    )
                     .child(layout_btn)
                     .child(
                         Button::new("toggle-favorite")

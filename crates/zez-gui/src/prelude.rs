@@ -14,7 +14,7 @@ pub(crate) use gpui_kit::{
     assets::IconName,
     component::{
         button::{Button, ButtonVariants as _},
-        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        input::{Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState},
         label::Label,
         resizable::{h_resizable, resizable_panel},
         scroll::ScrollableElement as _,
@@ -40,11 +40,12 @@ pub(crate) use zez::{
     DEFAULT_QDRANT_URL,
 };
 
-pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn};
+pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn, ToolkitShellEvent};
 pub(crate) use crate::theme;
 pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::{
-    app_icon, ClearOutput, ClosePalette, CopyOutput, OpenPalette, OutputViewMode, ToggleHistory,
-    COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX, SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX,
-    WIDE_PADDING_BREAKPOINT_PX,
+    app_icon, ClearOutput, CloseEditorTab, ClosePalette, CopyOutput, FormatEditorFile,
+    GoToEditorLine, OpenPalette, OutputViewMode, SaveAllEditorFiles, SaveEditorFile, ToggleHistory,
+    ZoomInEditor, ZoomOutEditor, ZoomResetEditor, COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX,
+    SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX, WIDE_PADDING_BREAKPOINT_PX,
 };

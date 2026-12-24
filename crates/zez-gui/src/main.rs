@@ -1,6 +1,9 @@
 mod app;
 mod app_actions;
 mod cli_preview;
+mod editor_actions;
+mod editor_tree;
+mod editor_view;
 mod forms_devtools;
 mod forms_devtools_more;
 mod forms_extras;
@@ -40,7 +43,15 @@ actions!(
         ClosePalette,
         ClearOutput,
         ToggleHistory,
-        CopyOutput
+        CopyOutput,
+        SaveEditorFile,
+        SaveAllEditorFiles,
+        CloseEditorTab,
+        FormatEditorFile,
+        GoToEditorLine,
+        ZoomInEditor,
+        ZoomOutEditor,
+        ZoomResetEditor
     ]
 );
 
@@ -101,6 +112,14 @@ fn main() {
             KeyBinding::new("ctrl-l", ClearOutput, None),
             KeyBinding::new("ctrl-h", ToggleHistory, None),
             KeyBinding::new("ctrl-shift-c", CopyOutput, None),
+            KeyBinding::new("ctrl-s", SaveEditorFile, None),
+            KeyBinding::new("ctrl-shift-s", SaveAllEditorFiles, None),
+            KeyBinding::new("ctrl-w", CloseEditorTab, None),
+            KeyBinding::new("alt-shift-f", FormatEditorFile, None),
+            KeyBinding::new("ctrl-g", GoToEditorLine, None),
+            KeyBinding::new("ctrl-=", ZoomInEditor, None),
+            KeyBinding::new("ctrl--", ZoomOutEditor, None),
+            KeyBinding::new("ctrl-0", ZoomResetEditor, None),
         ]);
 
         let options = WindowOptions {
@@ -111,7 +130,7 @@ fn main() {
             ))),
             window_min_size: Some(size(px(480.), px(520.))),
             titlebar: Some(TitlebarOptions {
-                title: Some("zez — 87 Araçlı Masaüstü Kutusu".into()),
+                title: Some("zez — Araç Kutusu & Kod Editörü".into()),
                 ..Default::default()
             }),
             ..Default::default()

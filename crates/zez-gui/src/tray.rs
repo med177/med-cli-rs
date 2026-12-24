@@ -13,7 +13,7 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 
-use crate::{app::MedCliApp, i18n::Lang, APP_ICON_PNG};
+use crate::{i18n::Lang, startup::AppShell, APP_ICON_PNG};
 
 const MENU_SHOW_ID: &str = "zez-tray-show";
 const MENU_PALETTE_ID: &str = "zez-tray-palette";
@@ -99,10 +99,10 @@ fn build_tray_menu(lang: Lang) -> (Menu, MenuItem, MenuItem, MenuItem) {
 /// desteklenmiyorsa veya çakışıyorsa uygulamayı düşürmeden sessizce devam eder.
 pub(crate) fn init_tray_and_hotkey(
     handle: AnyWindowHandle,
-    app_entity: Entity<MedCliApp>,
+    shell_entity: Entity<AppShell>,
+    initial_lang: Lang,
     cx: &mut App,
 ) -> TrayHandle {
-    let initial_lang = app_entity.read(cx).lang;
     let (menu, show_item, palette_item, quit_item) = build_tray_menu(initial_lang);
     let tray = build_tray_icon().and_then(|icon| {
         TrayIconBuilder::new()
@@ -194,17 +194,14 @@ pub(crate) fn init_tray_and_hotkey(
         }
 
         if do_show || do_palette {
-            let app_entity = app_entity.clone();
+            let shell_entity = shell_entity.clone();
             let _ = cx.update(|cx| {
                 cx.activate(true);
                 let _ = handle.update(cx, |_, window, cx| {
                     window.activate_window();
                     if do_palette {
-                        app_entity.update(cx, |this, cx| {
-                            this.palette_open = true;
-                            this.palette_query
-                                .update(cx, |s, cx| s.set_value("", window, cx));
-                            cx.notify();
+                        shell_entity.update(cx, |shell, cx| {
+                            shell.open_toolkit_palette(window, cx);
                         });
                     }
                 });

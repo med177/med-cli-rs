@@ -10,12 +10,14 @@ impl MedCliApp {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let localized = self.tr_ui(label);
+        let lbl_id = SharedString::from(format!("lbl-field-{}", localized));
         div()
             .flex()
             .flex_col()
             .gap_1p5()
             .child(
                 Label::new(localized)
+                    .id(lbl_id)
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground),
@@ -33,6 +35,8 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let target = state.clone();
+        let btn_id: SharedString = btn_id.into();
+        let lbl_id = SharedString::from(format!("lbl-ta-{}", btn_id));
         let localized = self.tr_ui(label);
         let load_lbl = self.t("Dosyadan Yükle...", "Load from File...");
         let prompt_txt: SharedString = self
@@ -54,12 +58,13 @@ impl MedCliApp {
                     .gap_2()
                     .child(
                         Label::new(localized)
+                            .id(lbl_id)
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
                     .child(
-                        Button::new(btn_id.into())
+                        Button::new(btn_id)
                             .cursor_pointer()
                             .outline()
                             .small()
@@ -130,6 +135,8 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let target = input_state.clone();
+        let btn_id: SharedString = btn_id.into();
+        let lbl_id = SharedString::from(format!("lbl-path-{}", btn_id));
         let prompt_label: SharedString = if is_dir {
             self.t("Klasör seçin", "Select folder").into()
         } else {
@@ -144,6 +151,7 @@ impl MedCliApp {
             .gap_1p5()
             .child(
                 Label::new(localized)
+                    .id(lbl_id)
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground),
@@ -157,7 +165,7 @@ impl MedCliApp {
                     .min_w_0()
                     .child(div().flex_1().min_w_0().child(Input::new(input_state)))
                     .child(
-                        Button::new(btn_id.into())
+                        Button::new(btn_id)
                             .cursor_pointer()
                             .outline()
                             .label(browse_lbl)

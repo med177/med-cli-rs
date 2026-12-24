@@ -42,3 +42,32 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 - **Özet:** `crates/zez-gui/src/startup.rs` eklendi; pencere açılır açılmaz `Spinner` + `Progress` + aşama metni gösteren yükleme ekranı çiziliyor, `tokio::runtime`, `load_gui_config()` ve `discover_plugins()` arka planda yükleniyor, hazır olunca `MedCliApp::from_startup_data` ve `tray::init_tray_and_hotkey` devreye giriyor. `persist_config` disk yazması `runtime.spawn_blocking`'e taşındı.
 - **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), wiki link kontrolü (0 kırık link).
 - **İlgili:** [plans/2026-12-24-startup-loader.md](plans/2026-12-24-startup-loader.md), [architecture.md](architecture.md)
+
+## [2026-12-24] feat | Yerleşik `tree-sitter` Kod Editörü ve Seçim Splash Ekranı
+- **Özet:** `src/tools/editor.rs` (dizin ağacı, arama, dil tespiti, binary/boyut korumalı okuma, atomik kaydetme, oluştur/yeniden adlandır/sil) ve `tests/editor_core.rs` eklendi; `GuiConfig`'e `recent_editor_dirs` eklendi; `crates/zez-gui/Cargo.toml`'da 16 `tree-sitter` dil feature'ı açıldı; `AppShell` `Loading → Launcher → (Toolkit | Editor)` akışına geçirildi; bağımsız `CodeEditorView` (`editor_view.rs`, `editor_tree.rs`, `editor_actions.rs`), `Ctrl+S` / `Ctrl+W` kısayolları, onay diyalogları ve modlar arası geçiş butonları (`ui_header.rs`, `tray.rs`, `Lang::badge`/`toggle`) eklendi.
+- **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace`, `cargo test -p zez` (53/53), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı).
+- **İlgili:** [plans/2026-12-24-code-editor-and-launcher.md](plans/2026-12-24-code-editor-and-launcher.md), [architecture.md](architecture.md)
+
+## [2026-12-24] fix | `AppShell` başlatma sırasında `tray.rs` çift ödünç alma panic'i giderildi
+- **Özet:** `AppShell::new` içindeki `update_in` bloğundan `tray::init_tray_and_hotkey` çağrıldığında oluşan `cannot read AppShell while it is already being updated` (`0xc0000409`) panic'i, `initial_lang: Lang` doğrudan parametre geçilerek giderildi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve canlı açılış testi (`STDERR EMPTY`, panic yok).
+
+## [2026-12-24] feat | Kod editörü sekme yerleşimi düzeltmesi, formatlama, encoding ve EOL
+- **Özet:** `render_tabs_bar()` sabit `38px` dış kapsayıcı içine alınarak sekmelerin en üstte kalması ve editörün tam alanı doldurması sağlandı; `src/tools/editor.rs`'e `EditorEncoding` (`UTF-8`, `UTF-8 BOM`, `UTF-16 LE`, `Windows-1254`), `LineEnding` (`LF`/`CRLF`), `write_editor_file_with_options` ve `format_editor_content` (JSON/TOML/YAML/SQL/HTML + genel boşluk normalizasyonu) eklendi; GUI'ye `Formatla` (`Alt+Shift+F`), `Satıra Git` (`Ctrl+G`), `Tümünü Kaydet` (`Ctrl+Shift+S`), tıklanabilir durum çubuğu kontrolleri (`Sığdır`/Word Wrap, `#`/Satır No, `LF`/`CRLF`, Encoding/EOL modalı) ve modal input otomatik fokus eklendi.
+- **Doğrulama:** `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo test -p zez --test editor_core` (6/6), `cargo build -p zez-gui` (0 uyarı).
+
+## [2026-12-24] feat | Kod editörü harici formatter, zoom ve oturum geri yükleme
+- **Özet:** `format_editor_content_ex` (`rustfmt`, `gofmt`, `ruff`/`black`, `prettier`, yoksa yerleşik/boşluk normalizasyonu fallback) eklendi (`CREATE_NO_WINDOW` ile); `GuiConfig`'e `last_editor_dir`, `last_editor_files` ve `editor_font_size` eklenerek son klasör/açık sekmeler/font boyutu hatırlanır hale getirildi; durum çubuğuna `A-` / `13px` / `A+` ve `Ctrl+-` / `Ctrl+0` / `Ctrl+=` yakınlaştırma kontrolleri eklendi.
+- **Doğrulama:** `cargo test -p zez` (55/55), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı).
+
+## [2026-12-24] fix | Slim dev PDB (`169 MB`) ve `open_editor` re-entrant `0xc000041d` düzeltmesi
+- **Özet:** `Cargo.toml` `[profile.dev.package."*"] debug = false` ile `zez_gui.pdb` boyutu **721,5 MB → 169,4 MB** seviyesine düşürülerek `codelldb` `0xC0000005` çökmesi giderildi; `AppShell::open_editor` içinde mevcut editöre `ed.set_root_dir(dir, true, cx)` çağrıldığında oluşan re-entrant `EditorShellEvent::ConfigChanged` (`0xc000041d`) panic'i `persist = false` ve dışarıda snapshot kaydıyla düzeltildi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve canlı açılış testi (`RUNNING OK`, `STDERR EMPTY`).
+
+## [2026-12-24] fix | Windows 8 MB main-thread stack ve canlı UI Automation doğrulaması
+- **Özet:** Canlı UI Automation tıklama testiyle `Editörü Aç` ve `minierp-restapi-go` butonlarında `thread 'main' has overflowed its stack` (`0xc000041d`) yakalandı; `crates/zez-gui/build.rs` içinde Windows main-thread stack boyutu `/STACK:8388608` (8 MB) olarak ayarlandı.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı); canlı UI Automation testi (`minierp-restapi-go` ilk açılış → `Ana Ekran` → `minierp-restapi-go` tekrar açılış): `EXITED=False`, `ERR_LEN=0`. (Ayrı gözlem: `Araç Kutusunu Aç` sırasında mevcut `gpui_component::label::Label` içinde `Duplicate a11y node id` debug panic'i tespit edildi.)
+
+## [2026-12-24] fix | `Duplicate a11y node id` panic'i ve ağaç satırı erişilebilirliği
+- **Özet:** `ui_fields.rs` (`form_field`, `textarea_with_file`, `path_field`) ve `forms_plugins.rs` içindeki `Label::new` çağrılarına benzersiz `.id(...)` eklendi; `editor_tree.rs` ağaç düğmelerine `.accessibility_label(...)` eklendi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı); 10 adımlı canlı UI Automation testi (`Araç Kutusunu Aç` → `Kod Editörü` → `AGENTS.md` → `Formatla` → `A+` → `LF` → `UTF-8` → `Kapat` → `Ana Ekran` → `minierp-restapi-go`): **10/10 OK**, `EXITED=False`, `ERR_LEN=0`.

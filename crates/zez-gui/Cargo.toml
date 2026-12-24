@@ -6,7 +6,25 @@ build = "build.rs"
 
 [dependencies]
 anyhow = "1"
-gpui-kit = "1.1.0"
+gpui-kit = { version = "1.1.0", features = [
+    "tree-sitter",
+    "tree-sitter-rust",
+    "tree-sitter-toml",
+    "tree-sitter-yaml",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-tsx",
+    "tree-sitter-python",
+    "tree-sitter-go",
+    "tree-sitter-c",
+    "tree-sitter-cpp",
+    "tree-sitter-html",
+    "tree-sitter-css",
+    "tree-sitter-sql",
+    "tree-sitter-markdown",
+    "tree-sitter-bash",
+    "tree-sitter-diff",
+] }
 zez = { path = "../.." }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tray-icon = "0.29.0"

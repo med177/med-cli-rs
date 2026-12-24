@@ -4,6 +4,7 @@ pub mod devtools_extra;
 pub mod devtools_more;
 pub mod devtools_plus;
 pub mod devtools_roadmap;
+pub mod editor;
 pub mod extras;
 pub mod files;
 pub mod files_extra;

@@ -431,12 +431,14 @@ impl MedCliApp {
                                 .filter(|s| !s.is_empty())
                         };
                         let pick_lbl = self.t("Kaydet...", "Save As...");
+                        let lbl_id = SharedString::from(format!("lbl-plug-save-{}", btn_id));
                         div()
                             .flex()
                             .flex_col()
                             .gap_1()
                             .child(
                                 Label::new(label)
+                                    .id(lbl_id)
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -487,18 +489,22 @@ impl MedCliApp {
                             )
                             .into_any_element()
                     }
-                    _ => div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            Label::new(label)
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(cx.theme().foreground),
-                        )
-                        .child(div().max_w(px(460.)).child(Input::new(input_ent).small()))
-                        .into_any_element(),
+                    _ => {
+                        let lbl_id = SharedString::from(format!("lbl-plug-{}", label));
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                Label::new(label)
+                                    .id(lbl_id)
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(cx.theme().foreground),
+                            )
+                            .child(div().max_w(px(460.)).child(Input::new(input_ent).small()))
+                            .into_any_element()
+                    }
                 };
                 param_rows.push(row);
             }

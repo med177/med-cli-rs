@@ -31,6 +31,15 @@ pub use tools::devtools_roadmap::{
     run_docker_ps, run_env_diff, run_fake, run_git_stats, run_http_snippet, BitsReport, CsvReport,
     EnvDiffReport, FakeKind, GitAuthorStat, GitStatsReport, ParsedCurl, SnippetLang,
 };
+pub use tools::editor::{
+    convert_line_endings, create_editor_dir, create_editor_file, decode_editor_bytes,
+    delete_editor_entry, detect_editor_language, detect_editor_language_label, detect_line_ending,
+    encode_editor_text, format_editor_content, format_editor_content_ex, is_ignored_editor_dir,
+    list_editor_dir, read_editor_file, rename_editor_entry, search_editor_files,
+    validate_entry_name, write_editor_file_atomic, write_editor_file_with_options, EditorEncoding,
+    EditorEntry, EditorFileContent, LineEnding, DEFAULT_IGNORED_DIRS,
+    DEFAULT_MAX_EDITOR_FILE_BYTES,
+};
 pub use tools::extras::{
     format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
     run_secrets_scan, run_tail_follow, run_tail_snapshot, PortProcessEntry, SecretFinding,
@@ -645,6 +654,10 @@ mod tests {
             vector: SavedVectorSettings::default(),
             presets: Vec::new(),
             open_tabs: Vec::new(),
+            recent_editor_dirs: vec!["/tmp/demo".to_string()],
+            last_editor_dir: Some("/tmp/demo".to_string()),
+            last_editor_files: vec!["/tmp/demo/main.rs".to_string()],
+            editor_font_size: Some(14.0),
         };
         save_gui_config_to(&cfg_path, &cfg)?;
         let loaded = load_gui_config_from(&cfg_path)?;

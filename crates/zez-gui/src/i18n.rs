@@ -30,6 +30,20 @@ impl Lang {
             Lang::En => en,
         }
     }
+
+    pub fn badge(self) -> &'static str {
+        match self {
+            Lang::Tr => "TUR",
+            Lang::En => "ENG",
+        }
+    }
+
+    pub fn toggle(self) -> Self {
+        match self {
+            Lang::Tr => Lang::En,
+            Lang::En => Lang::Tr,
+        }
+    }
 }
 
 /// Türkçe UI metnini aktif dile göre döndürür (`En` seçiliyse sözlükte varsa İngilizcesini verir).

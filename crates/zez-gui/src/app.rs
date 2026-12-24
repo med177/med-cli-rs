@@ -27,6 +27,15 @@ pub(crate) struct RagChatTurn {
     pub hits: Vec<RagSourceHit>,
 }
 
+/// `MedCliApp` (Araç Kutusu) tarafından üst `AppShell`'e iletilen mod geçiş olayları.
+#[derive(Clone, Debug)]
+pub(crate) enum ToolkitShellEvent {
+    OpenEditor,
+    OpenLauncher,
+}
+
+impl EventEmitter<ToolkitShellEvent> for MedCliApp {}
+
 pub(crate) struct MedCliApp {
     pub(crate) runtime: Arc<tokio::runtime::Runtime>,
     pub(crate) active_page: Page,
@@ -34,6 +43,10 @@ pub(crate) struct MedCliApp {
     pub(crate) lang: Lang,
     pub(crate) favorites: Vec<Page>,
     pub(crate) open_tabs: Vec<Page>,
+    pub(crate) recent_editor_dirs: Vec<String>,
+    pub(crate) last_editor_dir: Option<String>,
+    pub(crate) last_editor_files: Vec<String>,
+    pub(crate) editor_font_size: Option<f32>,
     pub(crate) presets: Vec<zez::SavedPreset>,
     pub(crate) preset_name: Entity<InputState>,
     pub(crate) cancel_flag: Arc<std::sync::atomic::AtomicBool>,
@@ -267,6 +280,10 @@ impl MedCliApp {
             .filter_map(|id| Page::from_id(id))
             .collect();
         let presets = saved.presets.clone();
+        let recent_editor_dirs = saved.recent_editor_dirs.clone();
+        let last_editor_dir = saved.last_editor_dir.clone();
+        let last_editor_files = saved.last_editor_files.clone();
+        let editor_font_size = saved.editor_font_size;
         let mut open_tabs: Vec<Page> = saved
             .open_tabs
             .iter()
@@ -382,6 +399,10 @@ impl MedCliApp {
             lang,
             favorites,
             open_tabs,
+            recent_editor_dirs,
+            last_editor_dir,
+            last_editor_files,
+            editor_font_size,
             presets,
             preset_name,
             cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -630,6 +651,10 @@ impl MedCliApp {
             vector: self.saved_vector_settings.clone(),
             presets: self.presets.clone(),
             open_tabs: self.open_tabs.iter().map(|p| p.id().to_string()).collect(),
+            recent_editor_dirs: self.recent_editor_dirs.clone(),
+            last_editor_dir: self.last_editor_dir.clone(),
+            last_editor_files: self.last_editor_files.clone(),
+            editor_font_size: self.editor_font_size,
         };
         // Disk yazmasını arka plan thread havuzuna taşı; UI donmasın.
         self.runtime.spawn_blocking(move || {
