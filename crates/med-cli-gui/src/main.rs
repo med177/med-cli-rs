@@ -74,7 +74,7 @@ pub(crate) enum OutputViewMode {
 const APP_ICON_ASSET: &str = "app-icon.png";
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/app-icon.png");
 
-/// `gpui_kit::assets::Assets` varsayılan ikonlarını koruyarak uygulama ikonunu gömer.
+/// `gpui_kit::assets::AllAssets` tam Lucide ikon setini koruyarak uygulama ikonunu gömer.
 struct AppAssets;
 
 impl AssetSource for AppAssets {
@@ -82,11 +82,11 @@ impl AssetSource for AppAssets {
         if path == APP_ICON_ASSET {
             return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
         }
-        gpui_kit::assets::Assets.load(path)
+        gpui_kit::assets::AllAssets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        let mut paths = gpui_kit::assets::AllAssets.list(path)?;
         if APP_ICON_ASSET.starts_with(path) && !paths.iter().any(|p| p.as_ref() == APP_ICON_ASSET) {
             paths.push(SharedString::from(APP_ICON_ASSET));
         }
@@ -1891,7 +1891,7 @@ impl MedCliApp {
             let show_divider = group_idx > 0;
             sidebar = sidebar.child(IconSidebarGroup::new(
                 "plugins",
-                IconName::Blocks,
+                IconName::Puzzle,
                 self.t("Eklentiler", "Plugins"),
                 plugin_count,
                 expanded,
