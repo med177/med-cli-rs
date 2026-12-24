@@ -73,7 +73,7 @@ impl MedCliApp {
                     Button::new("run-lookup")
                         .cursor_pointer()
                         .primary()
-                        .label("Sorgula")
+                        .label(self.tr_ui("Sorgula"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let code = this.lookup_code.read(cx).value().to_string();
                             match run_lookup(&code) {
@@ -118,7 +118,7 @@ impl MedCliApp {
                         Button::new("mac-format")
                             .cursor_pointer()
                             .primary()
-                            .label("Biçimlendir")
+                            .label(self.tr_ui("Biçimlendir"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let raw = this.mac_input.read(cx).value().to_string();
                                 match run_mac_format(&raw) {
@@ -135,7 +135,7 @@ impl MedCliApp {
                         Button::new("mac-gen")
                             .cursor_pointer()
                             .outline()
-                            .label("Rastgele MAC Üret")
+                            .label(self.tr_ui("Rastgele MAC Üret"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let count = this
                                     .mac_count
@@ -260,7 +260,7 @@ impl MedCliApp {
                         Button::new("crypto-hmac")
                             .cursor_pointer()
                             .primary()
-                            .label("HMAC-SHA256")
+                            .label(self.tr_ui("HMAC-SHA256"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let msg = this.crypto_input.read(cx).value().to_string();
                                 let sec = this.crypto_secret.read(cx).value().to_string();
@@ -272,7 +272,7 @@ impl MedCliApp {
                         Button::new("crypto-pbkdf2")
                             .cursor_pointer()
                             .outline()
-                            .label("PBKDF2 Türet")
+                            .label(self.tr_ui("PBKDF2 Türet"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let pw = this.crypto_input.read(cx).value().to_string();
                                 let salt = this.crypto_secret.read(cx).value().to_string();
@@ -295,7 +295,7 @@ impl MedCliApp {
                         Button::new("crypto-strength")
                             .cursor_pointer()
                             .outline()
-                            .label("Şifre Gücü Ölç")
+                            .label(self.tr_ui("Şifre Gücü Ölç"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let pw = this.crypto_input.read(cx).value().to_string();
                                 this.set_output(

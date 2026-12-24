@@ -560,6 +560,7 @@ mod tests {
         let cfg_path = temp_root.join("state.json");
         let cfg = GuiConfig {
             dark_mode: true,
+            language: "en".to_string(),
             favorites: vec!["Json".to_string(), "Subnet".to_string()],
             history: vec![SavedHistoryEntry {
                 tool_id: "Json".to_string(),

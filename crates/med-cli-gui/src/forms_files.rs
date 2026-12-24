@@ -28,7 +28,7 @@ impl MedCliApp {
                 div().flex().items_center().gap_2().child(
                     Checkbox::new("copy-recursive")
                         .cursor_pointer()
-                        .label("Dizinleri özyinelemeli kopyala (--recursive)")
+                        .label(self.tr_ui("Dizinleri özyinelemeli kopyala (--recursive)"))
                         .checked(self.copy_recursive)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             this.copy_recursive = *checked;
@@ -77,7 +77,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new("Algoritma")
+                                Label::new(self.tr_ui("Algoritma"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -111,7 +111,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new("Kaynak Türü")
+                                Label::new(self.tr_ui("Kaynak Türü"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -124,7 +124,7 @@ impl MedCliApp {
                                         let b = Button::new("hash-mode-file")
                                             .cursor_pointer()
                                             .small()
-                                            .label("Dosya")
+                                            .label(self.tr_ui("Dosya"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.hash_is_file = true;
                                                 cx.notify();
@@ -139,7 +139,7 @@ impl MedCliApp {
                                         let b = Button::new("hash-mode-text")
                                             .cursor_pointer()
                                             .small()
-                                            .label("Metin")
+                                            .label(self.tr_ui("Metin"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.hash_is_file = false;
                                                 cx.notify();
@@ -229,7 +229,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("search-case")
                     .cursor_pointer()
-                    .label("Büyük/küçük harf duyarlı")
+                    .label(self.tr_ui("Büyük/küçük harf duyarlı"))
                     .checked(self.search_case_sensitive)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.search_case_sensitive = *checked;
@@ -443,7 +443,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("rename-numbered")
                     .cursor_pointer()
-                    .label("Başa sıra numarası ekle (001_, 002_...)")
+                    .label(self.tr_ui("Başa sıra numarası ekle (001_, 002_...)"))
                     .checked(self.rename_numbered)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.rename_numbered = *checked;
@@ -464,7 +464,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label("Önizle (Dry-Run)")
+                            .label(self.tr_ui("Önizle (Dry-Run)"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_rename(false, window, cx);
@@ -478,7 +478,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label("Uygula")
+                            .label(self.tr_ui("Uygula"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_rename(true, window, cx);

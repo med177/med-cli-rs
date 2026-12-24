@@ -1,4 +1,5 @@
 mod cli_preview;
+mod i18n;
 mod forms_devtools;
 mod forms_devtools_more;
 mod forms_files;
@@ -42,6 +43,7 @@ use med_cli_rs::{
     SavedVectorSettings, SourceSummary, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL,
     DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
+use i18n::{ui_text, Lang};
 use page::Page;
 use tokio::sync::watch;
 
@@ -232,6 +234,7 @@ pub(crate) struct MedCliApp {
     pub(crate) runtime: Arc<tokio::runtime::Runtime>,
     pub(crate) active_page: Page,
     pub(crate) dark_mode: bool,
+    pub(crate) lang: Lang,
     pub(crate) favorites: Vec<Page>,
 
     // Sidebar arama, komut paleti ve geçmiş
@@ -436,6 +439,7 @@ impl MedCliApp {
 
         let saved = load_gui_config();
         let dark_mode = theme::sync_initial_theme(window, cx);
+        let lang = Lang::from_code(&saved.language);
         let favorites: Vec<Page> = saved
             .favorites
             .iter()
@@ -529,6 +533,7 @@ impl MedCliApp {
             runtime,
             active_page: initial_page,
             dark_mode,
+            lang,
             favorites,
             sidebar_filter,
             collapsed_groups: initial_collapsed,
@@ -720,9 +725,18 @@ impl MedCliApp {
         app
     }
 
+    pub(crate) fn t(&self, tr: &'static str, en: &'static str) -> &'static str {
+        self.lang.pick(tr, en)
+    }
+
+    pub(crate) fn tr_ui(&self, text: impl Into<SharedString>) -> SharedString {
+        ui_text(self.lang, text)
+    }
+
     pub(crate) fn persist_config(&self) {
         let cfg = GuiConfig {
             dark_mode: self.dark_mode,
+            language: self.lang.code().to_string(),
             favorites: self.favorites.iter().map(|p| p.id().to_string()).collect(),
             history: self
                 .history
@@ -945,7 +959,7 @@ impl MedCliApp {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.last_status = Some((false, "Panoya kopyalandı".into()));
+        self.last_status = Some((false, self.t("Panoya kopyalandı", "Copied to clipboard").into()));
         cx.notify();
     }
 
@@ -975,6 +989,31 @@ impl MedCliApp {
         cx.notify();
     }
 
+    fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lang == lang {
+            return;
+        }
+        self.lang = lang;
+        let filter_ph = lang.pick("Araç filtrele...", "Filter tools...");
+        let pal_ph = lang.pick(
+            "Araç adı veya açıklama yazın...",
+            "Type a tool name or description...",
+        );
+        self.sidebar_filter.update(cx, |st, cx| {
+            st.set_placeholder(filter_ph, window, cx);
+        });
+        self.palette_query.update(cx, |st, cx| {
+            st.set_placeholder(pal_ph, window, cx);
+        });
+        let win_title = lang.pick(
+            "med-cli-rs — 62 Araçlı Masaüstü Kutusu",
+            "med-cli-rs — 62-Tool Desktop Kit",
+        );
+        window.set_window_title(win_title);
+        self.persist_config();
+        cx.notify();
+    }
+
     fn toggle_theme(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.dark_mode = dark;
         Theme::change(
@@ -996,12 +1035,13 @@ impl MedCliApp {
         control: impl IntoElement,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let localized = self.tr_ui(label);
         div()
             .flex()
             .flex_col()
             .gap_1p5()
             .child(
-                Label::new(label)
+                Label::new(localized)
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground),
@@ -1019,6 +1059,14 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let target = state.clone();
+        let localized = self.tr_ui(label);
+        let load_lbl = self.t("Dosyadan Yükle...", "Load from File...");
+        let prompt_txt: SharedString = self
+            .t(
+                "Metin girdisi için dosya seçin",
+                "Select a file for text input",
+            )
+            .into();
         div()
             .flex()
             .flex_col()
@@ -1031,7 +1079,7 @@ impl MedCliApp {
                     .justify_between()
                     .gap_2()
                     .child(
-                        Label::new(label)
+                        Label::new(localized)
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -1041,13 +1089,13 @@ impl MedCliApp {
                             .cursor_pointer()
                             .outline()
                             .small()
-                            .label("Dosyadan Yükle...")
+                            .label(load_lbl)
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 let rx = cx.prompt_for_paths(PathPromptOptions {
                                     files: true,
                                     directories: false,
                                     multiple: false,
-                                    prompt: Some("Metin girdisi için dosya seçin".into()),
+                                    prompt: Some(prompt_txt.clone()),
                                 });
                                 let target = target.clone();
                                 cx.spawn_in(window, async move |this, cx| {
@@ -1108,17 +1156,19 @@ impl MedCliApp {
     ) -> impl IntoElement {
         let target = input_state.clone();
         let prompt_label: SharedString = if is_dir {
-            "Klasör seçin".into()
+            self.t("Klasör seçin", "Select folder").into()
         } else {
-            "Dosya seçin".into()
+            self.t("Dosya seçin", "Select file").into()
         };
+        let localized = self.tr_ui(label);
+        let browse_lbl = self.t("Seç...", "Browse...");
 
         div()
             .flex()
             .flex_col()
             .gap_1p5()
             .child(
-                Label::new(label)
+                Label::new(localized)
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground),
@@ -1135,7 +1185,7 @@ impl MedCliApp {
                         Button::new(btn_id.into())
                             .cursor_pointer()
                             .outline()
-                            .label("Seç...")
+                            .label(browse_lbl)
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 let rx = cx.prompt_for_paths(PathPromptOptions {
                                     files: !is_dir,
@@ -1163,7 +1213,7 @@ impl MedCliApp {
     }
 
     fn sidebar_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
-        SidebarMenuItem::new(page.sidebar_label())
+        SidebarMenuItem::new(page.sidebar_label_for(self.lang))
             .cursor_pointer()
             .active(self.active_page == page)
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1229,7 +1279,10 @@ impl MedCliApp {
                                         div()
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("62 Araçlı Masaüstü Kutusu"),
+                                            .child(self.t(
+                                                "62 Araçlı Masaüstü Kutusu",
+                                                "62-Tool Desktop Kit",
+                                            )),
                                     ),
                             )
                             .child(
@@ -1288,41 +1341,125 @@ impl MedCliApp {
                 ))
             };
 
-        sidebar = add_group(sidebar, "fav", IconName::Star, "Favoriler", fav_items, cx);
-        sidebar = add_group(sidebar, "net", IconName::Globe, "Ağ & Güvenlik", network_items, cx);
-        sidebar = add_group(sidebar, "files", IconName::Folder, "Dosya & Sistem", file_items, cx);
+        sidebar = add_group(
+            sidebar,
+            "fav",
+            IconName::Star,
+            self.t("Favoriler", "Favorites"),
+            fav_items,
+            cx,
+        );
+        sidebar = add_group(
+            sidebar,
+            "net",
+            IconName::Globe,
+            self.t("Ağ & Güvenlik", "Network & Security"),
+            network_items,
+            cx,
+        );
+        sidebar = add_group(
+            sidebar,
+            "files",
+            IconName::Folder,
+            self.t("Dosya & Sistem", "Files & System"),
+            file_items,
+            cx,
+        );
         sidebar = add_group(
             sidebar,
             "dev",
             IconName::SquareTerminal,
-            "Geliştirici Araçları",
+            self.t("Geliştirici Araçları", "Developer Tools"),
             dev_items,
             cx,
         );
-        sidebar = add_group(sidebar, "vec", IconName::Bot, "Vektör DB (RAG)", vector_items, cx);
+        sidebar = add_group(
+            sidebar,
+            "vec",
+            IconName::Bot,
+            self.t("Vektör DB (RAG)", "Vector DB (RAG)"),
+            vector_items,
+            cx,
+        );
+
+        let is_tr = self.lang == Lang::Tr;
+        let lang_tur_btn = Button::new("lang-tr-btn")
+            .cursor_pointer()
+            .small()
+            .label("TUR")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.set_language(Lang::Tr, window, cx);
+            }));
+        let lang_eng_btn = Button::new("lang-en-btn")
+            .cursor_pointer()
+            .small()
+            .label("ENG")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.set_language(Lang::En, window, cx);
+            }));
 
         sidebar.footer(
             SidebarFooter::new().child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap_2()
                     .w_full()
                     .px_2()
                     .py_1()
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(cx.theme().foreground)
-                            .child(if dark_mode { "Koyu Tema" } else { "Açık Tema" }),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().foreground)
+                                    .child(self.t("Dil", "Language")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(if is_tr {
+                                        lang_tur_btn.primary().into_any_element()
+                                    } else {
+                                        lang_tur_btn.outline().into_any_element()
+                                    })
+                                    .child(if !is_tr {
+                                        lang_eng_btn.primary().into_any_element()
+                                    } else {
+                                        lang_eng_btn.outline().into_any_element()
+                                    }),
+                            ),
                     )
                     .child(
-                        Switch::new("theme-switch")
-                            .cursor_pointer()
-                            .checked(dark_mode)
-                            .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                this.toggle_theme(*checked, window, cx);
-                            })),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().foreground)
+                                    .child(if dark_mode {
+                                        self.t("Koyu Tema", "Dark Theme")
+                                    } else {
+                                        self.t("Açık Tema", "Light Theme")
+                                    }),
+                            )
+                            .child(
+                                Switch::new("theme-switch")
+                                    .cursor_pointer()
+                                    .checked(dark_mode)
+                                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
+                                        this.toggle_theme(*checked, window, cx);
+                                    })),
+                            ),
                     ),
             ),
         )
@@ -1356,10 +1493,11 @@ impl MedCliApp {
                     .cursor_pointer()
                     .ghost()
                     .small()
-                    .label("Komutu Kopyala")
+                    .label(self.t("Komutu Kopyala", "Copy Command"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(preview_copy.clone()));
-                        this.last_status = Some((false, "CLI komutu kopyalandı".into()));
+                        let msg = this.t("CLI komutu kopyalandı", "CLI command copied");
+                        this.last_status = Some((false, msg.into()));
                         cx.notify();
                     })),
             )
@@ -1405,7 +1543,7 @@ impl MedCliApp {
                             .items_center()
                             .justify_between()
                             .child(
-                                Label::new("Komut Paleti (Ctrl+K)")
+                                Label::new(self.t("Komut Paleti (Ctrl+K)", "Command Palette (Ctrl+K)"))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD),
                             )
@@ -1414,7 +1552,7 @@ impl MedCliApp {
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label("Kapat (Esc)")
+                                    .label(self.t("Kapat (Esc)", "Close (Esc)"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.palette_open = false;
                                         cx.notify();
@@ -1429,7 +1567,11 @@ impl MedCliApp {
                             .gap_1()
                             .overflow_y_scrollbar()
                             .children(results.into_iter().map(|page| {
-                                let label = format!("{}  —  {}", page.title(), page.description());
+                                let label = format!(
+                                    "{}  —  {}",
+                                    page.title_for(self.lang),
+                                    page.description_for(self.lang)
+                                );
                                 Button::new(SharedString::from(format!("pal-{}", page.id())))
                                     .cursor_pointer()
                                     .ghost()
@@ -1732,7 +1874,11 @@ impl MedCliApp {
                 IconName::Columns2
             })
             .when(!is_compact, |btn| {
-                btn.label(if is_split { "Alt Alta" } else { "Yan Yana" })
+                btn.label(if is_split {
+                    self.t("Alt Alta", "Stacked")
+                } else {
+                    self.t("Yan Yana", "Side by Side")
+                })
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.split_layout = Some(!is_split);
@@ -1773,13 +1919,13 @@ impl MedCliApp {
                                 div()
                                     .text_2xl()
                                     .font_weight(FontWeight::BOLD)
-                                    .child(page.title()),
+                                    .child(page.title_for(self.lang)),
                             )
                             .child(
                                 div()
                                     .text_sm()
                                     .text_color(muted)
-                                    .child(page.description()),
+                                    .child(page.description_for(self.lang)),
                             ),
                     ),
             )
@@ -1812,11 +1958,15 @@ impl MedCliApp {
                             .outline()
                             .small()
                             .label(if is_fav {
-                                if is_compact { "★" } else { "★ Favoride" }
+                                if is_compact {
+                                    "★"
+                                } else {
+                                    self.t("★ Favoride", "★ Favorited")
+                                }
                             } else if is_compact {
                                 "☆"
                             } else {
-                                "☆ Favorile"
+                                self.t("☆ Favorile", "☆ Favorite")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_favorite(page, cx);
@@ -1933,7 +2083,7 @@ impl MedCliApp {
                 .border_color(cx.theme().border)
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .child(self.active_page.output_placeholder())
+                .child(self.active_page.output_placeholder_for(self.lang))
                 .into_any_element()
         } else if use_markdown {
             let md_view = div()
@@ -1995,7 +2145,7 @@ impl MedCliApp {
                             .items_center()
                             .gap_2()
                             .child(
-                                Label::new(self.active_page.output_title())
+                                Label::new(self.active_page.output_title_for(self.lang))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground),
@@ -2014,9 +2164,9 @@ impl MedCliApp {
                                     .ghost()
                                     .small()
                                     .label(if use_markdown {
-                                        "Ham Metin"
+                                        self.t("Ham Metin", "Raw Text")
                                     } else {
-                                        "Markdown"
+                                        self.t("Markdown", "Markdown")
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.output_markdown = Some(!use_markdown);
@@ -2028,7 +2178,11 @@ impl MedCliApp {
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label(format!("Geçmiş ({})", self.history.len()))
+                                    .label(format!(
+                                        "{} ({})",
+                                        self.t("Geçmiş", "History"),
+                                        self.history.len()
+                                    ))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.show_history = !this.show_history;
                                         cx.notify();
@@ -2039,7 +2193,7 @@ impl MedCliApp {
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label("Kopyala")
+                                    .label(self.t("Kopyala", "Copy"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.copy_output(cx);
                                     })),
@@ -2049,7 +2203,7 @@ impl MedCliApp {
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label("Temizle")
+                                    .label(self.t("Temizle", "Clear"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.clear_output(window, cx);
                                     })),
@@ -2078,7 +2232,7 @@ impl MedCliApp {
                             .cursor_pointer()
                             .outline()
                             .small()
-                            .label("Logu Dosyaya Kaydet")
+                            .label(self.t("Logu Dosyaya Kaydet", "Save Log to File"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_output(window, cx);
                             })),
@@ -2087,7 +2241,11 @@ impl MedCliApp {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("Öneri: {}", self.active_page.save_filename_hint())),
+                            .child(format!(
+                                "{}: {}",
+                                self.t("Öneri", "Hint"),
+                                self.active_page.save_filename_hint()
+                            )),
                     ),
             )
     }

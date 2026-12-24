@@ -32,7 +32,7 @@ impl MedCliApp {
                     Button::new("run-env")
                         .cursor_pointer()
                         .primary()
-                        .label("Kontrol Et")
+                        .label(self.tr_ui("Kontrol Et"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let file = this.env_file.read(cx).value().trim().to_string();
                             let ex = this.env_example.read(cx).value().trim().to_string();
@@ -64,7 +64,7 @@ impl MedCliApp {
                         Button::new("eol-detect")
                             .cursor_pointer()
                             .primary()
-                            .label("Tespit Et")
+                            .label(self.tr_ui("Tespit Et"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Detect) {
@@ -79,7 +79,7 @@ impl MedCliApp {
                         Button::new("eol-lf")
                             .cursor_pointer()
                             .outline()
-                            .label("LF Yap (Unix)")
+                            .label(self.tr_ui("LF Yap (Unix)"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Lf) {
@@ -94,7 +94,7 @@ impl MedCliApp {
                         Button::new("eol-crlf")
                             .cursor_pointer()
                             .outline()
-                            .label("CRLF Yap (Windows)")
+                            .label(self.tr_ui("CRLF Yap (Windows)"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Crlf) {
@@ -186,7 +186,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label("Böl (Split)")
+                            .label(self.tr_ui("Böl (Split)"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let src = this.split_source.read(cx).value().trim().to_string();
@@ -216,7 +216,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label("Birleştir (Join)")
+                            .label(self.tr_ui("Birleştir (Join)"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let src = this.split_source.read(cx).value().trim().to_string();
@@ -264,7 +264,7 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label("Süreçleri Listele")
+                        .label(self.tr_ui("Süreçleri Listele"))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let filter = this.ps_filter.read(cx).value().trim().to_string();
@@ -314,7 +314,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label("Tara (Dry-Run)")
+                            .label(self.tr_ui("Tara (Dry-Run)"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let dir = this.clean_dir.read(cx).value().trim().to_string();
@@ -336,7 +336,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label("Artıkları Sil")
+                            .label(self.tr_ui("Artıkları Sil"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let dir = this.clean_dir.read(cx).value().trim().to_string();
@@ -374,7 +374,7 @@ impl MedCliApp {
                         Button::new("clip-read")
                             .cursor_pointer()
                             .primary()
-                            .label("Panoyu Oku")
+                            .label(self.tr_ui("Panoyu Oku"))
                             .on_click(cx.listener(|this, _, window, cx| match run_clip_read() {
                                 Ok(out) => this.set_output(false, "Okundu", out, window, cx),
                                 Err(err) => {
@@ -386,7 +386,7 @@ impl MedCliApp {
                         Button::new("clip-write")
                             .cursor_pointer()
                             .outline()
-                            .label("Panoya Yaz")
+                            .label(self.tr_ui("Panoya Yaz"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.clip_text.read(cx).value().to_string();
                                 match run_clip_write(&t) {

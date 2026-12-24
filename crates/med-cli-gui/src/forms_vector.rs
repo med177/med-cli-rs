@@ -146,16 +146,19 @@ impl MedCliApp {
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(
-                    Label::new("Hızlı Kullanım Rehberi gizli (İndeksle → Kontrol Et → RAG Sohbet)")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
+                    Label::new(self.t(
+                        "Hızlı Kullanım Rehberi gizli (İndeksle → Kontrol Et → RAG Sohbet)",
+                        "Quick-Start Guide hidden (Ingest → Verify → RAG Chat)",
+                    ))
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
                 )
                 .child(
                     Button::new("vec-show-guide")
                         .cursor_pointer()
                         .ghost()
                         .small()
-                        .label("Rehberi Göster")
+                        .label(self.t("Rehberi Göster", "Show Guide"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.vec_show_guide = true;
                             cx.notify();
@@ -164,6 +167,7 @@ impl MedCliApp {
                 .into_any_element();
         }
 
+        let here_lbl = self.t("Buradasınız", "You are here");
         let step_row = |id: &'static str,
                         target: Page,
                         badge: &'static str,
@@ -175,7 +179,7 @@ impl MedCliApp {
             let btn = Button::new(id)
                 .cursor_pointer()
                 .small()
-                .label(if is_here { "Buradasınız" } else { btn_label })
+                .label(if is_here { here_lbl } else { btn_label })
                 .disabled(is_here)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.switch_page(target, window, cx);
@@ -207,25 +211,34 @@ impl MedCliApp {
             step_row(
                 "vec-guide-step1",
                 Page::VectorIngest,
-                "1) Kaynak Yükle:",
-                "Bir klasör (ör. ./notlar/, uzantı: md,txt) veya dosya seçin; 'Kaynak Adı' verip 'Klasörü İndeksle' ya da 'Metni Yükle (Ingest)' deyin. (Embedding: bge-m3)",
-                "İndeksle'ye Git",
+                self.t("1) Kaynak Yükle:", "1) Ingest Sources:"),
+                self.t(
+                    "Bir klasör (ör. ./notlar/, uzantı: md,txt) veya dosya seçin; 'Kaynak Adı' verip 'Klasörü İndeksle' ya da 'Metni Yükle (Ingest)' deyin. (Embedding: bge-m3)",
+                    "Select a folder (e.g. ./notes/, ext: md,txt) or file; set a 'Source Name' and click 'Index Folder' or 'Ingest Text'. (Embedding: bge-m3)",
+                ),
+                self.t("İndeksle'ye Git", "Go to Ingest"),
                 cx,
             ),
             step_row(
                 "vec-guide-step2",
                 Page::VectorManage,
-                "2) Kontrol Et:",
-                "'Koleksiyonları Listele' ve 'Yüklü Kaynakları Listele' ile dosyalarınızın kaç parça (chunk) olarak kaydedildiğini doğrulayın; eski dosyayı tek tıkla silin.",
-                "Kontrol Et",
+                self.t("2) Kontrol Et:", "2) Verify:"),
+                self.t(
+                    "'Koleksiyonları Listele' ve 'Yüklü Kaynakları Listele' ile dosyalarınızın kaç parça (chunk) olarak kaydedildiğini doğrulayın; eski dosyayı tek tıkla silin.",
+                    "Use 'List Collections' and 'List Indexed Sources' to verify chunk counts; remove outdated files in one click.",
+                ),
+                self.t("Kontrol Et", "Inspect"),
                 cx,
             ),
             step_row(
                 "vec-guide-step3",
                 Page::VectorChat,
-                "3) RAG Sohbet:",
-                "'Modelleri Yenile (Ollama)' ile modelinizi (ör. qwen2.5:7b) seçin, isterseniz bir kaynak filtreleyin ve sorunuzu yazıp 'Gönder (RAG Sor)' deyin. Örnek: \"Bu notlara göre restart sırası nedir?\"",
-                "Sohbete Git",
+                self.t("3) RAG Sohbet:", "3) RAG Chat:"),
+                self.t(
+                    "'Modelleri Yenile (Ollama)' ile modelinizi (ör. qwen2.5:7b) seçin, isterseniz bir kaynak filtreleyin ve sorunuzu yazıp 'Gönder (RAG Sor)' deyin. Örnek: \"Bu notlara göre restart sırası nedir?\"",
+                    "Click 'Refresh Models (Ollama)' to pick a model (e.g. qwen2.5:7b), optionally filter a source, type a question, and click 'Send (RAG Ask)'.",
+                ),
+                self.t("Sohbete Git", "Go to Chat"),
                 cx,
             ),
         ];
@@ -245,16 +258,19 @@ impl MedCliApp {
                     .justify_between()
                     .gap_2()
                     .child(
-                        Label::new("Örneklerle Vektör DB (RAG) Kullanım Rehberi")
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
+                        Label::new(self.t(
+                            "Örneklerle Vektör DB (RAG) Kullanım Rehberi",
+                            "Vector DB (RAG) Quick-Start Guide",
+                        ))
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
                         Button::new("vec-hide-guide")
                             .cursor_pointer()
                             .ghost()
                             .small()
-                            .label("Gizle")
+                            .label(self.t("Gizle", "Hide"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.vec_show_guide = false;
                                 cx.notify();
@@ -266,9 +282,10 @@ impl MedCliApp {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(
+                    .child(self.t(
                         "Ön koşul: Qdrant (varsayılan http://localhost:6333) ve OpenAI uyumlu embedding/chat sunucusu (ör. Ollama http://localhost:11434) çalışıyor olmalı. Ayarlarınız otomatik kaydedilir.",
-                    ),
+                        "Prerequisite: Qdrant (default http://localhost:6333) and an OpenAI-compatible embedding/chat server (e.g. Ollama http://localhost:11434) must be running. Settings are saved automatically.",
+                    )),
             )
             .into_any_element()
     }
@@ -457,7 +474,7 @@ impl MedCliApp {
         let all_btn = Button::new("vec-src-chip-all")
             .cursor_pointer()
             .small()
-            .label("Tümü")
+            .label(self.t("Tümü", "All"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.vec_source_filter = None;
                 cx.notify();
@@ -491,7 +508,7 @@ impl MedCliApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    Label::new("Kaynak filtresi:")
+                    Label::new(self.t("Kaynak filtresi:", "Source filter:"))
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
                 )
@@ -626,10 +643,13 @@ impl MedCliApp {
 
         let col_dd = self.render_string_dropdown(
             "vec-col-dd",
-            "Koleksiyon",
+            self.t("Koleksiyon", "Collection"),
             cur_col,
             cols,
-            "Önce 'Koleksiyonları Yenile' tıklayın",
+            self.t(
+                "Önce 'Koleksiyonları Yenile' tıklayın",
+                "Click 'Refresh Collections' first",
+            ),
             |this, val, window, cx| {
                 this.vec_collection.update(cx, |st, cx| {
                     st.set_value(val, window, cx);
@@ -640,10 +660,10 @@ impl MedCliApp {
         );
         let model_dd = self.render_string_dropdown(
             "vec-chat-model-dd",
-            "Sohbet Modeli",
+            self.t("Sohbet Modeli", "Chat Model"),
             cur_model,
             models,
-            "Önce 'Modelleri Yenile' tıklayın",
+            self.t("Önce 'Modelleri Yenile' tıklayın", "Click 'Refresh Models' first"),
             |this, val, window, cx| {
                 this.vec_chat_model.update(cx, |st, cx| {
                     st.set_value(val, window, cx);
@@ -665,7 +685,7 @@ impl MedCliApp {
                 cx,
             )))
             .child(div().w(px(86.)).child(self.form_field(
-                "Min Skor",
+                self.t("Min Skor", "Min Score"),
                 Input::new(&self.vec_min_score),
                 cx,
             )));
@@ -676,21 +696,21 @@ impl MedCliApp {
             .gap_2()
             .child(self.vec_btn(
                 "vec-refresh-cols",
-                "Koleksiyonları Yenile",
+                self.t("Koleksiyonları Yenile", "Refresh Collections"),
                 false,
                 Self::action_vec_refresh_collections,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-refresh-models",
-                "Modelleri Yenile (Ollama)",
+                self.t("Modelleri Yenile (Ollama)", "Refresh Models (Ollama)"),
                 false,
                 Self::action_vec_refresh_models,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-refresh-sources",
-                "Kaynakları Yenile",
+                self.t("Kaynakları Yenile", "Refresh Sources"),
                 false,
                 Self::action_vec_refresh_sources,
                 cx,
@@ -701,11 +721,10 @@ impl MedCliApp {
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .p_3()
-                .child(
-                    "Henüz sohbet mesajı yok. Bir soru yazıp 'Gönder (RAG Sor)' ile seçili \
-                     Qdrant koleksiyonundaki kaynakları kullanarak yerel/uzak AI modelden \
-                     kaynak atıflı yanıt alabilirsiniz.",
-                )
+                .child(self.t(
+                    "Henüz sohbet mesajı yok. Bir soru yazıp 'Gönder (RAG Sor)' ile seçili Qdrant koleksiyonundaki kaynakları kullanarak yerel/uzak AI modelden kaynak atıflı yanıt alabilirsiniz.",
+                    "No chat messages yet. Type a question and click 'Send (RAG Ask)' to query your selected Qdrant collection and get cited answers from your local/remote AI model.",
+                ))
                 .into_any_element()]
         } else {
             self.vec_chat_history
@@ -734,9 +753,9 @@ impl MedCliApp {
             .child(self.vec_btn(
                 "vec-rag-send",
                 if self.is_running {
-                    "Yanıt bekleniyor..."
+                    self.t("Yanıt bekleniyor...", "Waiting for reply...")
                 } else {
-                    "Gönder (RAG Sor)"
+                    self.t("Gönder (RAG Sor)", "Send (RAG Ask)")
                 },
                 true,
                 Self::action_vec_rag_ask,
@@ -744,21 +763,21 @@ impl MedCliApp {
             ))
             .child(self.vec_btn(
                 "vec-rag-context",
-                "Bağlamı Hazırla (Prompt)",
+                self.t("Bağlamı Hazırla (Prompt)", "Build Context (Prompt)"),
                 false,
                 Self::action_vec_rag_context_only,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-copy-context",
-                "Son Bağlamı Kopyala",
+                self.t("Son Bağlamı Kopyala", "Copy Last Context"),
                 false,
                 Self::action_vec_copy_last_context,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-clear-chat",
-                "Sohbeti Temizle",
+                self.t("Sohbeti Temizle", "Clear Chat"),
                 false,
                 Self::action_vec_clear_chat,
                 cx,
@@ -772,7 +791,10 @@ impl MedCliApp {
         rows.push(chat_box.into_any_element());
         rows.push(
             self.form_field(
-                "Soru (seçili kaynaklarla AI'ye sor)",
+                self.t(
+                    "Soru (seçili kaynaklarla AI'ye sor)",
+                    "Question (ask AI using selected sources)",
+                ),
                 Textarea::new(&self.vec_question).h(px(76.)),
                 cx,
             )
@@ -839,14 +861,14 @@ impl MedCliApp {
                 cx,
             )))
             .child(div().w(px(140.)).child(self.form_field(
-                "Koleksiyon",
+                self.t("Koleksiyon", "Collection"),
                 Input::new(&self.vec_collection),
                 cx,
             )))
             .child(div().w(px(185.)).child(embed_dd))
             .child(self.vec_btn(
                 "vec-ingest-refresh-models",
-                "Modelleri Yenile",
+                self.t("Modelleri Yenile", "Refresh Models"),
                 false,
                 Self::action_vec_refresh_models,
                 cx,
@@ -914,7 +936,7 @@ impl MedCliApp {
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .child(Label::new("Mesafe").text_sm())
+                    .child(Label::new(self.t("Mesafe", "Distance")).text_sm())
                     .child(div().flex().gap_1().children(dist_buttons)),
             )
             .child(
@@ -933,7 +955,10 @@ impl MedCliApp {
                                 cx.notify();
                             })),
                     )
-                    .child(Label::new("Eski kaynağı güncelle").text_xs()),
+                    .child(
+                        Label::new(self.t("Eski kaynağı güncelle", "Replace existing source"))
+                            .text_xs(),
+                    ),
             );
 
         let dir_row = div()
@@ -945,13 +970,16 @@ impl MedCliApp {
             .border_1()
             .border_color(cx.theme().border)
             .child(
-                Label::new("Toplu Klasör İndeksleme (target, node_modules, .git atlanır)")
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD),
+                Label::new(self.t(
+                    "Toplu Klasör İndeksleme (target, node_modules, .git atlanır)",
+                    "Batch Folder Indexing (skips target, node_modules, .git)",
+                ))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD),
             )
             .child(self.path_field(
                 "pick-vec-ingest-dir",
-                "Klasör Yolu",
+                self.t("Klasör Yolu", "Folder Path"),
                 &self.vec_ingest_dir,
                 true,
                 cx,
@@ -963,13 +991,13 @@ impl MedCliApp {
                     .items_end()
                     .gap_2()
                     .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                        "Uzantılar (virgülle)",
+                        self.t("Uzantılar (virgülle)", "Extensions (comma-separated)"),
                         Input::new(&self.vec_extensions),
                         cx,
                     )))
                     .child(self.vec_btn(
                         "vec-ingest-dir",
-                        "Klasörü İndeksle",
+                        self.t("Klasörü İndeksle", "Index Folder"),
                         true,
                         Self::action_vec_ingest_dir,
                         cx,
@@ -981,13 +1009,16 @@ impl MedCliApp {
             .flex_col()
             .gap_2()
             .child(self.form_field(
-                "Kaynak Adı (ör. mimari.md — güncelleme/filtre için)",
+                self.t(
+                    "Kaynak Adı (ör. mimari.md — güncelleme/filtre için)",
+                    "Source Name (e.g. architecture.md — for updates/filtering)",
+                ),
                 Input::new(&self.vec_ids),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-input",
-                "Metin (veya dosya yükle)",
+                self.t("Metin (veya dosya yükle)", "Text (or load from file)"),
                 &self.vec_input,
                 px(130.),
                 cx,
@@ -999,21 +1030,21 @@ impl MedCliApp {
                     .gap_2()
                     .child(self.vec_btn(
                         "vec-chunk",
-                        "Chunk Önizle (Çevrimdışı)",
+                        self.t("Chunk Önizle (Çevrimdışı)", "Preview Chunks (Offline)"),
                         false,
                         Self::action_vec_chunk,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-ingest",
-                        "Metni Yükle (Ingest)",
+                        self.t("Metni Yükle (Ingest)", "Ingest Text"),
                         true,
                         Self::action_vec_ingest,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-embed",
-                        "Sadece Embedding Üret",
+                        self.t("Sadece Embedding Üret", "Generate Embeddings Only"),
                         false,
                         Self::action_vec_embed,
                         cx,
@@ -1050,12 +1081,12 @@ impl MedCliApp {
                 cx,
             )))
             .child(div().w(px(160.)).child(self.form_field(
-                "Koleksiyon",
+                self.t("Koleksiyon", "Collection"),
                 Input::new(&self.vec_collection),
                 cx,
             )))
             .child(div().w(px(96.)).child(self.form_field(
-                "Boyut",
+                self.t("Boyut", "Size"),
                 Input::new(&self.vec_size),
                 cx,
             )));
@@ -1066,35 +1097,35 @@ impl MedCliApp {
             .gap_2()
             .child(self.vec_btn(
                 "vec-list-cols",
-                "Koleksiyonları Listele",
+                self.t("Koleksiyonları Listele", "List Collections"),
                 false,
                 Self::action_vec_list_collections,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-col-info",
-                "Bilgi",
+                self.t("Bilgi", "Info"),
                 false,
                 Self::action_vec_collection_info,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-create-col",
-                "Oluştur",
+                self.t("Oluştur", "Create"),
                 false,
                 Self::action_vec_create_collection,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-delete-col",
-                "Koleksiyon Sil",
+                self.t("Koleksiyon Sil", "Delete Collection"),
                 false,
                 Self::action_vec_delete_collection,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-list-sources",
-                "Yüklü Kaynakları Listele",
+                self.t("Yüklü Kaynakları Listele", "List Indexed Sources"),
                 true,
                 Self::action_vec_refresh_sources,
                 cx,
@@ -1106,7 +1137,10 @@ impl MedCliApp {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Henüz kaynak listesi alınmadı.")
+                    .child(self.t(
+                        "Henüz kaynak listesi alınmadı.",
+                        "Source list has not been fetched yet.",
+                    ))
                     .into_any_element(),
             );
         } else {
@@ -1139,7 +1173,7 @@ impl MedCliApp {
                                         .cursor_pointer()
                                         .ghost()
                                         .small()
-                                        .label("Sohbette Filtrele")
+                                        .label(self.t("Sohbette Filtrele", "Filter in Chat"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.vec_source_filter = Some(s_filter.clone());
                                             this.switch_page(Page::VectorChat, window, cx);
@@ -1150,7 +1184,7 @@ impl MedCliApp {
                                         .cursor_pointer()
                                         .outline()
                                         .small()
-                                        .label("Sil")
+                                        .label(self.t("Sil", "Delete"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.action_vec_delete_source_named(
                                                 s_del.clone(),
@@ -1174,7 +1208,7 @@ impl MedCliApp {
             .border_1()
             .border_color(cx.theme().border)
             .child(
-                Label::new("Koleksiyondaki Kaynaklar")
+                Label::new(self.t("Koleksiyondaki Kaynaklar", "Sources in Collection"))
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD),
             )
@@ -1185,18 +1219,21 @@ impl MedCliApp {
             .flex_col()
             .gap_2()
             .child(self.form_field(
-                "Nokta ID'leri (virgülle)",
+                self.t("Nokta ID'leri (virgülle)", "Point IDs (comma-separated)"),
                 Input::new(&self.vec_ids),
                 cx,
             ))
             .child(self.form_field(
-                "Qdrant Filtre JSON (opsiyonel)",
+                self.t("Qdrant Filtre JSON (opsiyonel)", "Qdrant Filter JSON (optional)"),
                 Input::new(&self.vec_filter),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-crud",
-                "Ham JSON / JSONL Nokta Verisi veya Vektör ([0.1, 0.2])",
+                self.t(
+                    "Ham JSON / JSONL Nokta Verisi veya Vektör ([0.1, 0.2])",
+                    "Raw JSON / JSONL Point Data or Vector ([0.1, 0.2])",
+                ),
                 &self.vec_input,
                 px(110.),
                 cx,
@@ -1223,14 +1260,14 @@ impl MedCliApp {
                     ))
                     .child(self.vec_btn(
                         "vec-search-vec",
-                        "Vektör Ara",
+                        self.t("Vektör Ara", "Vector Search"),
                         false,
                         Self::action_vec_search_vector,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-delete-pts",
-                        "Nokta Sil (ID)",
+                        self.t("Nokta Sil (ID)", "Delete Points (ID)"),
                         false,
                         Self::action_vec_delete_points,
                         cx,

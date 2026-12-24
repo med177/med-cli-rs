@@ -25,7 +25,7 @@ impl MedCliApp {
                     Button::new("run-url-parse")
                         .cursor_pointer()
                         .primary()
-                        .label("URL Ayrıştır")
+                        .label(self.tr_ui("URL Ayrıştır"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let raw = this.url_parse_input.read(cx).value().to_string();
                             match run_url_parse(&raw) {
@@ -128,7 +128,7 @@ impl MedCliApp {
                     Button::new("run-unit")
                         .cursor_pointer()
                         .primary()
-                        .label("Dönüştür")
+                        .label(self.tr_ui("Dönüştür"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let val_raw = this.unit_value.read(cx).value().trim().to_string();
                             let from = this.unit_from.read(cx).value().trim().to_string();
@@ -181,7 +181,7 @@ impl MedCliApp {
                     Button::new("run-gitignore")
                         .cursor_pointer()
                         .primary()
-                        .label(".gitignore Oluştur")
+                        .label(self.tr_ui(".gitignore Oluştur"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let raw = this.gitignore_templates.read(cx).value().to_string();
                             match run_gitignore(&raw) {

@@ -35,6 +35,7 @@ pub struct SavedVectorSettings {
 #[serde(default)]
 pub struct GuiConfig {
     pub dark_mode: bool,
+    pub language: String,
     pub favorites: Vec<String>,
     pub history: Vec<SavedHistoryEntry>,
     pub vector: SavedVectorSettings,

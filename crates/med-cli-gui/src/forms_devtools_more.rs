@@ -38,7 +38,7 @@ impl MedCliApp {
                     Button::new("run-jq")
                         .cursor_pointer()
                         .primary()
-                        .label("Sorgula")
+                        .label(self.tr_ui("Sorgula"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let j = this.jq_input.read(cx).value().to_string();
                             let q = this.jq_query.read(cx).value().to_string();
@@ -74,7 +74,7 @@ impl MedCliApp {
                         Button::new("sql-format")
                             .cursor_pointer()
                             .primary()
-                            .label("Formatla")
+                            .label(self.tr_ui("Formatla"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let s = this.sql_input.read(cx).value().to_string();
                                 this.set_output(
@@ -90,7 +90,7 @@ impl MedCliApp {
                         Button::new("sql-minify")
                             .cursor_pointer()
                             .outline()
-                            .label("Tek Satıra İndir")
+                            .label(self.tr_ui("Tek Satıra İndir"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let s = this.sql_input.read(cx).value().to_string();
                                 this.set_output(
@@ -122,7 +122,7 @@ impl MedCliApp {
                     Button::new("run-curl")
                         .cursor_pointer()
                         .primary()
-                        .label("Çevir")
+                        .label(self.tr_ui("Çevir"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let cmd = this.curl_input.read(cx).value().to_string();
                             match run_curl_parse(&cmd) {
@@ -181,7 +181,7 @@ impl MedCliApp {
                         Button::new("esc-do")
                             .cursor_pointer()
                             .primary()
-                            .label("Escape")
+                            .label(self.tr_ui("Escape"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.escape_input.read(cx).value().to_string();
                                 match run_escape(&t, this.escape_kind, false) {
@@ -196,7 +196,7 @@ impl MedCliApp {
                         Button::new("esc-undo")
                             .cursor_pointer()
                             .outline()
-                            .label("Unescape")
+                            .label(self.tr_ui("Unescape"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.escape_input.read(cx).value().to_string();
                                 match run_escape(&t, this.escape_kind, true) {
@@ -241,7 +241,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new("İşlemler")
+                        Label::new(self.tr_ui("İşlemler"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -284,7 +284,7 @@ impl MedCliApp {
                     Button::new("run-md")
                         .cursor_pointer()
                         .primary()
-                        .label("HTML'e Dönüştür")
+                        .label(self.tr_ui("HTML'e Dönüştür"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let md = this.md_input.read(cx).value().to_string();
                             this.set_output(
@@ -321,7 +321,7 @@ impl MedCliApp {
                         Button::new("jwts-sign")
                             .cursor_pointer()
                             .primary()
-                            .label("HS256 İmzala")
+                            .label(self.tr_ui("HS256 İmzala"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let payload = this.jwt_sign_input.read(cx).value().to_string();
                                 let secret = this.jwt_sign_secret.read(cx).value().to_string();
@@ -337,7 +337,7 @@ impl MedCliApp {
                         Button::new("jwts-verify")
                             .cursor_pointer()
                             .outline()
-                            .label("İmza Doğrula")
+                            .label(self.tr_ui("İmza Doğrula"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let tok = this.jwt_sign_input.read(cx).value().to_string();
                                 let secret = this.jwt_sign_secret.read(cx).value().to_string();
@@ -377,7 +377,7 @@ impl MedCliApp {
                     Button::new("run-chmod")
                         .cursor_pointer()
                         .primary()
-                        .label("Hesapla")
+                        .label(self.tr_ui("Hesapla"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let val = this.chmod_input.read(cx).value().to_string();
                             match run_chmod(&val) {
@@ -417,7 +417,7 @@ impl MedCliApp {
                     Button::new("run-semver")
                         .cursor_pointer()
                         .primary()
-                        .label("Karşılaştır")
+                        .label(self.tr_ui("Karşılaştır"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let a = this.semver_left.read(cx).value().to_string();
                             let b = this.semver_right.read(cx).value().to_string();
@@ -460,7 +460,7 @@ impl MedCliApp {
                     Button::new("run-hexdump")
                         .cursor_pointer()
                         .primary()
-                        .label("Görüntüle")
+                        .label(self.tr_ui("Görüntüle"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let file = this.hexdump_file.read(cx).value().trim().to_string();
                             let max_b = this

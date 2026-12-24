@@ -41,7 +41,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new("HTTP Metodu")
+                        Label::new(self.tr_ui("HTTP Metodu"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -273,7 +273,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new("Kayıt Türü")
+                        Label::new(self.tr_ui("Kayıt Türü"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -398,7 +398,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("ip-public")
                     .cursor_pointer()
-                    .label("Genel (Public) IP adresini de sorgula (api.ipify.org)")
+                    .label(self.tr_ui("Genel (Public) IP adresini de sorgula (api.ipify.org)"))
                     .checked(self.ip_include_public)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.ip_include_public = *checked;
@@ -442,7 +442,7 @@ impl MedCliApp {
                     Button::new("run-subnet")
                         .cursor_pointer()
                         .primary()
-                        .label("Hesapla")
+                        .label(self.tr_ui("Hesapla"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_subnet(window, cx);
                         })),
@@ -529,7 +529,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label("Sunucuyu Başlat")
+                            .label(self.tr_ui("Sunucuyu Başlat"))
                             .disabled(server_active)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_serve_start(window, cx);
@@ -543,7 +543,7 @@ impl MedCliApp {
                                 CursorStyle::Arrow
                             })
                             .outline()
-                            .label("Durdur")
+                            .label(self.tr_ui("Durdur"))
                             .disabled(!server_active)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_serve_stop(window, cx);
