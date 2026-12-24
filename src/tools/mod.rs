@@ -3,6 +3,7 @@ pub mod devtools;
 pub mod devtools_extra;
 pub mod devtools_more;
 pub mod devtools_plus;
+pub mod extras;
 pub mod files;
 pub mod files_extra;
 pub mod files_more;

@@ -22,7 +22,8 @@ pub enum Page {
     Probe,
     Ws,
     Crypto,
-    // Dosya & Sistem (16)
+    PortProc,
+    // Dosya & Sistem (17)
     Copy,
     Hash,
     Search,
@@ -39,7 +40,8 @@ pub enum Page {
     Ps,
     Clean,
     Clip,
-    // Geliştirici Araçları (22)
+    Secrets,
+    // Geliştirici Araçları (26)
     Json,
     Encode,
     Jwt,
@@ -73,7 +75,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const NETWORK_PAGES: [Page; 17] = [
+    pub const NETWORK_PAGES: [Page; 18] = [
         Page::Request,
         Page::Ping,
         Page::Port,
@@ -91,9 +93,10 @@ impl Page {
         Page::Probe,
         Page::Ws,
         Page::Crypto,
+        Page::PortProc,
     ];
 
-    pub const FILE_PAGES: [Page; 16] = [
+    pub const FILE_PAGES: [Page; 17] = [
         Page::Copy,
         Page::Hash,
         Page::Search,
@@ -110,6 +113,7 @@ impl Page {
         Page::Ps,
         Page::Clean,
         Page::Clip,
+        Page::Secrets,
     ];
 
     pub const DEVTOOLS_PAGES: [Page; 26] = [
@@ -180,6 +184,7 @@ impl Page {
             Page::Probe => "probe",
             Page::Ws => "ws",
             Page::Crypto => "crypto",
+            Page::PortProc => "port-proc",
             Page::Copy => "copy",
             Page::Hash => "hash",
             Page::Search => "search",
@@ -196,6 +201,7 @@ impl Page {
             Page::Ps => "ps",
             Page::Clean => "clean",
             Page::Clip => "clip",
+            Page::Secrets => "secrets",
             Page::Json => "json",
             Page::Encode => "encode",
             Page::Jwt => "jwt",
@@ -270,6 +276,7 @@ impl Page {
             Page::Probe => "Batch URL Probe",
             Page::Ws => "WebSocket Client",
             Page::Crypto => "HMAC / PBKDF2 / Password Strength",
+            Page::PortProc => "Port → Process & Kill",
             Page::Copy => "Copy File / Directory",
             Page::Hash => "Hash / Checksum",
             Page::Search => "File / Text Search",
@@ -286,6 +293,7 @@ impl Page {
             Page::Ps => "Running Processes",
             Page::Clean => "Artifact Cleaner",
             Page::Clip => "Clipboard",
+            Page::Secrets => "Secret Scanner",
             Page::Json => "JSON Tools",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Decoder",
@@ -340,6 +348,7 @@ impl Page {
             Page::Probe => "URL Probe",
             Page::Ws => "WebSocket",
             Page::Crypto => "HMAC & Strength",
+            Page::PortProc => "Port → Process",
             Page::Copy => "Copy",
             Page::Hash => "Hash / Checksum",
             Page::Search => "Search",
@@ -356,6 +365,7 @@ impl Page {
             Page::Ps => "Processes (ps)",
             Page::Clean => "Clean Artifacts",
             Page::Clip => "Clipboard",
+            Page::Secrets => "Secret Scanner",
             Page::Json => "JSON",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Decoder",
@@ -410,6 +420,7 @@ impl Page {
             Page::Probe => "Check status codes and latency for multiple URLs in batch.",
             Page::Ws => "Open a WebSocket (ws/wss) connection, send a message, and view the reply.",
             Page::Crypto => "Compute HMAC-SHA256, PBKDF2-HMAC-SHA256, or measure password entropy.",
+            Page::PortProc => "Find which process is using a TCP/UDP port and optionally terminate it (dry-run by default).",
             Page::Copy => "Copy a file or directory (with --recursive) to a destination.",
             Page::Hash => "Calculate and verify SHA-256 / MD5 checksums for files or text.",
             Page::Search => "Search a directory by file name and/or text content.",
@@ -426,6 +437,7 @@ impl Page {
             Page::Ps => "List and filter running processes by memory/CPU usage.",
             Page::Clean => "Scan or remove project artifacts like node_modules, target, and dist.",
             Page::Clip => "Read from or write text to the system clipboard.",
+            Page::Secrets => "Scan files or folders for leaked API keys, tokens, private keys, or hardcoded secrets (masked output).",
             Page::Json => "Format, minify, or validate JSON data.",
             Page::Encode => "Encode or decode Base64, Base64URL, or URL text.",
             Page::Jwt => "Decode JWT header, payload, and timestamps locally.",
@@ -480,6 +492,7 @@ impl Page {
             Page::Probe => "URL Health Report",
             Page::Ws => "WebSocket Messages",
             Page::Crypto => "Crypto Output",
+            Page::PortProc => "Port Process Output",
             Page::Copy => "Copy Result",
             Page::Hash => "Hash Digest",
             Page::Search => "Search Results",
@@ -496,6 +509,7 @@ impl Page {
             Page::Ps => "Process List",
             Page::Clean => "Clean Report",
             Page::Clip => "Clipboard Content",
+            Page::Secrets => "Secret Scan Report",
             Page::Json => "JSON Output",
             Page::Encode => "Converted Text",
             Page::Jwt => "Decoded JWT",
@@ -568,6 +582,7 @@ impl Page {
             Page::Probe => "Toplu URL Kontrolü",
             Page::Ws => "WebSocket İstemcisi",
             Page::Crypto => "HMAC / PBKDF2 / Şifre Gücü",
+            Page::PortProc => "Port → Süreç Bul & Kapat",
             Page::Copy => "Dosya Kopyala",
             Page::Hash => "Hash / Checksum",
             Page::Search => "Dosya / Metin Arama",
@@ -584,6 +599,7 @@ impl Page {
             Page::Ps => "Çalışan Süreçler",
             Page::Clean => "Proje Artık Temizleyici",
             Page::Clip => "Pano (Clipboard)",
+            Page::Secrets => "Gizli Bilgi Tarayıcı",
             Page::Json => "JSON Araçları",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Çözücü",
@@ -635,6 +651,7 @@ impl Page {
             Page::Probe => "URL Probe",
             Page::Ws => "WebSocket",
             Page::Crypto => "HMAC & Güç",
+            Page::PortProc => "Port → Süreç",
             Page::Copy => "Kopyala",
             Page::Hash => "Hash / Checksum",
             Page::Search => "Arama",
@@ -651,6 +668,7 @@ impl Page {
             Page::Ps => "Süreçler (ps)",
             Page::Clean => "Artık Temizle",
             Page::Clip => "Pano",
+            Page::Secrets => "Secret Tarayıcı",
             Page::Json => "JSON",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Çözücü",
@@ -703,6 +721,7 @@ impl Page {
             Page::Probe => IconName::RadioTower,
             Page::Ws => IconName::Cable,
             Page::Crypto => IconName::ShieldCheck,
+            Page::PortProc => IconName::Network,
             Page::Copy => IconName::Copy,
             Page::Hash => IconName::Hash,
             Page::Search => IconName::Search,
@@ -719,6 +738,7 @@ impl Page {
             Page::Ps => IconName::Activity,
             Page::Clean => IconName::Archive,
             Page::Clip => IconName::ClipboardCopy,
+            Page::Secrets => IconName::ShieldAlert,
             Page::Json => IconName::Braces,
             Page::Encode => IconName::Binary,
             Page::Jwt => IconName::KeyRound,
@@ -770,6 +790,7 @@ impl Page {
             Page::Probe => "Birden fazla URL'nin durum kodunu ve yanıt süresini toplu kontrol edin.",
             Page::Ws => "WebSocket (ws/wss) bağlantısı açıp mesaj gönderin ve yanıtı görüntüleyin.",
             Page::Crypto => "HMAC-SHA256, PBKDF2-HMAC-SHA256 üretin veya şifre entropisini ölçün.",
+            Page::PortProc => "Bir TCP/UDP portunu kullanan süreci bulun ve isterseniz güvenli şekilde sonlandırın (varsayılan dry-run).",
             Page::Copy => "Tek bir dosyayı veya --recursive seçeneğiyle bir dizini hedefe kopyalayın.",
             Page::Hash => "Dosya veya metnin SHA-256 / MD5 özetini hesaplayın ve doğrulayın.",
             Page::Search => "Bir dizinde dosya adı ve/veya içerik eşleşmesi arayın.",
@@ -786,6 +807,7 @@ impl Page {
             Page::Ps => "Çalışan süreçleri RAM/CPU kullanımına göre listeleyin ve filtreleyin.",
             Page::Clean => "Projelerdeki node_modules, target, dist gibi artık klasörleri tarayın veya temizleyin.",
             Page::Clip => "Sistem panosundaki metni okuyun veya yeni metin yazın.",
+            Page::Secrets => "Dosya veya klasörlerde unutulmuş API anahtarı, token, private key veya parolaları maskeli olarak tarayın.",
             Page::Json => "JSON verisini formatlayın, küçültün (minify) veya doğrulayın.",
             Page::Encode => "Metinleri Base64, Base64URL veya URL biçiminde kodlayın/çözün.",
             Page::Jwt => "JWT token'ın header, payload ve zaman bilgilerini yerel olarak inceleyin.",
@@ -837,6 +859,7 @@ impl Page {
             Page::Probe => "URL Sağlık Raporu",
             Page::Ws => "WebSocket Mesajları",
             Page::Crypto => "Kripto Çıktısı",
+            Page::PortProc => "Port Süreç Çıktısı",
             Page::Copy => "Kopyalama Sonucu",
             Page::Hash => "Hash Özeti",
             Page::Search => "Arama Sonuçları",
@@ -853,6 +876,7 @@ impl Page {
             Page::Ps => "Süreç Listesi",
             Page::Clean => "Temizlik Raporu",
             Page::Clip => "Pano İçeriği",
+            Page::Secrets => "Secret Tarama Raporu",
             Page::Json => "JSON Çıktısı",
             Page::Encode => "Dönüştürülmüş Metin",
             Page::Jwt => "Çözümlenmiş JWT",

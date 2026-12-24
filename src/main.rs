@@ -3,7 +3,8 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::{generate, Shell};
 use med_cli_rs::{
     format_bench_report, format_bytes, format_dedup_report, format_headers_report,
-    format_ip_report, format_rename_plan, format_subnet_report, format_tls_report,
+    format_ip_report, format_port_proc_report, format_rename_plan, format_secrets_report,
+    format_subnet_report, format_tls_report,
     resolve_text_or_file, run_archive,
     run_batch_rename, run_bench, run_cert_inspect, run_chmod, run_clean_scan, run_clip_read,
     run_clip_write, run_convert_color, run_convert_number, run_copy, run_cron_explain,
@@ -11,10 +12,13 @@ use med_cli_rs::{
     run_encode, run_env_check, run_eol, run_escape, run_format_convert, run_gen_password,
     run_gen_uuid, run_gitignore, run_hash_file, run_hash_text, run_headers_inspect,
     run_hexdump_file, run_hmac_sha256_hex, run_ip_info, run_join_files, run_jq, run_json,
-    run_jwt_decode, run_jwt_sign, run_jwt_verify, run_loc, run_lookup, run_mac_format,
+    run_jwt_decode, run_jwt_sign, run_jwt_verify, run_kill_pid, run_loc, run_lookup,
+    run_mac_format,
     run_mac_generate, run_markdown_to_html, run_mock, run_password_strength,
-    run_pbkdf2_sha256_hex, run_ping_with_callback, run_port_check, run_probe, run_ps, run_qr,
-    run_regex_test, run_request, run_search, run_semver_compare, run_serve, run_split_file,
+    run_pbkdf2_sha256_hex, run_ping_with_callback, run_port_check, run_port_proc_find, run_probe,
+    run_ps, run_qr,
+    run_regex_test, run_request, run_search, run_secrets_scan, run_semver_compare, run_serve,
+    run_split_file,
     run_sql_format, run_subnet, run_sysinfo, run_text_tool, run_time_from_datetime,
     run_time_from_timestamp, run_time_now, run_tls_check, run_unit_convert, run_url_parse,
     run_watch_polling, run_whois, run_ws_send, chunk_text_structured, embed_texts,
@@ -408,6 +412,23 @@ enum Commands {
         api_key: Option<String>,
         #[clap(subcommand)]
         target: Box<VectorTarget>,
+    },
+    Secrets {
+        #[clap(default_value = ".")]
+        path: String,
+        #[clap(short, long, default_value = "100")]
+        max_findings: usize,
+        #[clap(long)]
+        json: bool,
+    },
+    PortProc {
+        port: u16,
+        #[clap(long)]
+        kill_pid: Option<u32>,
+        #[clap(long)]
+        apply: bool,
+        #[clap(long)]
+        json: bool,
     },
     Completions {
         shell: Shell,
@@ -1016,6 +1037,35 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             target,
         } => {
             Box::pin(handle_vector_command(url, api_key, *target)).await?;
+        }
+        Commands::Secrets {
+            path,
+            max_findings,
+            json,
+        } => {
+            let report = run_secrets_scan(std::path::Path::new(&path), max_findings)?;
+            if json {
+                println!("{}", format_vector_pretty(&report)?);
+            } else {
+                println!("{}", format_secrets_report(&report));
+            }
+        }
+        Commands::PortProc {
+            port,
+            kill_pid,
+            apply,
+            json,
+        } => {
+            if let Some(pid) = kill_pid {
+                println!("{}", run_kill_pid(pid, apply)?);
+            } else {
+                let entries = run_port_proc_find(port)?;
+                if json {
+                    println!("{}", format_vector_pretty(&entries)?);
+                } else {
+                    println!("{}", format_port_proc_report(port, &entries));
+                }
+            }
         }
         Commands::Completions { shell } => {
             let mut cmd = Cli::command();

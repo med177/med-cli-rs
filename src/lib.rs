@@ -53,18 +53,24 @@ pub use tools::network_more::{
     run_mac_format, run_mac_generate, run_password_strength, run_pbkdf2_sha256_hex, run_probe,
     run_ws_send, BenchReport,
 };
+pub use tools::extras::{
+    format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
+    run_secrets_scan, PortProcessEntry, SecretFinding, SecretScanReport,
+};
 pub use tools::vector::{
-    build_source_filter, chat_complete, chunk_text, chunk_text_structured, cosine_similarity,
-    deterministic_uuid_from_seed, embed_texts, estimate_chunk_stats, extract_rag_hits,
-    format_chunks_jsonl, format_vector_json, format_vector_pretty, is_valid_uuid,
+    build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
+    cosine_similarity, deterministic_uuid_from_seed, embed_texts, estimate_chunk_stats,
+    extract_rag_hits, format_chunks_jsonl, format_vector_json, format_vector_pretty, is_valid_uuid,
     list_openai_models, normalize_chat_url, normalize_embeddings_url, normalize_markdown_display,
     normalize_models_url,
     normalize_qdrant_url, parse_float_vector, parse_points_input, parse_single_vector_id,
+    parse_sse_chat_delta,
     parse_vector_ids, qdrant_collection_exists, qdrant_collection_info, qdrant_create_collection,
     qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
     qdrant_ingest_dir, qdrant_ingest_text, qdrant_ingest_text_ex, qdrant_list_collection_names,
     qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
-    qdrant_search_text, qdrant_upsert_points, rag_ask, rag_build_context, rag_build_prompt,
+    qdrant_search_text, qdrant_upsert_points, rag_ask, rag_ask_stream, rag_build_context,
+    rag_build_prompt,
     ChatConfig, ChatMessage, ChunkStats, DirIngestReport, EmbeddingConfig, IngestReport,
     QdrantConfig, RagAnswer, RagSourceHit, SourceSummary, TextChunk, VectorDistance, VectorId,
     VectorPoint, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
@@ -809,6 +815,44 @@ mod tests {
         let legacy: GuiConfig = serde_json::from_str(r#"{"dark_mode":true,"favorites":[],"history":[]}"#)?;
         assert!(legacy.dark_mode);
         assert!(legacy.vector.qdrant_url.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sse_delta_parsing_works() {
+        assert_eq!(parse_sse_chat_delta(""), None);
+        assert_eq!(parse_sse_chat_delta(": keep-alive"), None);
+        assert_eq!(parse_sse_chat_delta("data: [DONE]"), None);
+        assert_eq!(
+            parse_sse_chat_delta(r#"data: {"choices":[{"delta":{"content":"Merhaba"}}]}"#),
+            Some("Merhaba".to_string())
+        );
+        assert_eq!(
+            parse_sse_chat_delta(r#"data: {"choices":[{"delta":{}}]}"#),
+            None
+        );
+        assert_eq!(
+            parse_sse_chat_delta(r#"data: {"choices":[{"message":{"content":"Tam yanıt"}}]}"#),
+            Some("Tam yanıt".to_string())
+        );
+    }
+
+    #[test]
+    fn secrets_scan_detects_and_masks() -> Result<()> {
+        let temp_root = unique_temp_dir("secrets");
+        fs::create_dir_all(&temp_root)?;
+        let f = temp_root.join("sample.env");
+        fs::write(
+            &f,
+            "AWS_KEY=AKIAIOSFODNN7EXAMPLE\nPASSWORD=\"your_placeholder_here\"\nREAL_TOKEN=\"super_secret_prod_987654\"\n",
+        )?;
+        let report = run_secrets_scan(&temp_root, 50)?;
+        assert_eq!(report.scanned_files, 1);
+        assert!(report.findings.iter().any(|x| x.rule == "AWS Access Key"));
+        assert!(report.findings.iter().all(|x| !x.masked_match.contains("super_secret_prod_987654")));
+        let formatted = format_secrets_report(&report);
+        assert!(formatted.contains("AWS Access Key"));
+        fs::remove_dir_all(&temp_root)?;
         Ok(())
     }
 }

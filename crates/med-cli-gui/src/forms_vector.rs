@@ -21,7 +21,7 @@ use med_cli_rs::{
     qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
     qdrant_ingest_dir, qdrant_ingest_text_ex, qdrant_list_collection_names,
     qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
-    qdrant_upsert_points, rag_ask, ChatConfig, ChatMessage, EmbeddingConfig, QdrantConfig,
+    qdrant_upsert_points, rag_ask_stream, ChatConfig, ChatMessage, EmbeddingConfig, QdrantConfig,
     VectorDistance,
 };
 
@@ -1571,60 +1571,203 @@ impl MedCliApp {
         cx.notify();
 
         let runtime = self.runtime.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    runtime.block_on(rag_ask(
-                        &qcfg,
-                        &ecfg,
-                        ccfg.as_ref(),
-                        &col,
-                        &question,
-                        limit,
-                        min_score,
-                        src_filter.as_deref(),
-                        &history,
-                    ))
-                })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| match res {
-                Ok(ans) => {
-                    this.vec_last_context = ans.context_markdown.clone();
-                    this.vec_chat_history.push(RagChatTurn {
-                        is_user: false,
-                        text: ans.answer.clone(),
-                        model: ans.model.clone(),
-                        elapsed_ms: Some(ans.elapsed_ms),
-                        hits: ans.hits.clone(),
-                    });
-                    let out = format!(
-                        "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
-                        ans.answer,
-                        ans.hits.len(),
-                        ans.elapsed_ms,
-                        ans.context_markdown
-                    );
-                    this.set_output_for_page(
+        if call_llm {
+            let model_name = ccfg.as_ref().map(|c| c.model.clone());
+            self.vec_chat_history.push(RagChatTurn {
+                is_user: false,
+                text: String::new(),
+                model: model_name,
+                elapsed_ms: None,
+                hits: Vec::new(),
+            });
+            let assistant_idx = self.vec_chat_history.len() - 1;
+            cx.notify();
+
+            enum StreamEvt {
+                Context {
+                    hits: Vec<med_cli_rs::RagSourceHit>,
+                    context_markdown: String,
+                },
+                Delta(String),
+                Done(anyhow::Result<med_cli_rs::RagAnswer>),
+            }
+
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<StreamEvt>();
+            let bg_runtime = runtime.clone();
+            std::thread::spawn(move || {
+                let tx_ctx = tx.clone();
+                let tx_delta = tx.clone();
+                let res = bg_runtime.block_on(rag_ask_stream(
+                    &qcfg,
+                    &ecfg,
+                    ccfg.as_ref(),
+                    &col,
+                    &question,
+                    limit,
+                    min_score,
+                    src_filter.as_deref(),
+                    &history,
+                    move |hits, ctx_md| {
+                        let _ = tx_ctx.send(StreamEvt::Context {
+                            hits: hits.to_vec(),
+                            context_markdown: ctx_md.to_string(),
+                        });
+                    },
+                    move |delta| {
+                        let _ = tx_delta.send(StreamEvt::Delta(delta.to_string()));
+                    },
+                ));
+                let _ = tx.send(StreamEvt::Done(res));
+            });
+
+            cx.spawn_in(window, async move |this, cx| {
+                let mut streamed_text = String::new();
+                while let Some(evt) = rx.recv().await {
+                    let keep_going = match evt {
+                        StreamEvt::Context {
+                            hits,
+                            context_markdown,
+                        } => {
+                            let _ = this.update_in(cx, |this, _, cx| {
+                                this.vec_last_context = context_markdown;
+                                if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx) {
+                                    turn.hits = hits;
+                                }
+                                this.last_status = Some((
+                                    false,
+                                    this.t("Yanıt akıyor...", "Streaming answer...").into(),
+                                ));
+                                cx.notify();
+                            });
+                            true
+                        }
+                        StreamEvt::Delta(delta) => {
+                            streamed_text.push_str(&delta);
+                            let snap = streamed_text.clone();
+                            let _ = this.update_in(cx, |this, window, cx| {
+                                if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx) {
+                                    turn.text = snap.clone();
+                                }
+                                if this.active_page == target_page {
+                                    this.output_state.update(cx, |st, cx| {
+                                        st.set_value(snap, window, cx);
+                                    });
+                                }
+                                cx.notify();
+                            });
+                            true
+                        }
+                        StreamEvt::Done(res) => {
+                            let _ = this.update_in(cx, |this, window, cx| match res {
+                                Ok(ans) => {
+                                    this.vec_last_context = ans.context_markdown.clone();
+                                    if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx)
+                                    {
+                                        turn.text = ans.answer.clone();
+                                        turn.model = ans.model.clone();
+                                        turn.elapsed_ms = Some(ans.elapsed_ms);
+                                        turn.hits = ans.hits.clone();
+                                    }
+                                    let out = format!(
+                                        "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
+                                        ans.answer,
+                                        ans.hits.len(),
+                                        ans.elapsed_ms,
+                                        ans.context_markdown
+                                    );
+                                    this.set_output_for_page(
+                                        target_page,
+                                        false,
+                                        "RAG Yanıtı",
+                                        out,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                Err(err) => {
+                                    if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx)
+                                    {
+                                        if turn.text.is_empty() {
+                                            turn.text = format!("Hata: {}", err);
+                                        }
+                                    }
+                                    this.set_output_for_page(
+                                        target_page,
+                                        true,
+                                        "RAG Hatası",
+                                        err.to_string(),
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            });
+                            false
+                        }
+                    };
+                    if !keep_going {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        } else {
+            cx.spawn_in(window, async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        runtime.block_on(rag_ask_stream(
+                            &qcfg,
+                            &ecfg,
+                            None,
+                            &col,
+                            &question,
+                            limit,
+                            min_score,
+                            src_filter.as_deref(),
+                            &history,
+                            |_, _| {},
+                            |_| {},
+                        ))
+                    })
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| match res {
+                    Ok(ans) => {
+                        this.vec_last_context = ans.context_markdown.clone();
+                        this.vec_chat_history.push(RagChatTurn {
+                            is_user: false,
+                            text: ans.answer.clone(),
+                            model: ans.model.clone(),
+                            elapsed_ms: Some(ans.elapsed_ms),
+                            hits: ans.hits.clone(),
+                        });
+                        let out = format!(
+                            "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
+                            ans.answer,
+                            ans.hits.len(),
+                            ans.elapsed_ms,
+                            ans.context_markdown
+                        );
+                        this.set_output_for_page(
+                            target_page,
+                            false,
+                            "Prompt Hazır",
+                            out,
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(err) => this.set_output_for_page(
                         target_page,
-                        false,
-                        if call_llm { "RAG Yanıtı" } else { "Prompt Hazır" },
-                        out,
+                        true,
+                        "RAG Hatası",
+                        err.to_string(),
                         window,
                         cx,
-                    );
-                }
-                Err(err) => this.set_output_for_page(
-                    target_page,
-                    true,
-                    "RAG Hatası",
-                    err.to_string(),
-                    window,
-                    cx,
-                ),
-            });
-        })
-        .detach();
+                    ),
+                });
+            })
+            .detach();
+        }
     }
 
     fn action_vec_copy_last_context(&mut self, _window: &mut Window, cx: &mut Context<Self>) {

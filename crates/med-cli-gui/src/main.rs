@@ -2,6 +2,7 @@ mod cli_preview;
 mod i18n;
 mod forms_devtools;
 mod forms_devtools_more;
+mod forms_extras;
 mod forms_files;
 mod forms_files_more;
 mod forms_network;
@@ -437,6 +438,12 @@ pub(crate) struct MedCliApp {
     pub(crate) vec_last_context: String,
     pub(crate) saved_vector_settings: SavedVectorSettings,
 
+    // Yeni pratik araçlar (Port-Proc & Secret Tarayıcı)
+    pub(crate) pp_port: Entity<InputState>,
+    pub(crate) pp_kill_pid: Entity<InputState>,
+    pub(crate) secrets_path: Entity<InputState>,
+    pub(crate) secrets_max: Entity<InputState>,
+
     // Çıktı ve çalışma durumu
     pub(crate) is_running: bool,
     pub(crate) last_status: Option<(bool, SharedString)>,
@@ -743,6 +750,11 @@ impl MedCliApp {
             vec_last_context: String::new(),
             saved_vector_settings,
 
+            pp_port: inp("3000", "8080", window, cx),
+            pp_kill_pid: inp("Opsiyonel PID", "", window, cx),
+            secrets_path: inp(".", ".", window, cx),
+            secrets_max: inp("100", "100", window, cx),
+
             is_running: false,
             last_status: None,
             last_output_path: None,
@@ -756,8 +768,8 @@ impl MedCliApp {
         if lang == Lang::En {
             app.apply_language_placeholders(lang, window, cx);
             window.set_window_title(lang.pick(
-                "med-cli-rs — 62 Araçlı Masaüstü Kutusu",
-                "med-cli-rs — 62-Tool Desktop Kit",
+                "med-cli-rs — 64 Araçlı Masaüstü Kutusu",
+                "med-cli-rs — 64-Tool Desktop Kit",
             ));
         }
         if matches!(
@@ -1167,6 +1179,7 @@ impl MedCliApp {
             Page::Hexdump => set_input(&self.hexdump_file, path_str.clone(), window, cx),
             Page::Cert => set_input(&self.cert_file, path_str.clone(), window, cx),
             Page::Env => set_input(&self.env_file, path_str.clone(), window, cx),
+            Page::Secrets => set_input(&self.secrets_path, path_str.clone(), window, cx),
             Page::Json => handled = load_text(&self.json_input, first, window, cx),
             Page::Format => handled = load_text(&self.format_input, first, window, cx),
             Page::Jq => handled = load_text(&self.jq_input, first, window, cx),
@@ -1363,6 +1376,7 @@ impl MedCliApp {
             window,
             cx,
         );
+        set_in(&self.pp_kill_pid, "Opsiyonel PID", "Optional PID", window, cx);
     }
 
     fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {
@@ -1372,8 +1386,8 @@ impl MedCliApp {
         self.lang = lang;
         self.apply_language_placeholders(lang, window, cx);
         let win_title = lang.pick(
-            "med-cli-rs — 62 Araçlı Masaüstü Kutusu",
-            "med-cli-rs — 62-Tool Desktop Kit",
+            "med-cli-rs — 64 Araçlı Masaüstü Kutusu",
+            "med-cli-rs — 64-Tool Desktop Kit",
         );
         window.set_window_title(win_title);
         self.persist_config();
@@ -1646,8 +1660,8 @@ impl MedCliApp {
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
                                             .child(self.t(
-                                                "62 Araçlı Masaüstü Kutusu",
-                                                "62-Tool Desktop Kit",
+                                                "64 Araçlı Masaüstü Kutusu",
+                                                "64-Tool Desktop Kit",
                                             )),
                                     ),
                             )
@@ -2876,6 +2890,7 @@ impl Render for MedCliApp {
             Page::Probe => self.render_probe_form(cx).into_any_element(),
             Page::Ws => self.render_ws_form(cx).into_any_element(),
             Page::Crypto => self.render_crypto_form(cx).into_any_element(),
+            Page::PortProc => self.render_port_proc_form(cx),
             Page::Copy => self.render_copy_form(cx).into_any_element(),
             Page::Hash => self.render_hash_form(cx).into_any_element(),
             Page::Search => self.render_search_form(cx).into_any_element(),
@@ -2892,6 +2907,7 @@ impl Render for MedCliApp {
             Page::Ps => self.render_ps_form(cx).into_any_element(),
             Page::Clean => self.render_clean_form(cx).into_any_element(),
             Page::Clip => self.render_clip_form(cx).into_any_element(),
+            Page::Secrets => self.render_secrets_form(cx),
             Page::Json => self.render_json_form(cx).into_any_element(),
             Page::Encode => self.render_encode_form(cx).into_any_element(),
             Page::Jwt => self.render_jwt_form(cx).into_any_element(),
@@ -3089,7 +3105,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(480.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("med-cli-rs — 62 Araçlı Masaüstü Kutusu".into()),
+                    title: Some("med-cli-rs — 64 Araçlı Masaüstü Kutusu".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

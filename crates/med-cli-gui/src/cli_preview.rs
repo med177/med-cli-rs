@@ -365,6 +365,24 @@ impl MedCliApp {
                 q(&self.vec_qdrant_url.read(cx).value()),
                 q(&self.vec_collection.read(cx).value())
             ),
+            Page::PortProc => {
+                let port = self.pp_port.read(cx).value();
+                let pid = self.pp_kill_pid.read(cx).value();
+                if !pid.trim().is_empty() {
+                    format!(
+                        "med-cli-rs port-proc {} --kill-pid {}",
+                        port.trim(),
+                        pid.trim()
+                    )
+                } else {
+                    format!("med-cli-rs port-proc {}", port.trim())
+                }
+            }
+            Page::Secrets => format!(
+                "med-cli-rs secrets {} --max-findings {}",
+                q(&self.secrets_path.read(cx).value()),
+                self.secrets_max.read(cx).value().trim()
+            ),
         }
     }
 }

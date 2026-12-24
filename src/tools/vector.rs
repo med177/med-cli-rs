@@ -1369,6 +1369,130 @@ pub async fn chat_complete(cfg: &ChatConfig, messages: &[ChatMessage]) -> Result
     Ok(content.trim().to_string())
 }
 
+/// OpenAI uyumlu SSE (`data: {...}`) satırından metin parçasını (`delta.content`) ayıklar.
+pub fn parse_sse_chat_delta(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(':') {
+        return None;
+    }
+    let payload = trimmed.strip_prefix("data:")?.trim();
+    if payload.is_empty() || payload == "[DONE]" {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(payload).ok()?;
+    let choice = parsed
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())?;
+    choice
+        .get("delta")
+        .and_then(|d| d.get("content"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            choice
+                .get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_str)
+        })
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+/// OpenAI uyumlu `/v1/chat/completions` ile akışlı (`stream: true`) sohbet yanıtı üretir.
+/// Sunucu SSE yerine düz JSON döndürürse de otomatik olarak yanıtı ayıklar.
+pub async fn chat_complete_stream<F>(
+    cfg: &ChatConfig,
+    messages: &[ChatMessage],
+    mut on_delta: F,
+) -> Result<String>
+where
+    F: FnMut(&str) + Send,
+{
+    if messages.is_empty() {
+        bail!("En az bir sohbet mesajı gereklidir.");
+    }
+    let client = build_client(cfg.timeout_secs)?;
+    let mut req = client.post(&cfg.endpoint_url).json(&json!({
+        "model": cfg.model,
+        "messages": messages,
+        "temperature": cfg.temperature,
+        "stream": true
+    }));
+    if let Some(key) = &cfg.api_key {
+        req = req.bearer_auth(key);
+    }
+    let mut resp = req
+        .send()
+        .await
+        .with_context(|| format!("Chat API'ye bağlanılamadı: {}", cfg.endpoint_url))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let err_text = resp.text().await.unwrap_or_default();
+        bail!(
+            "Chat API hatası (HTTP {}): {}",
+            status.as_u16(),
+            err_text.trim()
+        );
+    }
+
+    let mut buffer = String::new();
+    let mut raw_fallback = String::new();
+    let mut full = String::new();
+    let mut saw_sse = false;
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .with_context(|| format!("Chat akış yanıtı okunamadı: {}", cfg.endpoint_url))?
+    {
+        let piece = String::from_utf8_lossy(&chunk);
+        if !saw_sse && raw_fallback.len() < 128 * 1024 {
+            raw_fallback.push_str(&piece);
+        }
+        buffer.push_str(&piece);
+        while let Some(nl) = buffer.find('\n') {
+            let line = buffer[..nl].to_string();
+            buffer.drain(..=nl);
+            if line.trim_start().starts_with("data:") {
+                saw_sse = true;
+            }
+            if let Some(delta) = parse_sse_chat_delta(&line) {
+                full.push_str(&delta);
+                on_delta(&delta);
+            }
+        }
+    }
+
+    if !buffer.trim().is_empty() {
+        if buffer.trim_start().starts_with("data:") {
+            saw_sse = true;
+        }
+        if let Some(delta) = parse_sse_chat_delta(&buffer) {
+            full.push_str(&delta);
+            on_delta(&delta);
+        }
+    }
+
+    if !saw_sse && full.is_empty() && !raw_fallback.trim().is_empty() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(&raw_fallback) {
+            if let Some(content) = parsed
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(|c| c.get("message"))
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_str)
+            {
+                let trimmed = content.trim().to_string();
+                on_delta(&trimmed);
+                return Ok(trimmed);
+            }
+        }
+    }
+
+    Ok(full.trim().to_string())
+}
+
 /// Qdrant'taki koleksiyon adlarını düz liste olarak döndürür.
 pub async fn qdrant_list_collection_names(cfg: &QdrantConfig) -> Result<Vec<String>> {
     let val = qdrant_list_collections(cfg).await?;
@@ -1869,6 +1993,83 @@ pub async fn rag_ask(
             content: format!("### Kaynaklar\n{}\n\n### Soru\n{}", context_markdown, q),
         });
         let reply = chat_complete(chat_cfg, &messages).await?;
+        (reply, Some(chat_cfg.model.clone()))
+    } else {
+        (rag_build_prompt(q, &hits), None)
+    };
+
+    Ok(RagAnswer {
+        question: q.to_string(),
+        answer,
+        context_markdown,
+        model,
+        elapsed_ms: start.elapsed().as_millis(),
+        hits,
+    })
+}
+
+/// Akışlı (`stream: true`) RAG soru-cevap akışı.
+/// Kaynaklar bulunduğunda `on_context`, LLM her parça ürettiğinde `on_delta` çağrılır.
+#[allow(clippy::too_many_arguments)]
+pub async fn rag_ask_stream<C, D>(
+    qcfg: &QdrantConfig,
+    ecfg: &EmbeddingConfig,
+    ccfg: Option<&ChatConfig>,
+    collection: &str,
+    question: &str,
+    limit: usize,
+    min_score: f32,
+    source_filter: Option<&str>,
+    history: &[ChatMessage],
+    mut on_context: C,
+    on_delta: D,
+) -> Result<RagAnswer>
+where
+    C: FnMut(&[RagSourceHit], &str) + Send,
+    D: FnMut(&str) + Send,
+{
+    let q = question.trim();
+    if q.is_empty() {
+        bail!("Soru boş olamaz.");
+    }
+    let start = Instant::now();
+    let filter_str = source_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| build_source_filter(s).to_string());
+
+    let raw_search = qdrant_search_text(
+        qcfg,
+        ecfg,
+        collection,
+        q,
+        limit.max(1),
+        filter_str.as_deref(),
+        false,
+    )
+    .await?;
+    let hits = extract_rag_hits(&raw_search, min_score);
+    let context_markdown = rag_build_context(&hits);
+    on_context(&hits, &context_markdown);
+
+    let (answer, model) = if let Some(chat_cfg) = ccfg {
+        let mut messages = Vec::with_capacity(history.len() + 2);
+        messages.push(ChatMessage {
+            role: "system".to_string(),
+            content: "Sen kaynaklara dayalı yanıt veren yardımcı bir asistansın. \
+                      Sadece verilen kaynak bağlamına ve sohbet geçmişine dayanarak Türkçe yanıt ver. \
+                      Bilgi kaynaklarda yoksa uydurma ve bunu açıkça belirt. \
+                      Yanıtında yararlandığın kaynakları [Kaynak N] olarak referans göster."
+                .to_string(),
+        });
+        for m in history.iter().rev().take(6).rev() {
+            messages.push(m.clone());
+        }
+        messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: format!("### Kaynaklar\n{}\n\n### Soru\n{}", context_markdown, q),
+        });
+        let reply = chat_complete_stream(chat_cfg, &messages, on_delta).await?;
         (reply, Some(chat_cfg.model.clone()))
     } else {
         (rag_build_prompt(q, &hits), None)
