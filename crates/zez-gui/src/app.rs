@@ -251,15 +251,14 @@ pub(crate) struct MedCliApp {
 }
 
 impl MedCliApp {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let runtime = Arc::new(
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .expect("Tokio çalışma zamanı başlatılamadı"),
-        );
-
-        let saved = load_gui_config();
+    pub(crate) fn from_startup_data(
+        data: crate::startup::StartupData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let runtime = data.runtime;
+        let saved = data.saved;
+        let plugins_list = data.plugins;
         let dark_mode = theme::sync_initial_theme(window, cx);
         let lang = Lang::from_code(&saved.language);
         let favorites: Vec<Page> = saved
@@ -570,7 +569,7 @@ impl MedCliApp {
             tail_filter: inp("ERROR|WARN", "", window, cx),
             tail_ignore_case: true,
 
-            plugins_list: zez::discover_plugins(),
+            plugins_list,
             plugin_manage_mode: true,
             selected_plugin_idx: 0,
             plugin_param_inputs: Vec::new(),
@@ -632,7 +631,10 @@ impl MedCliApp {
             presets: self.presets.clone(),
             open_tabs: self.open_tabs.iter().map(|p| p.id().to_string()).collect(),
         };
-        let _ = save_gui_config(&cfg);
+        // Disk yazmasını arka plan thread havuzuna taşı; UI donmasın.
+        self.runtime.spawn_blocking(move || {
+            let _ = save_gui_config(&cfg);
+        });
     }
 
     pub(crate) fn snapshot_and_persist_vector_settings(&mut self, cx: &App) {

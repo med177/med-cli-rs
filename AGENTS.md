@@ -23,7 +23,7 @@ Current tools (`src/tools/`):
 - `src/lib.rs`: Public re-exports (`pub use tools::...`) and unit tests
 - `src/tools/{mod,config,network,network_extra,network_more,network_roadmap,files,files_extra,files_more,files_roadmap,devtools,devtools_extra,devtools_more,devtools_plus,devtools_roadmap,extras,pipeline,plugins,plugins_extra,vector,vector_roadmap}.rs`
 - `src/main.rs` and `src/cli/{mod,output,prelude,net,files,dev,pipe,plugin,vector}.rs`: Modular CLI layer and global `--json` output envelope
-- `crates/zez-gui/src/{main,prelude,app,app_actions,presets,tray,ui_fields,ui_header,ui_output,ui_palette,ui_root,ui_sidebar,i18n,page,cli_preview,table_view,theme,forms_*}.rs`: Modular GPUI Kit UI
+- `crates/zez-gui/src/{main,prelude,startup,app,app_actions,presets,tray,ui_fields,ui_header,ui_output,ui_palette,ui_root,ui_sidebar,i18n,page,cli_preview,table_view,theme,forms_*}.rs`: Modular GPUI Kit UI
 - `schemas/plugin.schema.json`: Plugin manifest JSON Schema
 - `tests/{cli_integration,roadmap_core}.rs`: Offline end-to-end CLI integration and core tests
 - `.github/workflows/{ci,release}.yml`: CI checks and Windows/Linux/macOS CLI+GUI release workflows

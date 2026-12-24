@@ -18,6 +18,7 @@ mod i18n;
 mod page;
 mod prelude;
 mod presets;
+mod startup;
 mod table_view;
 mod theme;
 mod tray;
@@ -116,20 +117,8 @@ fn main() {
             ..Default::default()
         };
 
-        let open_task = gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| MedCliApp::new(window, cx))
-        });
-        cx.spawn(async move |cx| match open_task.await {
-            Ok((handle, app_entity)) => {
-                let _ = cx.update(|cx| {
-                    // Sistem tepsisi ve global kısayol tutucusunu uygulama ömrü boyunca canlı tut.
-                    let tray_handle = tray::init_tray_and_hotkey(handle, app_entity, cx);
-                    std::mem::forget(tray_handle);
-                });
-            }
-            Err(err) => {
-                eprintln!("Pencere açılamadı: {:#}", err);
-            }
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| startup::AppShell::new(window, cx))
         })
         .detach();
     });

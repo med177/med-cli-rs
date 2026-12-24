@@ -28,3 +28,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md](plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md) — `[tamamlandı]` İngilizce `AGENTS.md`, `forms_vector.rs` 3'lü bölme, tray i18n ve wiki link CI kontrolü.
 - [plans/2026-12-24-init-wasm-and-pipe-workflow.md](plans/2026-12-24-init-wasm-and-pipe-workflow.md) — `[tamamlandı]` `plugin init-wasm` şablonu ve `pipe --workflow` dosya desteği.
 - [plans/2026-12-24-per-page-roadmap-and-presets.md](plans/2026-12-24-per-page-roadmap-and-presets.md) — `[tamamlandı]` Sayfa bazlı `RoadmapState`, tüm formlara `presets` ve `0.2.0` sürüm hazırlığı.
+- [plans/2026-12-24-startup-loader.md](plans/2026-12-24-startup-loader.md) — `[tamamlandı]` İlk açılış yükleme ekranı (`AppShell` loader) ve arka plan başlatma/config yazma.

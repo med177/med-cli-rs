@@ -37,3 +37,8 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 ## [2026-12-24] docs | `v0.2.0` release etiketi yayınlandı
 - **Özet:** `v0.2.0` açıklamalı etiketi `f982a18` üzerinde oluşturulup `origin`'e push edildi; GitHub Actions Windows/Linux/macOS CLI + GUI release derlemeleri tetiklendi.
 - **İlgili:** [backlog.md](backlog.md)
+
+## [2026-12-24] feat | İlk açılış yükleme ekranı (`AppShell` loader) ve asenkron `persist_config`
+- **Özet:** `crates/zez-gui/src/startup.rs` eklendi; pencere açılır açılmaz `Spinner` + `Progress` + aşama metni gösteren yükleme ekranı çiziliyor, `tokio::runtime`, `load_gui_config()` ve `discover_plugins()` arka planda yükleniyor, hazır olunca `MedCliApp::from_startup_data` ve `tray::init_tray_and_hotkey` devreye giriyor. `persist_config` disk yazması `runtime.spawn_blocking`'e taşındı.
+- **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), wiki link kontrolü (0 kırık link).
+- **İlgili:** [plans/2026-12-24-startup-loader.md](plans/2026-12-24-startup-loader.md), [architecture.md](architecture.md)
