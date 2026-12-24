@@ -600,8 +600,8 @@ impl MedCliApp {
         if lang == Lang::En {
             app.apply_language_placeholders(lang, window, cx);
             window.set_window_title(lang.pick(
-                "zez — 86 Araçlı Masaüstü Kutusu",
-                "zez — 86-Tool Desktop Kit",
+                "zez — 87 Araçlı Masaüstü Kutusu",
+                "zez — 87-Tool Desktop Kit",
             ));
         }
         if matches!(

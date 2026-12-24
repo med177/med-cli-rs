@@ -447,6 +447,13 @@ impl MedCliApp {
             cx,
         );
         set_in(
+            &self.preset_name,
+            "Ön ayar adı...",
+            "Preset name...",
+            window,
+            cx,
+        );
+        set_in(
             &self.palette_query,
             "Araç adı veya açıklama yazın...",
             "Type a tool name or description...",
