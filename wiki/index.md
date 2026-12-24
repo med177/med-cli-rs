@@ -1,0 +1,26 @@
+# zez LLM Wiki — İndeks
+
+Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **tek bilgi ve ilerleyiş merkezidir** (Karpathy LLM Wiki deseni).
+
+> **Agent kuralı:** Bir göreve başlamadan önce bu dosyayı oku; ardından yalnızca görevin gerektirdiği sayfalara git. İş bitince [log.md](log.md) ve ilgili sayfaları güncelle.
+
+## Temel Sayfalar
+- [architecture.md](architecture.md) — Ortak çekirdek (`src/tools/`), modüler CLI (`src/cli/`) ve GUI (`crates/zez-gui/src/`) mimari sınırları ile modül haritası.
+- [log.md](log.md) — Kronolojik geliştirme, karar ve plan günlüğü (yalnızca sona eklenir).
+- [backlog.md](backlog.md) — Henüz plana dönüşmemiş fikirler, bilinen eksikler ve teknik borçlar.
+
+## Araç Grupları
+- [tools/network.md](tools/network.md) — Ağ & Güvenlik araçları (24 araç: HTTP, DNS, TLS, tarama, proxy, GraphQL).
+- [tools/files.md](tools/files.md) — Dosya & Sistem araçları (24 araç: hash, sync, şifreleme, görsel/EXIF, PDF, tree, replace).
+- [tools/devtools.md](tools/devtools.md) — Geliştirici Araçları & Otomasyon (34 araç: JSON, CSV, bits, fake, snippet, git, docker, pipe).
+- [tools/rag.md](tools/rag.md) — Qdrant REST + sunucusuz SQLite vektör DB (`LocalVectorDb`), hibrit BM25+vektör (RRF) ve belge ingest.
+- [tools/plugins.md](tools/plugins.md) — Harici eklenti sistemi, JSON Schema doğrulama, izin onayı ve `wasmi` WASM sandbox.
+
+## Mimari Kararlar (ADR)
+- [decisions/0001-shared-core-and-modular-interfaces.md](decisions/0001-shared-core-and-modular-interfaces.md) — Tek çekirdek kütüphane, ince ve modüler CLI/GUI arayüz katmanları.
+- [decisions/0002-sqlite-local-rag-and-hybrid-rrf.md](decisions/0002-sqlite-local-rag-and-hybrid-rrf.md) — Sunucusuz RAG için `rusqlite` (bundled) + BM25/vektör RRF hibrit arama seçimi.
+- [decisions/0003-wasm-sandbox-and-plugin-permissions.md](decisions/0003-wasm-sandbox-and-plugin-permissions.md) — Eklentilerde izin beyanı (`--allow-perms`) ve yakıt sınırlı `wasmi` sandbox.
+
+## Planlar
+- [plans/_template.md](plans/_template.md) — Yeni geliştirme istekleri için standart plan şablonu.
+- [plans/2026-12-24-roadmap-completion.md](plans/2026-12-24-roadmap-completion.md) — `[tamamlandı]` Modüler CLI/GUI, 21 yeni araç sayfası, yerel RAG, WASM eklentileri, tray/kısayol, CI ve testler (`92b0b25`).

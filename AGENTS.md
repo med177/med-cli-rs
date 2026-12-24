@@ -42,6 +42,16 @@ cargo clippy -p zez --all-targets
 cargo fmt --check
 ```
 
+## LLM Wiki İş Akışı (`wiki/`)
+
+Bu depo, AI agent'ların bağlamını ve proje ilerleyişini tek yerde takip etmesi için `wiki/` dizinini (Karpathy LLM Wiki deseni) kullanır:
+
+1. **Başlangıç:** Bir göreve başlamadan önce tüm repoyu taramak yerine [wiki/index.md](wiki/index.md) dosyasını oku; yalnızca görevle ilgili `wiki/tools/*`, `wiki/decisions/*`, `wiki/plans/*` veya `wiki/architecture.md` sayfalarına git.
+2. **İstek → Plan:** Yeni bir özellik veya çok adımlı geliştirme isteğinde [wiki/plans/_template.md](wiki/plans/_template.md) şablonuyla `wiki/plans/YYYY-MM-DD-konu.md` dosyası oluştur ve `wiki/index.md` altına ekle.
+3. **Kararlar (ADR):** Önemli teknik tercihleri `wiki/decisions/` altında kısa bir ADR olarak kaydet (neden X yerine Y seçildi?).
+4. **Kapanış:** İş bittiğinde planın durumunu `tamamlandı` yap, doğrulama sonuçlarını işle, [wiki/log.md](wiki/log.md) dosyasının en altına tek bir özet kayıt ekle ve gerekiyorsa ilgili `wiki/tools/*` / `wiki/backlog.md` / `wiki/index.md` sayfalarını güncelle.
+5. **Şişirme yasağı:** Wiki'ye kodun satır satır kopyasını değil; sınırları, kararları, aktif planları ve doğrulama özetlerini yaz.
+
 ## Kodlama Kuralları
 
 - **Dil:** Kullanıcıya yönelik çıktı, hata mesajları, yeni dokümantasyon ve yorumlar Türkçe olmalıdır.

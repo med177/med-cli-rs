@@ -1,0 +1,15 @@
+# Değişiklik ve İlerleyiş Günlüğü (Log)
+
+Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <başlık>` biçiminde eklenir (türler: `plan`, `feat`, `fix`, `decision`, `docs`, `wiki`).
+
+---
+
+## [2026-12-24] feat | Yol haritası uygulaması tamamlandı (`92b0b25`)
+- **Özet:** `crates/zez-gui/src/main.rs` ve `src/main.rs` modülerleştirildi; `reqwest` 0.11 → 0.12 yükseltildi; global `--json` / NDJSON çıktı zarfı eklendi; Ağ/Dosya/Geliştirici/RAG/Pipe/Plugin yol haritası modülleri, 21 yeni GUI sayfası (toplam 87 sayfa), sekmeli çalışma, ön ayarlar, iptal/durum çubuğu, sistem tepsisi + `Ctrl+Alt+Z` global kısayol, `ci.yml` ve Linux/macOS GUI release matrix eklendi.
+- **Düzeltilen hata:** `request` alt komutundaki `-h` bayrak çakışması entegrasyon testleriyle yakalanıp `-H` olarak düzeltildi.
+- **Doğrulama:** `cargo test -p zez` (46/46), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı).
+- **İlgili:** [plans/2026-12-24-roadmap-completion.md](plans/2026-12-24-roadmap-completion.md)
+
+## [2026-12-24] wiki | LLM Wiki yapısı kuruldu
+- **Özet:** AI agent'ların proje bağlamını, planlarını, kararlarını ve araç haritasını düşük maliyetle takip edebilmesi için `wiki/` dizini oluşturuldu ve `AGENTS.md` iş akışına bağlandı.
+- **İlgili:** [index.md](index.md), [architecture.md](architecture.md), [backlog.md](backlog.md)
