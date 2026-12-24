@@ -23,7 +23,11 @@ impl MedCliApp {
             },
         );
 
+        let cur_page = self.active_page;
+        self.roadmap.save_page(cur_page, cx);
+
         self.active_page = next_page;
+        self.roadmap.load_page(next_page, window, cx);
         if !self.open_tabs.contains(&next_page) {
             self.open_tabs.push(next_page);
             self.persist_config();

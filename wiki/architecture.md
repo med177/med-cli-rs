@@ -20,7 +20,7 @@
 - **CLI (`src/main.rs`, `src/cli/`):** `clap` derive komutları. Çıktı için `println!`/`print!` yerine global `--json` zarfı ve NDJSON akışı ile uyumlu `out!`, `outp!`, `emit_data` makroları kullanılır.
   - Modüller: `mod`, `output`, `prelude`, `net`, `files`, `dev`, `pipe`, `plugin`, `vector`.
 - **GUI (`crates/zez-gui/src/`):** `gpui-kit 1.1.0` masaüstü arayüzü.
-  - İskelet: `main`, `prelude`, `app`, `app_actions`, `tray`, `ui_fields`, `ui_header`, `ui_output`, `ui_palette`, `ui_root`, `ui_sidebar`.
+  - İskelet: `main`, `prelude`, `app`, `app_actions`, `presets`, `tray`, `ui_fields`, `ui_header`, `ui_output`, `ui_palette`, `ui_root`, `ui_sidebar`.
   - Sayfa & yardımcılar: `page` (87 `Page` varyantı), `i18n` (TUR/ENG), `cli_preview`, `table_view`, `theme`.
   - Formlar: `forms_network*`, `forms_files*`, `forms_devtools*`, `forms_extras`, `forms_plus`, `forms_plugins`, `forms_vector`, `forms_roadmap`.
 - **Kalıcı Yapılandırma (`src/tools/config.rs`):** `GuiConfig` (`dark_mode`, `language`, `favorites`, `history`, `vector`, `presets`, `open_tabs`). **API anahtarları diske yazılmaz.**

@@ -28,3 +28,8 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 - **Özet:** `create_sample_wasm_plugin` + `zez plugin init-wasm` (hazır çalışan 33 baytlık `.wasm` şablonu) ve `WorkflowSpec` / `load_workflow_file` / `run_workflow_file` + `zez pipe --workflow` eklendi; uçtan uca CLI testleri yazıldı.
 - **Doğrulama:** `cargo fmt --check` (0 fark), `cargo test -p zez` (49/49), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo check --workspace` (0 uyarı).
 - **İlgili:** [plans/2026-12-24-init-wasm-and-pipe-workflow.md](plans/2026-12-24-init-wasm-and-pipe-workflow.md), [tools/plugins.md](tools/plugins.md), [tools/devtools.md](tools/devtools.md), [backlog.md](backlog.md)
+
+## [2026-12-24] feat | Sayfa bazlı `RoadmapState`, tüm formlara `presets` ve `0.2.0` hazırlığı
+- **Özet:** `RoadmapState` içine `HashMap<Page, RoadmapPageData>` + `save_page`/`load_page` eklenerek 21 yeni sayfa izole edildi; `crates/zez-gui/src/presets.rs` ile ön ayar kaydet/yükle tüm formlara (parola ve API anahtarları hariç) genişletildi; `Cargo.toml` ve `crates/zez-gui/Cargo.toml` sürümleri `0.2.0` yapıldı.
+- **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), `cargo test -p zez` (49/49), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı).
+- **İlgili:** [plans/2026-12-24-per-page-roadmap-and-presets.md](plans/2026-12-24-per-page-roadmap-and-presets.md), [backlog.md](backlog.md)

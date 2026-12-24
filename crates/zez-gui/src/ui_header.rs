@@ -221,23 +221,7 @@ impl MedCliApp {
                         if name.is_empty() {
                             return;
                         }
-                        let mut fields = std::collections::BTreeMap::new();
-                        fields.insert(
-                            "rm_target".to_string(),
-                            this.roadmap.rm_target.read(cx).value().to_string(),
-                        );
-                        fields.insert(
-                            "rm_secondary".to_string(),
-                            this.roadmap.rm_secondary.read(cx).value().to_string(),
-                        );
-                        fields.insert(
-                            "rm_opt1".to_string(),
-                            this.roadmap.rm_opt1.read(cx).value().to_string(),
-                        );
-                        fields.insert(
-                            "rm_body".to_string(),
-                            this.roadmap.rm_body.read(cx).value().to_string(),
-                        );
+                        let fields = this.snapshot_page_preset(page, cx);
                         this.presets
                             .retain(|p| !(p.tool_id == page.id() && p.name == name));
                         this.presets.push(zez::SavedPreset {
@@ -266,26 +250,7 @@ impl MedCliApp {
                             .label(pname)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(preset) = this.presets.get(idx).cloned() {
-                                    if let Some(v) = preset.fields.get("rm_target") {
-                                        this.roadmap
-                                            .rm_target
-                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
-                                    }
-                                    if let Some(v) = preset.fields.get("rm_secondary") {
-                                        this.roadmap
-                                            .rm_secondary
-                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
-                                    }
-                                    if let Some(v) = preset.fields.get("rm_opt1") {
-                                        this.roadmap
-                                            .rm_opt1
-                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
-                                    }
-                                    if let Some(v) = preset.fields.get("rm_body") {
-                                        this.roadmap
-                                            .rm_body
-                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
-                                    }
+                                    this.apply_page_preset(page, &preset.fields, window, cx);
                                     cx.notify();
                                 }
                             })),

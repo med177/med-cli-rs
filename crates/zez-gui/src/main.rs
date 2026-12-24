@@ -17,6 +17,7 @@ mod forms_vector_ingest;
 mod i18n;
 mod page;
 mod prelude;
+mod presets;
 mod table_view;
 mod theme;
 mod tray;

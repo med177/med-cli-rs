@@ -15,7 +15,65 @@ use zez::{
     run_traceroute, run_tree, FakeKind, LocalVectorDb, SnippetLang,
 };
 
-/// Yol haritası sayfalarının girdi durumlarını tek yapıda toplar (bakım kolaylığı).
+/// Tek bir yol haritası sayfasının birbirinden bağımsız girdi durumu.
+#[derive(Clone)]
+pub(crate) struct RoadmapPageData {
+    pub(crate) target: String,
+    pub(crate) secondary: String,
+    pub(crate) opt1: String,
+    pub(crate) opt2: String,
+    pub(crate) password: String,
+    pub(crate) body: String,
+    pub(crate) flag: bool,
+    pub(crate) fake_kind: FakeKind,
+    pub(crate) snippet_lang: SnippetLang,
+}
+
+impl Default for RoadmapPageData {
+    fn default() -> Self {
+        Self {
+            target: String::new(),
+            secondary: String::new(),
+            opt1: String::new(),
+            opt2: String::new(),
+            password: String::new(),
+            body: String::new(),
+            flag: false,
+            fake_kind: FakeKind::Person,
+            snippet_lang: SnippetLang::Rust,
+        }
+    }
+}
+
+/// Verilen sayfa ortak `RoadmapState` kontrol havuzunu kullanan sayfalardan biri mi?
+pub(crate) fn is_roadmap_page(page: Page) -> bool {
+    matches!(
+        page,
+        Page::Traceroute
+            | Page::Scan
+            | Page::Speedtest
+            | Page::MailCheck
+            | Page::Proxy
+            | Page::Graphql
+            | Page::Sync
+            | Page::Encrypt
+            | Page::Image
+            | Page::Pdf
+            | Page::Tree
+            | Page::Replace
+            | Page::Csv
+            | Page::Bits
+            | Page::Fake
+            | Page::Snippet
+            | Page::Git
+            | Page::EnvDiff
+            | Page::Docker
+            | Page::Pipe
+            | Page::LocalRag
+    )
+}
+
+/// Yol haritası sayfalarının girdi durumlarını sayfa bazlı izole biçimde saklar.
 pub(crate) struct RoadmapState {
     pub(crate) rm_target: Entity<InputState>,
     pub(crate) rm_secondary: Entity<InputState>,
@@ -27,6 +85,7 @@ pub(crate) struct RoadmapState {
     pub(crate) rm_fake_kind: FakeKind,
     pub(crate) rm_snippet_lang: SnippetLang,
     pub(crate) rm_proxy_stop: Option<tokio::sync::watch::Sender<bool>>,
+    pub(crate) per_page: HashMap<Page, RoadmapPageData>,
 }
 
 impl RoadmapState {
@@ -60,7 +119,55 @@ impl RoadmapState {
             rm_fake_kind: FakeKind::Person,
             rm_snippet_lang: SnippetLang::Rust,
             rm_proxy_stop: None,
+            per_page: HashMap::new(),
         }
+    }
+
+    /// Geçerli yol haritası sayfasının alan değerlerini `per_page` haritasına kaydeder.
+    pub(crate) fn save_page(&mut self, page: Page, cx: &App) {
+        if !is_roadmap_page(page) {
+            return;
+        }
+        let data = RoadmapPageData {
+            target: self.rm_target.read(cx).value().to_string(),
+            secondary: self.rm_secondary.read(cx).value().to_string(),
+            opt1: self.rm_opt1.read(cx).value().to_string(),
+            opt2: self.rm_opt2.read(cx).value().to_string(),
+            password: self.rm_password.read(cx).value().to_string(),
+            body: self.rm_body.read(cx).value().to_string(),
+            flag: self.rm_flag,
+            fake_kind: self.rm_fake_kind,
+            snippet_lang: self.rm_snippet_lang,
+        };
+        self.per_page.insert(page, data);
+    }
+
+    /// Hedef yol haritası sayfasının kayıtlı değerlerini (yoksa boş varsayılanları) UI alanlarına yükler.
+    pub(crate) fn load_page(
+        &mut self,
+        page: Page,
+        window: &mut Window,
+        cx: &mut Context<MedCliApp>,
+    ) {
+        if !is_roadmap_page(page) {
+            return;
+        }
+        let data = self.per_page.get(&page).cloned().unwrap_or_default();
+        self.rm_target
+            .update(cx, |s, cx| s.set_value(data.target, window, cx));
+        self.rm_secondary
+            .update(cx, |s, cx| s.set_value(data.secondary, window, cx));
+        self.rm_opt1
+            .update(cx, |s, cx| s.set_value(data.opt1, window, cx));
+        self.rm_opt2
+            .update(cx, |s, cx| s.set_value(data.opt2, window, cx));
+        self.rm_password
+            .update(cx, |s, cx| s.set_value(data.password, window, cx));
+        self.rm_body
+            .update(cx, |s, cx| s.set_value(data.body, window, cx));
+        self.rm_flag = data.flag;
+        self.rm_fake_kind = data.fake_kind;
+        self.rm_snippet_lang = data.snippet_lang;
     }
 }
 
