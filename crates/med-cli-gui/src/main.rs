@@ -9,6 +9,7 @@ mod forms_network_more;
 mod forms_plus;
 mod forms_vector;
 mod page;
+mod table_view;
 mod theme;
 
 use std::collections::{HashMap, HashSet};
@@ -37,17 +38,35 @@ use gpui_kit::{
     *,
 };
 use med_cli_rs::{
-    load_gui_config, normalize_markdown_display, resolve_absolute_path, run_time_now,
-    save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind, EscapeKind, GuiConfig,
-    HashAlgorithm, HttpMethod, MockKind, QrPreview, RagSourceHit, SavedHistoryEntry,
-    SavedVectorSettings, SourceSummary, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL,
-    DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
+    format_vector_pretty, load_gui_config, normalize_markdown_display, resolve_absolute_path,
+    run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind,
+    EscapeKind, GuiConfig, HashAlgorithm, HttpMethod, MockKind, QrPreview, RagSourceHit,
+    SavedHistoryEntry, SavedVectorSettings, SourceSummary, VectorDistance, DEFAULT_CHAT_MODEL,
+    DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS,
+    DEFAULT_QDRANT_URL,
 };
 use i18n::{ui_text, Lang};
 use page::Page;
+use table_view::{parse_output_table, render_parsed_table};
 use tokio::sync::watch;
 
-actions!(med_cli_gui, [OpenPalette, ClosePalette]);
+actions!(
+    med_cli_gui,
+    [
+        OpenPalette,
+        ClosePalette,
+        ClearOutput,
+        ToggleHistory,
+        CopyOutput
+    ]
+);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum OutputViewMode {
+    Raw,
+    Markdown,
+    Table,
+}
 
 /// Responsive yerleşim kırılım noktaları (mantıksal piksel).
 const SIDEBAR_WIDTH_PX: f32 = 255.;
@@ -243,7 +262,10 @@ pub(crate) struct MedCliApp {
     pub(crate) palette_open: bool,
     pub(crate) palette_query: Entity<InputState>,
     pub(crate) show_history: bool,
+    pub(crate) history_filter: Entity<InputState>,
     pub(crate) history: Vec<HistoryEntry>,
+    pub(crate) table_filter: Entity<InputState>,
+    pub(crate) table_sort: Option<(usize, bool)>,
     pub(crate) save_path: Entity<InputState>,
     /// `None`: pencere genişliğine göre otomatik gizle/göster.
     pub(crate) sidebar_collapsed: Option<bool>,
@@ -424,7 +446,7 @@ pub(crate) struct MedCliApp {
     pub(crate) color_preview: Option<(u8, u8, u8)>,
     pub(crate) output_state: Entity<TextareaState>,
     /// `None`: sayfa türüne göre otomatik (RAG Sohbet Markdown, diğerleri Ham Metin).
-    pub(crate) output_markdown: Option<bool>,
+    pub(crate) output_view: Option<OutputViewMode>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -476,12 +498,24 @@ impl MedCliApp {
 
         let sidebar_filter = inp("Araç filtrele...", "", window, cx);
         let palette_query = inp("Araç adı veya açıklama yazın...", "", window, cx);
+        let history_filter = inp("Geçmişte ara...", "", window, cx);
+        let table_filter = inp("Tabloda filtrele...", "", window, cx);
         let filter_sub = cx.subscribe(&sidebar_filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
         });
         let palette_sub = cx.subscribe(&palette_query, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let hist_filter_sub = cx.subscribe(&history_filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let tbl_filter_sub = cx.subscribe(&table_filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
@@ -540,7 +574,10 @@ impl MedCliApp {
             palette_open: false,
             palette_query,
             show_history: false,
+            history_filter,
             history,
+            table_filter,
+            table_sort: None,
             save_path: inp("./cikti.txt", "", window, cx),
             sidebar_collapsed: None,
             split_layout: None,
@@ -712,10 +749,17 @@ impl MedCliApp {
             page_outputs: HashMap::new(),
             qr_preview: None,
             color_preview: None,
-            output_state: ta(initial_page.output_placeholder(), window, cx),
-            output_markdown: None,
-            _subscriptions: vec![filter_sub, palette_sub],
+            output_state: ta(initial_page.output_placeholder_for(lang), window, cx),
+            output_view: None,
+            _subscriptions: vec![filter_sub, palette_sub, hist_filter_sub, tbl_filter_sub],
         };
+        if lang == Lang::En {
+            app.apply_language_placeholders(lang, window, cx);
+            window.set_window_title(lang.pick(
+                "med-cli-rs — 62 Araçlı Masaüstü Kutusu",
+                "med-cli-rs — 62-Tool Desktop Kit",
+            ));
+        }
         if matches!(
             initial_page,
             Page::VectorChat | Page::VectorIngest | Page::VectorManage
@@ -804,12 +848,14 @@ impl MedCliApp {
         );
 
         self.active_page = next_page;
-        self.output_markdown = None;
+        self.output_view = None;
+        self.table_sort = None;
         let saved = self.page_outputs.get(&next_page).cloned().unwrap_or_default();
         self.last_status = saved.status;
         self.last_output_path = saved.output_path;
 
         self.output_state.update(cx, |state, cx| {
+            state.set_placeholder(next_page.output_placeholder_for(self.lang), window, cx);
             state.set_value(saved.text, window, cx);
         });
         if matches!(
@@ -989,22 +1035,342 @@ impl MedCliApp {
         cx.notify();
     }
 
+    fn delete_history_entry(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.history.len() {
+            self.history.remove(index);
+            self.persist_config();
+            cx.notify();
+        }
+    }
+
+    fn clear_all_history(&mut self, cx: &mut Context<Self>) {
+        if self.history.is_empty() {
+            return;
+        }
+        self.history.clear();
+        self.persist_config();
+        self.last_status = Some((false, self.t("Geçmiş temizlendi", "History cleared").into()));
+        cx.notify();
+    }
+
+    fn export_history_json(&mut self, cx: &mut Context<Self>) {
+        let entries: Vec<SavedHistoryEntry> = self
+            .history
+            .iter()
+            .map(|h| SavedHistoryEntry {
+                tool_id: h.page.id().to_string(),
+                tool_label: h.page.sidebar_label_for(self.lang).to_string(),
+                time: h.time.clone(),
+                status: h.status.clone(),
+                is_error: h.is_error,
+                output: h.output.clone(),
+            })
+            .collect();
+        match format_vector_pretty(&entries) {
+            Ok(json) => {
+                let target = std::path::Path::new("./med-cli-history.json");
+                match fs::write(target, &json) {
+                    Ok(()) => {
+                        let abs = resolve_absolute_path(target);
+                        self.last_status = Some((
+                            false,
+                            format!(
+                                "{}: {}",
+                                self.t("Geçmiş dışa aktarıldı", "History exported"),
+                                abs.display()
+                            )
+                            .into(),
+                        ));
+                    }
+                    Err(err) => {
+                        self.last_status = Some((
+                            true,
+                            format!("{}: {}", self.t("Kayıt hatası", "Save error"), err).into(),
+                        ));
+                    }
+                }
+            }
+            Err(err) => {
+                self.last_status = Some((true, err.to_string().into()));
+            }
+        }
+        cx.notify();
+    }
+
+    fn handle_external_drop(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(first) = paths.first() else {
+            return;
+        };
+        let path_str = first.to_string_lossy().into_owned();
+        let file_name = first
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path_str.clone());
+        let is_dir = first.is_dir();
+
+        let set_input = |ent: &Entity<InputState>, val: String, w: &mut Window, cx: &mut Context<Self>| {
+            ent.update(cx, |st, cx| st.set_value(val, w, cx));
+        };
+        let load_text = |ent: &Entity<TextareaState>,
+                         p: &PathBuf,
+                         w: &mut Window,
+                         cx: &mut Context<Self>|
+         -> bool {
+            if p.is_dir() {
+                return false;
+            }
+            if let Ok(meta) = fs::metadata(p) {
+                if meta.len() > 2 * 1024 * 1024 {
+                    return false;
+                }
+            }
+            if let Ok(content) = fs::read_to_string(p) {
+                ent.update(cx, |st, cx| st.set_value(content, w, cx));
+                true
+            } else {
+                false
+            }
+        };
+
+        let mut handled = true;
+        match self.active_page {
+            Page::VectorIngest | Page::VectorChat | Page::VectorManage => {
+                if is_dir {
+                    set_input(&self.vec_ingest_dir, path_str.clone(), window, cx);
+                } else if load_text(&self.vec_input, first, window, cx) {
+                    set_input(&self.vec_ids, file_name.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Hash => {
+                self.hash_is_file = true;
+                set_input(&self.hash_file, path_str.clone(), window, cx);
+            }
+            Page::Copy => set_input(&self.copy_source, path_str.clone(), window, cx),
+            Page::Archive => set_input(&self.archive_source, path_str.clone(), window, cx),
+            Page::Du => set_input(&self.du_path, path_str.clone(), window, cx),
+            Page::Search => set_input(&self.search_root, path_str.clone(), window, cx),
+            Page::Dedup => set_input(&self.dedup_dir, path_str.clone(), window, cx),
+            Page::Loc => set_input(&self.loc_dir, path_str.clone(), window, cx),
+            Page::Clean => set_input(&self.clean_dir, path_str.clone(), window, cx),
+            Page::Rename => set_input(&self.rename_dir, path_str.clone(), window, cx),
+            Page::Serve => set_input(&self.serve_dir, path_str.clone(), window, cx),
+            Page::Watch => set_input(&self.watch_path, path_str.clone(), window, cx),
+            Page::Split => set_input(&self.split_source, path_str.clone(), window, cx),
+            Page::Eol => set_input(&self.eol_file, path_str.clone(), window, cx),
+            Page::Hexdump => set_input(&self.hexdump_file, path_str.clone(), window, cx),
+            Page::Cert => set_input(&self.cert_file, path_str.clone(), window, cx),
+            Page::Env => set_input(&self.env_file, path_str.clone(), window, cx),
+            Page::Json => handled = load_text(&self.json_input, first, window, cx),
+            Page::Format => handled = load_text(&self.format_input, first, window, cx),
+            Page::Jq => handled = load_text(&self.jq_input, first, window, cx),
+            Page::Sql => handled = load_text(&self.sql_input, first, window, cx),
+            Page::Md => handled = load_text(&self.md_input, first, window, cx),
+            Page::Text => handled = load_text(&self.text_input, first, window, cx),
+            Page::Encode => handled = load_text(&self.encode_input, first, window, cx),
+            Page::Jwt => handled = load_text(&self.jwt_input, first, window, cx),
+            Page::Regex => handled = load_text(&self.regex_text, first, window, cx),
+            _ => {
+                handled = false;
+            }
+        }
+
+        if handled {
+            self.last_status = Some((
+                false,
+                format!("{}: {}", self.t("Bırakıldı", "Dropped"), file_name).into(),
+            ));
+        } else {
+            self.last_status = Some((
+                true,
+                format!(
+                    "{}: {}",
+                    self.t("Bu sayfa için desteklenmeyen dosya", "Unsupported drop for this page"),
+                    file_name
+                )
+                .into(),
+            ));
+        }
+        cx.notify();
+    }
+
+    fn apply_language_placeholders(
+        &self,
+        lang: Lang,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let set_in = |e: &Entity<InputState>, tr: &'static str, en: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+            let ph = lang.pick(tr, en);
+            e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
+        };
+        let set_ta = |e: &Entity<TextareaState>, tr: &'static str, en: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+            let ph = lang.pick(tr, en);
+            e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
+        };
+
+        set_in(&self.sidebar_filter, "Araç filtrele...", "Filter tools...", window, cx);
+        set_in(
+            &self.palette_query,
+            "Araç adı veya açıklama yazın...",
+            "Type a tool name or description...",
+            window,
+            cx,
+        );
+        set_in(&self.history_filter, "Geçmişte ara...", "Filter history...", window, cx);
+        set_in(&self.table_filter, "Tabloda filtrele...", "Filter table...", window, cx);
+        self.output_state.update(cx, |st, cx| {
+            st.set_placeholder(self.active_page.output_placeholder_for(lang), window, cx);
+        });
+
+        // Ağ & Güvenlik
+        set_ta(
+            &self.req_headers,
+            "Her satıra bir başlık yazın:\nAccept: application/json",
+            "One header per line:\nAccept: application/json",
+            window,
+            cx,
+        );
+        set_in(&self.ping_host, "Ör. 8.8.8.8", "e.g. 8.8.8.8", window, cx);
+        set_in(&self.dl_output, "./indirilenler/", "./downloads/", window, cx);
+        set_in(
+            &self.dns_server,
+            "Varsayılan: sistem / 1.1.1.1",
+            "Default: system / 1.1.1.1",
+            window,
+            cx,
+        );
+        set_in(
+            &self.whois_server,
+            "Varsayılan: otomatik IANA",
+            "Default: auto IANA",
+            window,
+            cx,
+        );
+        set_in(&self.lookup_code, "404 veya 5432", "404 or 5432", window, cx);
+        set_in(&self.crypto_input, "mesaj veya şifre", "message or password", window, cx);
+
+        // Dosya & Sistem
+        set_in(&self.copy_source, "Ör. src/main.rs", "e.g. src/main.rs", window, cx);
+        set_in(&self.copy_destination, "Ör. ./backup", "e.g. ./backup", window, cx);
+        set_ta(&self.hash_text, "Hash alınacak metin...", "Text to hash...", window, cx);
+        set_in(
+            &self.hash_expected,
+            "Beklenen hash (opsiyonel)",
+            "Expected hash (optional)",
+            window,
+            cx,
+        );
+        set_in(&self.search_name, "Ör. .rs", "e.g. .rs", window, cx);
+        set_in(&self.search_content, "Ör. run_copy", "e.g. run_copy", window, cx);
+        set_in(
+            &self.archive_source,
+            "src veya paket.zip",
+            "src or package.zip",
+            window,
+            cx,
+        );
+        set_in(
+            &self.archive_dest,
+            "paket.zip veya ./cikti",
+            "package.zip or ./output",
+            window,
+            cx,
+        );
+        set_in(&self.rename_dir, "Hedef klasör", "Target folder", window, cx);
+        set_in(&self.rename_find, "Aranacak", "Find", window, cx);
+        set_in(&self.rename_replace, "Yerine", "Replace with", window, cx);
+        set_in(
+            &self.split_source,
+            "dosya.bin veya dosya.bin.part001",
+            "file.bin or file.bin.part001",
+            window,
+            cx,
+        );
+        set_in(
+            &self.split_dest,
+            "./parcalar veya birlesik.bin",
+            "./parts or merged.bin",
+            window,
+            cx,
+        );
+        set_in(&self.ps_filter, "Süreç adı...", "Process name...", window, cx);
+        set_ta(
+            &self.clip_text,
+            "Panoya yazılacak metin...",
+            "Text to copy to clipboard...",
+            window,
+            cx,
+        );
+
+        // Geliştirici Araçları
+        set_ta(
+            &self.encode_input,
+            "Kodlanacak veya çözülecek metin...",
+            "Text to encode or decode...",
+            window,
+            cx,
+        );
+        set_in(
+            &self.time_input,
+            "1700000000 veya 2026-12-22 15:30:00",
+            "1700000000 or 2026-12-22 15:30:00",
+            window,
+            cx,
+        );
+        set_ta(&self.diff_left_text, "İlk metin...", "First text...", window, cx);
+        set_ta(&self.diff_right_text, "İkinci metin...", "Second text...", window, cx);
+        set_in(&self.qr_svg_path, "Opsiyonel: ./qr.svg", "Optional: ./qr.svg", window, cx);
+        set_in(&self.chmod_input, "755 veya rwxr-xr-x", "755 or rwxr-xr-x", window, cx);
+        set_in(&self.cert_file, "cert.pem veya cert.crt", "cert.pem or cert.crt", window, cx);
+
+        // Vektör DB (Qdrant) & RAG
+        set_in(&self.vec_qdrant_key, "Opsiyonel (Cloud)", "Optional (Cloud)", window, cx);
+        set_in(&self.vec_collection, "ornek_koleksiyon", "sample_collection", window, cx);
+        set_in(&self.vec_embed_key, "Opsiyonel", "Optional", window, cx);
+        set_in(&self.vec_chat_key, "Opsiyonel", "Optional", window, cx);
+        set_in(
+            &self.vec_ingest_dir,
+            "İndekslenecek klasör yolu...",
+            "Folder path to index...",
+            window,
+            cx,
+        );
+        set_in(
+            &self.vec_ids,
+            "1,2 veya uuid (ingest için kaynak adı)",
+            "1,2 or uuid (source name for ingest)",
+            window,
+            cx,
+        );
+        set_ta(
+            &self.vec_input,
+            "Metin, [0.1, 0.2] vektör veya JSON/JSONL noktaları...",
+            "Text, [0.1, 0.2] vector, or JSON/JSONL points...",
+            window,
+            cx,
+        );
+        set_ta(
+            &self.vec_question,
+            "Yüklediğiniz kaynaklar hakkında sorunuzu yazın...",
+            "Ask a question about your indexed sources...",
+            window,
+            cx,
+        );
+    }
+
     fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {
         if self.lang == lang {
             return;
         }
         self.lang = lang;
-        let filter_ph = lang.pick("Araç filtrele...", "Filter tools...");
-        let pal_ph = lang.pick(
-            "Araç adı veya açıklama yazın...",
-            "Type a tool name or description...",
-        );
-        self.sidebar_filter.update(cx, |st, cx| {
-            st.set_placeholder(filter_ph, window, cx);
-        });
-        self.palette_query.update(cx, |st, cx| {
-            st.set_placeholder(pal_ph, window, cx);
-        });
+        self.apply_language_placeholders(lang, window, cx);
         let win_title = lang.pick(
             "med-cli-rs — 62 Araçlı Masaüstü Kutusu",
             "med-cli-rs — 62-Tool Desktop Kit",
@@ -2002,11 +2368,22 @@ impl MedCliApp {
 
         let output_text = self.output_state.read(cx).value().to_string();
         let is_output_empty = output_text.is_empty();
-        let auto_markdown = self.active_page == Page::VectorChat
+        let auto_mode = if self.active_page == Page::VectorChat
             && !is_output_empty
             && !output_text.trim_start().starts_with('{')
-            && !output_text.trim_start().starts_with('[');
-        let use_markdown = self.output_markdown.unwrap_or(auto_markdown);
+            && !output_text.trim_start().starts_with('[')
+        {
+            OutputViewMode::Markdown
+        } else {
+            OutputViewMode::Raw
+        };
+        let active_view = self.output_view.unwrap_or(auto_mode);
+        let parsed_table = if !is_output_empty {
+            parse_output_table(&output_text)
+        } else {
+            None
+        };
+        let has_table = parsed_table.is_some();
 
         let normal_tab_btn = Button::new("output-tab-normal")
             .cursor_pointer()
@@ -2030,19 +2407,83 @@ impl MedCliApp {
             }));
 
         let content_area = if self.show_history {
-            let list_body = if self.history.is_empty() {
+            let hist_q = self.history_filter.read(cx).value().trim().to_lowercase();
+            let filtered_history: Vec<(usize, &HistoryEntry)> = self
+                .history
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| {
+                    if hist_q.is_empty() {
+                        true
+                    } else {
+                        entry
+                            .page
+                            .sidebar_label_for(self.lang)
+                            .to_lowercase()
+                            .contains(&hist_q)
+                            || entry.status.to_lowercase().contains(&hist_q)
+                            || entry.output.to_lowercase().contains(&hist_q)
+                    }
+                })
+                .collect();
+
+            let hist_toolbar = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(140.))
+                        .max_w(px(280.))
+                        .child(Input::new(&self.history_filter).small()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("history-export-json")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .label(self.t("JSON Dışa Aktar", "Export JSON"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.export_history_json(cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("history-clear-all")
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label(self.t("Tümünü Sil", "Clear All"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.clear_all_history(cx);
+                                })),
+                        ),
+                );
+
+            let list_body = if filtered_history.is_empty() {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .p_3()
-                    .child(self.t("Henüz geçmiş kaydı yok.", "No history entries yet."))
+                    .child(if self.history.is_empty() {
+                        self.t("Henüz geçmiş kaydı yok.", "No history entries yet.")
+                    } else {
+                        self.t("Aramanızla eşleşen kayıt yok.", "No matching history entries.")
+                    })
                     .into_any_element()
             } else {
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .children(self.history.iter().enumerate().map(|(idx, entry)| {
+                    .children(filtered_history.into_iter().map(|(idx, entry)| {
                         let page = entry.page;
                         let output = entry.output.clone();
                         let status = entry.status.clone();
@@ -2058,39 +2499,57 @@ impl MedCliApp {
                         } else {
                             cx.theme().foreground
                         };
-                        Button::new(SharedString::from(format!("hist-{}", idx)))
-                            .cursor_pointer()
-                            .ghost()
-                            .small()
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .w_full()
-                            .justify_start()
                             .child(
-                                div()
-                                    .w_full()
-                                    .text_left()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(row_color)
-                                    .child(label),
+                                Button::new(SharedString::from(format!("hist-{}", idx)))
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .small()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .justify_start()
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .text_left()
+                                            .text_xs()
+                                            .truncate()
+                                            .text_color(row_color)
+                                            .child(label),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.page_outputs.insert(
+                                            page,
+                                            PageOutput {
+                                                text: output.clone(),
+                                                status: Some((is_err, status.clone().into())),
+                                                output_path: None,
+                                            },
+                                        );
+                                        this.active_page = page;
+                                        this.show_history = false;
+                                        this.last_status = Some((is_err, status.clone().into()));
+                                        this.last_output_path = None;
+                                        this.output_state.update(cx, |state, cx| {
+                                            state.set_value(output.clone(), window, cx);
+                                        });
+                                        cx.notify();
+                                    })),
                             )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.page_outputs.insert(
-                                    page,
-                                    PageOutput {
-                                        text: output.clone(),
-                                        status: Some((is_err, status.clone().into())),
-                                        output_path: None,
-                                    },
-                                );
-                                this.active_page = page;
-                                this.show_history = false;
-                                this.last_status = Some((is_err, status.clone().into()));
-                                this.last_output_path = None;
-                                this.output_state.update(cx, |state, cx| {
-                                    state.set_value(output.clone(), window, cx);
-                                });
-                                cx.notify();
-                            }))
+                            .child(
+                                Button::new(SharedString::from(format!("hist-del-{}", idx)))
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .small()
+                                    .label("×")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.delete_history_entry(idx, cx);
+                                    })),
+                            )
                     }))
                     .into_any_element()
             };
@@ -2099,12 +2558,13 @@ impl MedCliApp {
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap_2()
                 .p_2()
                 .overflow_y_scrollbar()
                 .rounded_md()
                 .border_1()
                 .border_color(cx.theme().border)
+                .child(hist_toolbar)
                 .child(list_body);
             if is_split {
                 panel.flex_1().min_h(px(180.)).into_any_element()
@@ -2126,7 +2586,52 @@ impl MedCliApp {
                 .text_color(cx.theme().muted_foreground)
                 .child(self.active_page.output_placeholder_for(self.lang))
                 .into_any_element()
-        } else if use_markdown {
+        } else if active_view == OutputViewMode::Table {
+            if let Some(table) = parsed_table.as_ref() {
+                let tbl_q = self.table_filter.read(cx).value().to_string();
+                let view_handle = cx.entity().clone();
+                let tbl_el = render_parsed_table(
+                    table,
+                    &tbl_q,
+                    self.table_sort,
+                    move |col, _, cx| {
+                        view_handle.update(cx, |this, cx| {
+                            this.table_sort = match this.table_sort {
+                                Some((c, asc)) if c == col => Some((col, !asc)),
+                                _ => Some((col, true)),
+                            };
+                            cx.notify();
+                        });
+                    },
+                    self.t("Filtreyle eşleşen satır yok.", "No rows match the filter."),
+                    self.t("satır", "rows"),
+                    cx,
+                );
+                let wrapper = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .max_w(px(260.))
+                            .child(Input::new(&self.table_filter).small()),
+                    )
+                    .child(div().flex_1().min_h_0().child(tbl_el));
+                if is_split {
+                    wrapper.flex_1().min_h(px(180.)).into_any_element()
+                } else {
+                    wrapper
+                        .h(px(self.active_page.output_height_px()))
+                        .into_any_element()
+                }
+            } else {
+                Textarea::new(&self.output_state)
+                    .readonly(true)
+                    .h(px(self.active_page.output_height_px()))
+                    .into_any_element()
+            }
+        } else if active_view == OutputViewMode::Markdown {
             let md_view = div()
                 .w_full()
                 .overflow_hidden()
@@ -2224,16 +2729,45 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .ghost()
                                 .small()
-                                .label(if use_markdown {
+                                .label(if active_view == OutputViewMode::Markdown {
                                     self.t("Ham Metin", "Raw Text")
                                 } else {
                                     self.t("Markdown", "Markdown")
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.output_markdown = Some(!use_markdown);
+                                    this.output_view = Some(
+                                        if active_view == OutputViewMode::Markdown {
+                                            OutputViewMode::Raw
+                                        } else {
+                                            OutputViewMode::Markdown
+                                        },
+                                    );
                                     cx.notify();
                                 })),
                         )
+                        .when(has_table, |tb| {
+                            tb.child(
+                                Button::new("toggle-output-table")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .small()
+                                    .label(if active_view == OutputViewMode::Table {
+                                        self.t("Ham Metin", "Raw Text")
+                                    } else {
+                                        self.t("Tablo", "Table")
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.output_view = Some(
+                                            if active_view == OutputViewMode::Table {
+                                                OutputViewMode::Raw
+                                            } else {
+                                                OutputViewMode::Table
+                                            },
+                                        );
+                                        cx.notify();
+                                    })),
+                            )
+                        })
                         .child(
                             Button::new("copy-output")
                                 .cursor_pointer()
@@ -2514,6 +3048,19 @@ impl Render for MedCliApp {
                     cx.notify();
                 }
             }))
+            .on_action(cx.listener(|this, _: &ClearOutput, window, cx| {
+                this.clear_output(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleHistory, _, cx| {
+                this.show_history = !this.show_history;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &CopyOutput, _, cx| {
+                this.copy_output(cx);
+            }))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.handle_external_drop(paths.paths(), window, cx);
+            }))
             .child(self.render_sidebar(sidebar_collapsed, cx))
             .child(main_pane)
             .children(palette_overlay)
@@ -2529,6 +3076,9 @@ fn main() {
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", OpenPalette, None),
                 KeyBinding::new("escape", ClosePalette, None),
+                KeyBinding::new("ctrl-l", ClearOutput, None),
+                KeyBinding::new("ctrl-h", ToggleHistory, None),
+                KeyBinding::new("ctrl-shift-c", CopyOutput, None),
             ]);
 
             let options = WindowOptions {

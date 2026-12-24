@@ -225,8 +225,8 @@ med-cli-rs/
 │   └── release.yml             # Windows / Linux (musl) / macOS release builds
 ├── .vscode/                    # Shared build & codelldb debug profiles
 ├── AGENTS.md                   # Repository guide for coding agents
-├── README.md                   # Turkish README
-└── README.en.md                # English README
+├── README.md                   # English README
+└── README.tr.md                # Turkish README
 ```
 
 ---

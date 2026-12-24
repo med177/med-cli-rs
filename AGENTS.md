@@ -4,27 +4,28 @@ Bu dosya, `med-cli-rs` deposunda çalışan kodlama ajanları için rehberdir.
 
 ## Proje Özeti
 
-`med-cli-rs`, Rust (Edition 2021) ile yazılmış bir Cargo workspace'tir. CLI ve masaüstü GUI uygulamaları ortak bir çekirdek kütüphane (`src/lib.rs` ve `src/tools/*`) üzerinden aynı **59 aracı** paylaşır:
+`med-cli-rs`, Rust (Edition 2021) ile yazılmış bir Cargo workspace'tir. CLI ve masaüstü GUI uygulamaları ortak bir çekirdek kütüphane (`src/lib.rs` ve `src/tools/*`) üzerinden aynı **60 aracı** (GUI'de **62 sayfa**) paylaşır:
 
 - `med-cli-rs` (kök paket): Ortak çekirdek kütüphane (`src/lib.rs`, `src/tools/`) ve komut satırı aracı (`src/main.rs`, ayrıca `completions` alt komutu). Boyut odaklı `[profile.release]` (`strip = true`, `lto = true`, `opt-level = "z"`) bu paket için korunur.
-- `crates/med-cli-gui`: `gpui-kit` tabanlı masaüstü form uygulaması (3 gruplu ve canlı filtrelemeli sidebar, kalıcı favoriler/geçmiş/tema, `Ctrl+K` komut paleti, native dosya/klasör seçici, canlı CLI komut önizlemesi, panoya kopyalama ve dosyaya kaydetme).
+- `crates/med-cli-gui`: `gpui-kit` tabanlı masaüstü form uygulaması (ikonlu ve daraltılabilir sidebar grupları, **TUR/ENG** çift dil desteği, kalıcı favoriler/geçmiş/tema/dil/vektör ayarları, `Ctrl+K` komut paleti, native dosya/klasör seçici, Markdown çıktısı, canlı CLI komut önizlemesi, panoya kopyalama ve dosyaya kaydetme).
 
 Mevcut araçlar (`src/tools/`):
 - **Ağ & Güvenlik (`network.rs`, `network_extra.rs`, `network_more.rs` — 17 araç):** `request`, `ping`, `port`, `download`, `dns`, `tls`, `headers`, `ip`, `subnet`, `whois`, `serve`, `bench`, `lookup`, `mac`, `probe`, `ws`, `crypto`
 - **Dosya & Sistem (`files.rs`, `files_extra.rs`, `files_more.rs` — 16 araç):** `copy`, `hash`, `search`, `du`, `archive`, `dedup`, `rename`, `watch`, `sysinfo`, `env`, `eol`, `loc`, `split`, `ps`, `clean`, `clip`
 - **Geliştirici Araçları (`devtools.rs`, `devtools_extra.rs`, `devtools_more.rs`, `devtools_plus.rs` — 26 araç):** `json`, `encode`, `jwt`, `jwt-sign`, `gen`, `time`, `regex`, `diff`, `convert`, `cron`, `format`, `qr`, `mock`, `jq`, `sql`, `curl`, `escape`, `text`, `md`, `chmod`, `semver`, `hexdump`, `url`, `cert` (yerel PEM/DER), `unit`, `gitignore`
-- **Kalıcı GUI yapılandırması (`config.rs`):** `GuiConfig` (`dark_mode`, `favorites`, `history`) platforma uygun kullanıcı config dizinine JSON olarak kaydedilir.
+- **Vektör DB & RAG (`vector.rs` — 1 CLI komutu / 3 GUI sayfası):** `vector` (`collections`, `info`, `create`, `delete-collection`, `upsert`, `get`, `scroll`, `delete-points`, `chunk`, `embed`, `ingest`, `ingest-dir`, `sources`, `delete-source`, `models`, `search`, `ask`); Qdrant REST + OpenAI uyumlu `/v1/embeddings`, `/v1/chat/completions`, `/v1/models`
+- **Kalıcı GUI yapılandırması (`config.rs`):** `GuiConfig` (`dark_mode`, `language`, `favorites`, `history`, `vector` — API anahtarları diske yazılmaz) platforma uygun kullanıcı config dizinine JSON olarak kaydedilir.
 
 ## Dizin Yapısı
 
 - `Cargo.toml` / `Cargo.lock`: Workspace ve kök paket (`med-cli-rs`) tanımları
-- `src/lib.rs`: Ortak dışa aktarımlar (`pub use tools::...`) ve 22 çevrimdışı birim testi
-- `src/tools/{mod,config,network,network_extra,network_more,files,files_extra,files_more,devtools,devtools_extra,devtools_more,devtools_plus}.rs`: Kategori bazlı çekirdek araç modülleri
+- `src/lib.rs`: Ortak dışa aktarımlar (`pub use tools::...`) ve 27 çevrimdışı birim testi
+- `src/tools/{mod,config,network,network_extra,network_more,files,files_extra,files_more,devtools,devtools_extra,devtools_more,devtools_plus,vector}.rs`: Kategori bazlı çekirdek araç modülleri
 - `src/main.rs`: CLI (`clap` derive + `clap_complete`) giriş noktası
 - `crates/med-cli-gui/Cargo.toml`: Masaüstü arayüzü paket tanımı (`gpui-kit = "1.1.0"`)
-- `crates/med-cli-gui/src/{main,page,cli_preview,forms_network,forms_network_more,forms_files,forms_files_more,forms_devtools,forms_devtools_more,forms_plus}.rs`: Sidebar'lı GPUI Kit arayüzü
-- `.github/workflows/release.yml`: Windows, Linux (`musl`) ve macOS (`aarch64`) CLI release derleme workflow'u
-- `README.md`: Cross-compilation ve GitHub Actions sürümleme notları
+- `crates/med-cli-gui/src/{main,i18n,page,cli_preview,theme,forms_network,forms_network_more,forms_files,forms_files_more,forms_devtools,forms_devtools_more,forms_plus,forms_vector}.rs`: Sidebar'lı GPUI Kit arayüzü
+- `.github/workflows/release.yml`: Windows, Linux (`musl`) ve macOS (`aarch64`) CLI ve Windows GUI release derleme workflow'u
+- `README.md` / `README.tr.md` / `DEPLOY.md`: İngilizce ve Türkçe kullanım, cross-compilation ve GitHub Actions sürümleme notları
 - `.vscode/launch.json`: `codelldb` hata ayıklama profilleri (`GUI`, `ping`, `request`, `copy`, özel argümanlar)
 - `.vscode/tasks.json`: Varsayılan `cargo build` görevi
 
