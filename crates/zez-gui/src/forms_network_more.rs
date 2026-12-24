@@ -137,13 +137,8 @@ impl MedCliApp {
                             .outline()
                             .label(self.tr_ui("Rastgele MAC Üret"))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                let count = this
-                                    .mac_count
-                                    .read(cx)
-                                    .value()
-                                    .trim()
-                                    .parse()
-                                    .unwrap_or(1);
+                                let count =
+                                    this.mac_count.read(cx).value().trim().parse().unwrap_or(1);
                                 match run_mac_generate(count) {
                                     Ok(out) => this.set_output(false, "Üretildi", out, window, cx),
                                     Err(err) => {
@@ -194,7 +189,11 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("WebSocket URL (ws:// / wss://)", Input::new(&self.ws_url), cx))
+            .child(self.form_field(
+                "WebSocket URL (ws:// / wss://)",
+                Input::new(&self.ws_url),
+                cx,
+            ))
             .child(self.textarea_with_file(
                 "load-ws-file",
                 "Gönderilecek Mesaj",
@@ -229,11 +228,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
-                "Mesaj / Şifre",
-                Input::new(&self.crypto_input),
-                cx,
-            ))
+            .child(self.form_field("Mesaj / Şifre", Input::new(&self.crypto_input), cx))
             .child(
                 div()
                     .flex()
@@ -264,7 +259,8 @@ impl MedCliApp {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let msg = this.crypto_input.read(cx).value().to_string();
                                 let sec = this.crypto_secret.read(cx).value().to_string();
-                                let out = format!("HMAC-SHA256: {}", run_hmac_sha256_hex(&sec, &msg));
+                                let out =
+                                    format!("HMAC-SHA256: {}", run_hmac_sha256_hex(&sec, &msg));
                                 this.set_output(false, "HMAC", out, window, cx);
                             })),
                     )
@@ -315,7 +311,13 @@ impl MedCliApp {
             return;
         }
         let url = self.bench_url.read(cx).value().trim().to_string();
-        let total = self.bench_total.read(cx).value().trim().parse().unwrap_or(20);
+        let total = self
+            .bench_total
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(20);
         let conc = self.bench_conc.read(cx).value().trim().parse().unwrap_or(5);
         self.is_running = true;
         self.last_status = Some((false, "Benchmark çalışıyor...".into()));
@@ -372,12 +374,12 @@ impl MedCliApp {
 
         let runtime = self.runtime.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    runtime.block_on(async move { run_ws_send(&url, &msg, 5).await })
-                })
-                .await;
+            let result =
+                cx.background_executor()
+                    .spawn(async move {
+                        runtime.block_on(async move { run_ws_send(&url, &msg, 5).await })
+                    })
+                    .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(out) => this.set_output(false, "Tamamlandı", out, window, cx),
                 Err(err) => this.set_output(true, "WS Hatası", err.to_string(), window, cx),

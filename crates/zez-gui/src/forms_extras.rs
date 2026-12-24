@@ -21,12 +21,16 @@ impl MedCliApp {
     pub(crate) fn render_port_proc_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let port_field = self.form_field(
             self.t("Port Numarası", "Port Number"),
-            div().max_w(px(160.)).child(Input::new(&self.pp_port).small()),
+            div()
+                .max_w(px(160.))
+                .child(Input::new(&self.pp_port).small()),
             cx,
         );
         let pid_field = self.form_field(
             self.t("Sonlandırılacak PID (opsiyonel)", "PID to Kill (optional)"),
-            div().max_w(px(160.)).child(Input::new(&self.pp_kill_pid).small()),
+            div()
+                .max_w(px(160.))
+                .child(Input::new(&self.pp_kill_pid).small()),
             cx,
         );
         let row = div()
@@ -211,12 +215,17 @@ impl MedCliApp {
         );
         let lines_field = self.form_field(
             self.t("Son Satır Sayısı", "Last N Lines"),
-            div().max_w(px(140.)).child(Input::new(&self.tail_lines).small()),
+            div()
+                .max_w(px(140.))
+                .child(Input::new(&self.tail_lines).small()),
             cx,
         );
         let filter_field = self.form_field(
             self.t("Filtre / Regex (opsiyonel)", "Filter / Regex (optional)"),
-            div().min_w(px(180.)).max_w(px(280.)).child(Input::new(&self.tail_filter).small()),
+            div()
+                .min_w(px(180.))
+                .max_w(px(280.))
+                .child(Input::new(&self.tail_filter).small()),
             cx,
         );
         let ic_switch = Switch::new("tail-ignore-case")

@@ -6,36 +6,6 @@ pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
     GuiConfig, SavedHistoryEntry, SavedPreset, SavedVectorSettings,
 };
-pub use tools::devtools_roadmap::{
-    csv_to_json, diff_env_contents, format_bits_report, format_csv_table, format_env_diff,
-    format_git_stats, parse_curl_structured, run_bits, run_csv_parse, run_docker_logs,
-    run_docker_ps, run_env_diff, run_fake, run_git_stats, run_http_snippet, BitsReport, CsvReport,
-    EnvDiffReport, FakeKind, GitAuthorStat, GitStatsReport, ParsedCurl, SnippetLang,
-};
-pub use tools::files_roadmap::{
-    format_bulk_replace_report, format_image_info, format_sync_report, format_tree_report,
-    run_bulk_replace, run_decrypt_file, run_encrypt_file, run_image_info, run_image_transform,
-    run_pdf_extract_text, run_pdf_info, run_pdf_merge, run_pdf_split, run_sync, run_tree,
-    BulkReplaceReport, ImageInfoReport, ReplaceFileChange, SyncAction, SyncReport, TreeReport,
-    ValueInfo,
-};
-pub use tools::network_roadmap::{
-    evaluate_mail_issues, format_mail_check_report, format_scan_report, format_speedtest_report,
-    format_traceroute_report, parse_traceroute_output, run_cidr_scan, run_graphql, run_http_proxy,
-    run_mail_check, run_speedtest, run_traceroute, GraphqlResponse, MailCheckReport, ProxyLogEntry,
-    ScanHostResult, ScanReport, SpeedtestReport, TracerouteHop, TracerouteReport,
-    GRAPHQL_INTROSPECTION_QUERY,
-};
-pub use tools::pipeline::{run_pipeline, PipelineReport, PipelineStepTrace};
-pub use tools::plugins_extra::{
-    check_plugin_permissions, install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest,
-    ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
-};
-pub use tools::vector_roadmap::{
-    bm25_scores, extract_document_text, extract_docx_text, hybrid_rrf_fuse, local_rag_ask,
-    local_rag_ingest_file, parse_chat_history, rerank_hits, strip_html_to_text,
-    LocalIngestSummary, LocalVectorDb,
-};
 pub use tools::devtools::{
     base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
     run_gen_uuid, run_json, run_jwt_decode, run_time_from_datetime, run_time_from_timestamp,
@@ -53,21 +23,37 @@ pub use tools::devtools_more::{
     run_text_tool, EscapeKind, TextAction,
 };
 pub use tools::devtools_plus::{
-    available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert,
-    run_url_parse,
+    available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert, run_url_parse,
+};
+pub use tools::devtools_roadmap::{
+    csv_to_json, diff_env_contents, format_bits_report, format_csv_table, format_env_diff,
+    format_git_stats, parse_curl_structured, run_bits, run_csv_parse, run_docker_logs,
+    run_docker_ps, run_env_diff, run_fake, run_git_stats, run_http_snippet, BitsReport, CsvReport,
+    EnvDiffReport, FakeKind, GitAuthorStat, GitStatsReport, ParsedCurl, SnippetLang,
+};
+pub use tools::extras::{
+    format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
+    run_secrets_scan, run_tail_follow, run_tail_snapshot, PortProcessEntry, SecretFinding,
+    SecretScanReport, TailOptions,
 };
 pub use tools::files::{
     format_bytes, run_copy, run_du, run_hash_file, run_hash_text, run_search, DuEntry, DuReport,
     HashAlgorithm, HashResult, SearchMatch, SearchOptions,
 };
 pub use tools::files_extra::{
-    format_dedup_report, format_rename_plan, run_archive, run_batch_rename, run_dedup,
-    run_sysinfo, run_watch_polling, ArchiveAction, DedupReport, DuplicateGroup, RenameOptions,
-    RenamePlanItem,
+    format_dedup_report, format_rename_plan, run_archive, run_batch_rename, run_dedup, run_sysinfo,
+    run_watch_polling, ArchiveAction, DedupReport, DuplicateGroup, RenameOptions, RenamePlanItem,
 };
 pub use tools::files_more::{
-    run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files,
-    run_loc, run_ps, run_split_file, EolMode,
+    run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files, run_loc,
+    run_ps, run_split_file, EolMode,
+};
+pub use tools::files_roadmap::{
+    format_bulk_replace_report, format_image_info, format_sync_report, format_tree_report,
+    run_bulk_replace, run_decrypt_file, run_encrypt_file, run_image_info, run_image_transform,
+    run_pdf_extract_text, run_pdf_info, run_pdf_merge, run_pdf_split, run_sync, run_tree,
+    BulkReplaceReport, ImageInfoReport, ReplaceFileChange, SyncAction, SyncReport, TreeReport,
+    ValueInfo,
 };
 pub use tools::network::{
     parse_ports, run_dns, run_download, run_ping, run_ping_with_callback, run_port_check,
@@ -83,35 +69,45 @@ pub use tools::network_more::{
     run_mac_format, run_mac_generate, run_password_strength, run_pbkdf2_sha256_hex, run_probe,
     run_ws_send, BenchReport,
 };
-pub use tools::extras::{
-    format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
-    run_secrets_scan, run_tail_follow, run_tail_snapshot, PortProcessEntry, SecretFinding,
-    SecretScanReport, TailOptions,
+pub use tools::network_roadmap::{
+    evaluate_mail_issues, format_mail_check_report, format_scan_report, format_speedtest_report,
+    format_traceroute_report, parse_traceroute_output, run_cidr_scan, run_graphql, run_http_proxy,
+    run_mail_check, run_speedtest, run_traceroute, GraphqlResponse, MailCheckReport, ProxyLogEntry,
+    ScanHostResult, ScanReport, SpeedtestReport, TracerouteHop, TracerouteReport,
+    GRAPHQL_INTROSPECTION_QUERY,
 };
+pub use tools::pipeline::{run_pipeline, PipelineReport, PipelineStepTrace};
 pub use tools::plugins::{
     check_plugin_requirements, create_sample_plugin, default_plugins_dir, discover_plugins,
     discover_plugins_in_dir, find_plugin, format_plugins_list, load_plugin_manifest,
     plugin_search_dirs, run_plugin, LoadedPlugin, PluginEnvStatus, PluginManifest, PluginParam,
     PluginRunResult,
 };
+pub use tools::plugins_extra::{
+    check_plugin_permissions, install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest,
+    ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
+};
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
     cosine_similarity, deterministic_uuid_from_seed, embed_texts, estimate_chunk_stats,
     extract_rag_hits, format_chunks_jsonl, format_vector_json, format_vector_pretty, is_valid_uuid,
     list_openai_models, normalize_chat_url, normalize_embeddings_url, normalize_markdown_display,
-    normalize_models_url,
-    normalize_qdrant_url, parse_float_vector, parse_points_input, parse_single_vector_id,
-    parse_sse_chat_delta,
-    parse_vector_ids, qdrant_collection_exists, qdrant_collection_info, qdrant_create_collection,
-    qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
-    qdrant_ingest_dir, qdrant_ingest_text, qdrant_ingest_text_ex, qdrant_list_collection_names,
+    normalize_models_url, normalize_qdrant_url, parse_float_vector, parse_points_input,
+    parse_single_vector_id, parse_sse_chat_delta, parse_vector_ids, qdrant_collection_exists,
+    qdrant_collection_info, qdrant_create_collection, qdrant_delete_by_source,
+    qdrant_delete_collection, qdrant_delete_points, qdrant_get_points, qdrant_ingest_dir,
+    qdrant_ingest_text, qdrant_ingest_text_ex, qdrant_list_collection_names,
     qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
     qdrant_search_text, qdrant_upsert_points, rag_ask, rag_ask_stream, rag_build_context,
-    rag_build_prompt,
-    ChatConfig, ChatMessage, ChunkStats, DirIngestReport, EmbeddingConfig, IngestReport,
-    QdrantConfig, RagAnswer, RagSourceHit, SourceSummary, TextChunk, VectorDistance, VectorId,
-    VectorPoint, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
+    rag_build_prompt, ChatConfig, ChatMessage, ChunkStats, DirIngestReport, EmbeddingConfig,
+    IngestReport, QdrantConfig, RagAnswer, RagSourceHit, SourceSummary, TextChunk, VectorDistance,
+    VectorId, VectorPoint, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
     DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
+};
+pub use tools::vector_roadmap::{
+    bm25_scores, extract_document_text, extract_docx_text, hybrid_rrf_fuse, local_rag_ask,
+    local_rag_ingest_dir, local_rag_ingest_file, parse_chat_history, rerank_hits,
+    strip_html_to_text, LocalDirIngestSummary, LocalIngestSummary, LocalVectorDb,
 };
 
 #[cfg(test)]
@@ -402,7 +398,11 @@ mod tests {
         let back_json = run_format_convert(&csv, DataFormat::Csv, DataFormat::Json)?;
         assert!(back_json.contains("Ali"));
 
-        let yaml = run_format_convert(r#"{"a":1,"b":"merhaba"}"#, DataFormat::Json, DataFormat::Yaml)?;
+        let yaml = run_format_convert(
+            r#"{"a":1,"b":"merhaba"}"#,
+            DataFormat::Json,
+            DataFormat::Yaml,
+        )?;
         let toml_out = run_format_convert(&yaml, DataFormat::Yaml, DataFormat::Toml)?;
         assert!(toml_out.contains("a = 1"));
         Ok(())
@@ -478,7 +478,10 @@ mod tests {
         assert!(run_jq(json, "users[0].email")?.contains("ali@ornek.com"));
         assert!(run_jq(json, "users.*.email")?.contains("ece@ornek.com"));
 
-        let sql = run_sql_format("select id, name from users where id = 1 and active = 1", false);
+        let sql = run_sql_format(
+            "select id, name from users where id = 1 and active = 1",
+            false,
+        );
         assert!(sql.contains("SELECT"));
         assert!(sql.contains("\nFROM"));
         assert!(sql.contains("\nWHERE"));
@@ -497,9 +500,18 @@ mod tests {
 
     #[test]
     fn text_md_chmod_semver_and_hexdump() -> Result<()> {
-        assert_eq!(run_text_tool("merhaba dunya", TextAction::Snake), "merhaba_dunya");
-        assert_eq!(run_text_tool("merhaba dunya", TextAction::Camel), "merhabaDunya");
-        assert_eq!(run_text_tool("merhaba dunya", TextAction::Kebab), "merhaba-dunya");
+        assert_eq!(
+            run_text_tool("merhaba dunya", TextAction::Snake),
+            "merhaba_dunya"
+        );
+        assert_eq!(
+            run_text_tool("merhaba dunya", TextAction::Camel),
+            "merhabaDunya"
+        );
+        assert_eq!(
+            run_text_tool("merhaba dunya", TextAction::Kebab),
+            "merhaba-dunya"
+        );
         assert!(run_text_tool("b\na\nb", TextAction::Uniq).lines().count() == 2);
 
         let html = run_markdown_to_html("# Başlık\n\nMerhaba **dünya**");
@@ -558,9 +570,20 @@ mod tests {
         assert!(env_out.contains("C"));
         assert!(env_out.contains("Tekrarlanan"));
 
-        assert!(run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Detect)?.contains("CRLF"));
-        let _ = run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Lf)?;
-        assert!(run_eol(temp_root.join("line.txt").to_str().unwrap_or_default(), EolMode::Detect)?.contains("LF"));
+        assert!(run_eol(
+            temp_root.join("line.txt").to_str().unwrap_or_default(),
+            EolMode::Detect
+        )?
+        .contains("CRLF"));
+        let _ = run_eol(
+            temp_root.join("line.txt").to_str().unwrap_or_default(),
+            EolMode::Lf,
+        )?;
+        assert!(run_eol(
+            temp_root.join("line.txt").to_str().unwrap_or_default(),
+            EolMode::Detect
+        )?
+        .contains("LF"));
 
         let parts_dir = temp_root.join("parts");
         let _ = run_split_file(
@@ -570,7 +593,10 @@ mod tests {
         )?;
         let joined = temp_root.join("joined.bin");
         let _ = run_join_files(
-            parts_dir.join("big.bin.part001").to_str().unwrap_or_default(),
+            parts_dir
+                .join("big.bin.part001")
+                .to_str()
+                .unwrap_or_default(),
             joined.to_str().unwrap_or_default(),
         )?;
         assert_eq!(fs::read(&joined)?.len(), 3000);
@@ -851,7 +877,8 @@ mod tests {
         assert_eq!(filter["must"][0]["key"], "source");
 
         // Eski GuiConfig JSON'unda `vector` alanı yokken sorunsuz yüklenmeli
-        let legacy: GuiConfig = serde_json::from_str(r#"{"dark_mode":true,"favorites":[],"history":[]}"#)?;
+        let legacy: GuiConfig =
+            serde_json::from_str(r#"{"dark_mode":true,"favorites":[],"history":[]}"#)?;
         assert!(legacy.dark_mode);
         assert!(legacy.vector.qdrant_url.is_empty());
         Ok(())
@@ -888,7 +915,10 @@ mod tests {
         let report = run_secrets_scan(&temp_root, 50)?;
         assert_eq!(report.scanned_files, 1);
         assert!(report.findings.iter().any(|x| x.rule == "AWS Access Key"));
-        assert!(report.findings.iter().all(|x| !x.masked_match.contains("super_secret_prod_987654")));
+        assert!(report
+            .findings
+            .iter()
+            .all(|x| !x.masked_match.contains("super_secret_prod_987654")));
         let formatted = format_secrets_report(&report);
         assert!(formatted.contains("AWS Access Key"));
         fs::remove_dir_all(&temp_root)?;

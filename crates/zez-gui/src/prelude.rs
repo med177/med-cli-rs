@@ -7,6 +7,9 @@ pub(crate) use std::fs;
 pub(crate) use std::path::PathBuf;
 pub(crate) use std::sync::Arc;
 
+pub(crate) use crate::i18n::{ui_text, Lang};
+pub(crate) use crate::page::Page;
+pub(crate) use crate::table_view::{parse_output_table, render_parsed_table};
 pub(crate) use gpui_kit::{
     assets::IconName,
     component::{
@@ -27,6 +30,7 @@ pub(crate) use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
+pub(crate) use tokio::sync::watch;
 pub(crate) use zez::{
     format_vector_pretty, load_gui_config, normalize_markdown_display, resolve_absolute_path,
     run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind,
@@ -35,14 +39,10 @@ pub(crate) use zez::{
     DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS,
     DEFAULT_QDRANT_URL,
 };
-pub(crate) use crate::i18n::{ui_text, Lang};
-pub(crate) use crate::page::Page;
-pub(crate) use crate::table_view::{parse_output_table, render_parsed_table};
-pub(crate) use tokio::sync::watch;
 
 pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn};
-pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::theme;
+pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::{
     app_icon, ClearOutput, ClosePalette, CopyOutput, OpenPalette, OutputViewMode, ToggleHistory,
     COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX, SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX,

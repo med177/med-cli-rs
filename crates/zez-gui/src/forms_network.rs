@@ -11,12 +11,12 @@ use gpui_kit::{
     },
     *,
 };
+use tokio::sync::watch;
 use zez::{
     format_bytes, format_headers_report, format_ip_report, format_subnet_report, format_tls_report,
     run_dns, run_download, run_headers_inspect, run_ip_info, run_ping, run_port_check, run_request,
     run_serve, run_subnet, run_tls_check, run_whois, DnsRecordType, HttpMethod,
 };
-use tokio::sync::watch;
 
 use crate::MedCliApp;
 
@@ -46,25 +46,29 @@ impl MedCliApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
-                    .child(div().flex().flex_wrap().gap_2().children(methods.into_iter().map(
-                        |method| {
-                            let is_active = method == current_method;
-                            let id = format!("method-{}", method.as_str());
-                            let btn = Button::new(SharedString::from(id))
-                                .cursor_pointer()
-                                .small()
-                                .label(method.as_str())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.req_method = method;
-                                    cx.notify();
-                                }));
-                            if is_active {
-                                btn.primary()
-                            } else {
-                                btn.outline()
-                            }
-                        },
-                    ))),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(methods.into_iter().map(|method| {
+                                let is_active = method == current_method;
+                                let id = format!("method-{}", method.as_str());
+                                let btn = Button::new(SharedString::from(id))
+                                    .cursor_pointer()
+                                    .small()
+                                    .label(method.as_str())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.req_method = method;
+                                        cx.notify();
+                                    }));
+                                if is_active {
+                                    btn.primary()
+                                } else {
+                                    btn.outline()
+                                }
+                            })),
+                    ),
             )
             .child(self.textarea_with_file(
                 "load-req-headers",
@@ -278,24 +282,28 @@ impl MedCliApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
-                    .child(div().flex().flex_wrap().gap_2().children(
-                        types.into_iter().map(|rt| {
-                            let id = format!("dns-{}", rt.as_str());
-                            let btn = Button::new(SharedString::from(id))
-                                .cursor_pointer()
-                                .small()
-                                .label(rt.as_str())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.dns_type = rt;
-                                    cx.notify();
-                                }));
-                            if rt == current {
-                                btn.primary()
-                            } else {
-                                btn.outline()
-                            }
-                        }),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(types.into_iter().map(|rt| {
+                                let id = format!("dns-{}", rt.as_str());
+                                let btn = Button::new(SharedString::from(id))
+                                    .cursor_pointer()
+                                    .small()
+                                    .label(rt.as_str())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.dns_type = rt;
+                                        cx.notify();
+                                    }));
+                                if rt == current {
+                                    btn.primary()
+                                } else {
+                                    btn.outline()
+                                }
+                            })),
+                    ),
             )
             .child(
                 div().flex().items_center().gap_2().pt_2().child(
@@ -432,11 +440,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
-                "IPv4 CIDR Bloğu",
-                Input::new(&self.subnet_cidr),
-                cx,
-            ))
+            .child(self.form_field("IPv4 CIDR Bloğu", Input::new(&self.subnet_cidr), cx))
             .child(
                 div().pt_2().child(
                     Button::new("run-subnet")
@@ -499,7 +503,13 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-serve-dir", "Paylaşılacak Dizin", &self.serve_dir, true, cx))
+            .child(self.path_field(
+                "pick-serve-dir",
+                "Paylaşılacak Dizin",
+                &self.serve_dir,
+                true,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
@@ -721,12 +731,12 @@ impl MedCliApp {
 
         let runtime = self.runtime.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    runtime.block_on(async move { run_download(&url, &output).await })
-                })
-                .await;
+            let result =
+                cx.background_executor()
+                    .spawn(async move {
+                        runtime.block_on(async move { run_download(&url, &output).await })
+                    })
+                    .await;
 
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(res) => {
@@ -830,9 +840,13 @@ impl MedCliApp {
                 .await;
 
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(report) => {
-                    this.set_output(false, "Tamamlandı", format_headers_report(&report), window, cx)
-                }
+                Ok(report) => this.set_output(
+                    false,
+                    "Tamamlandı",
+                    format_headers_report(&report),
+                    window,
+                    cx,
+                ),
                 Err(err) => this.set_output(true, "İnceleme Hatası", err.to_string(), window, cx),
             });
         })
@@ -850,12 +864,12 @@ impl MedCliApp {
 
         let runtime = self.runtime.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    runtime.block_on(async move { run_ip_info(include_public).await })
-                })
-                .await;
+            let result =
+                cx.background_executor()
+                    .spawn(async move {
+                        runtime.block_on(async move { run_ip_info(include_public).await })
+                    })
+                    .await;
 
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(report) => {
@@ -870,7 +884,9 @@ impl MedCliApp {
     fn execute_subnet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cidr = self.subnet_cidr.read(cx).value().to_string();
         match run_subnet(&cidr) {
-            Ok(info) => self.set_output(false, "Hesaplandı", format_subnet_report(&info), window, cx),
+            Ok(info) => {
+                self.set_output(false, "Hesaplandı", format_subnet_report(&info), window, cx)
+            }
             Err(err) => self.set_output(true, "CIDR Hatası", err.to_string(), window, cx),
         }
     }
@@ -915,7 +931,13 @@ impl MedCliApp {
         }
         let dir = self.serve_dir.read(cx).value().trim().to_string();
         let bind = self.serve_bind.read(cx).value().trim().to_string();
-        let port: u16 = self.serve_port.read(cx).value().trim().parse().unwrap_or(8080);
+        let port: u16 = self
+            .serve_port
+            .read(cx)
+            .value()
+            .trim()
+            .parse()
+            .unwrap_or(8080);
         if dir.is_empty() {
             self.set_output(true, "Eksik alan", "Lütfen bir dizin girin.", window, cx);
             return;
@@ -929,7 +951,10 @@ impl MedCliApp {
         self.set_output(
             false,
             format!("Sunucu çalışıyor (:{})", port),
-            format!("HTTP sunucusu başlatılıyor: http://{}:{}\nDizin: {}", bind, port, dir),
+            format!(
+                "HTTP sunucusu başlatılıyor: http://{}:{}\nDizin: {}",
+                bind, port, dir
+            ),
             window,
             cx,
         );
@@ -950,18 +975,19 @@ impl MedCliApp {
                 })
                 .await;
 
-            let summary = logs
-                .lock()
-                .map(|b| b.join("\n"))
-                .unwrap_or_default();
+            let summary = logs.lock().map(|b| b.join("\n")).unwrap_or_default();
 
             let _ = this.update_in(cx, |this, window, cx| {
                 this.serve_stop_tx = None;
                 match result {
                     Ok(()) => this.set_output(false, "Sunucu durdu", summary, window, cx),
-                    Err(err) => {
-                        this.set_output(true, "Sunucu Hatası", format!("{}\n{}", err, summary), window, cx)
-                    }
+                    Err(err) => this.set_output(
+                        true,
+                        "Sunucu Hatası",
+                        format!("{}\n{}", err, summary),
+                        window,
+                        cx,
+                    ),
                 }
             });
         })

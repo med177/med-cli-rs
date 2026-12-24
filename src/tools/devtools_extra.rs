@@ -153,17 +153,17 @@ pub fn run_convert_number(input: &str) -> Result<String> {
         (false, raw.as_str())
     };
 
-    let parsed: u128 = if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X"))
-    {
-        u128::from_str_radix(hex, 16)
-    } else if let Some(bin) = rest.strip_prefix("0b").or_else(|| rest.strip_prefix("0B")) {
-        u128::from_str_radix(bin, 2)
-    } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O")) {
-        u128::from_str_radix(oct, 8)
-    } else {
-        rest.parse::<u128>()
-    }
-    .map_err(|_| anyhow::anyhow!("Geçersiz sayı biçimi: {}", input))?;
+    let parsed: u128 =
+        if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
+            u128::from_str_radix(hex, 16)
+        } else if let Some(bin) = rest.strip_prefix("0b").or_else(|| rest.strip_prefix("0B")) {
+            u128::from_str_radix(bin, 2)
+        } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O")) {
+            u128::from_str_radix(oct, 8)
+        } else {
+            rest.parse::<u128>()
+        }
+        .map_err(|_| anyhow::anyhow!("Geçersiz sayı biçimi: {}", input))?;
 
     let sign = if negative && parsed != 0 { "-" } else { "" };
     Ok(format!(
@@ -297,9 +297,7 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
 pub fn run_cron_explain(expr: &str, next_count: usize) -> Result<String> {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     if fields.len() != 5 {
-        anyhow::bail!(
-            "Geçersiz cron ifadesi. 5 alan bekleniyor (ör. '*/15 9-17 * * 1-5')."
-        );
+        anyhow::bail!("Geçersiz cron ifadesi. 5 alan bekleniyor (ör. '*/15 9-17 * * 1-5').");
     }
     let minutes = parse_cron_field(fields[0], 0, 59)?;
     let hours = parse_cron_field(fields[1], 0, 23)?;
@@ -451,18 +449,19 @@ pub fn run_format_convert(input: &str, from: DataFormat, to: DataFormat) -> Resu
         anyhow::bail!("Lütfen dönüştürülecek veriyi girin.");
     }
 
-    let value: Value = match from {
-        DataFormat::Json => serde_json::from_str(trimmed)
-            .map_err(|e| anyhow::anyhow!("Geçersiz JSON: {}", e))?,
-        DataFormat::Toml => {
-            let tv: toml::Value =
-                toml::from_str(trimmed).map_err(|e| anyhow::anyhow!("Geçersiz TOML: {}", e))?;
-            serde_json::to_value(tv)?
-        }
-        DataFormat::Yaml => serde_yaml_ng::from_str(trimmed)
-            .map_err(|e| anyhow::anyhow!("Geçersiz YAML: {}", e))?,
-        DataFormat::Csv => csv_to_json_value(trimmed)?,
-    };
+    let value: Value =
+        match from {
+            DataFormat::Json => serde_json::from_str(trimmed)
+                .map_err(|e| anyhow::anyhow!("Geçersiz JSON: {}", e))?,
+            DataFormat::Toml => {
+                let tv: toml::Value =
+                    toml::from_str(trimmed).map_err(|e| anyhow::anyhow!("Geçersiz TOML: {}", e))?;
+                serde_json::to_value(tv)?
+            }
+            DataFormat::Yaml => serde_yaml_ng::from_str(trimmed)
+                .map_err(|e| anyhow::anyhow!("Geçersiz YAML: {}", e))?,
+            DataFormat::Csv => csv_to_json_value(trimmed)?,
+        };
 
     match to {
         DataFormat::Json => Ok(serde_json::to_string_pretty(&value)?),
@@ -607,8 +606,8 @@ pub fn run_qr_detailed(content: &str, svg_output: Option<&str>) -> Result<QrPrev
     if text.is_empty() {
         anyhow::bail!("Lütfen QR kod için bir metin veya URL girin.");
     }
-    let code = QrCode::new(text.as_bytes())
-        .map_err(|e| anyhow::anyhow!("QR kod üretilemedi: {}", e))?;
+    let code =
+        QrCode::new(text.as_bytes()).map_err(|e| anyhow::anyhow!("QR kod üretilemedi: {}", e))?;
 
     let width = code.width();
     let modules: Vec<bool> = code
@@ -707,7 +706,13 @@ pub fn run_mock(kind: MockKind, count: usize) -> Result<String> {
                 let l = LAST_NAMES[rand_index(LAST_NAMES.len())?].to_lowercase();
                 let d = DOMAINS[rand_index(DOMAINS.len())?];
                 let num = 10 + rand_index(90)?;
-                out.push(format!("{}.{}{}@{}", ascii_slug(&f), ascii_slug(&l), num, d));
+                out.push(format!(
+                    "{}.{}{}@{}",
+                    ascii_slug(&f),
+                    ascii_slug(&l),
+                    num,
+                    d
+                ));
             }
             Ok(out.join("\n"))
         }
@@ -736,7 +741,10 @@ pub fn run_mock(kind: MockKind, count: usize) -> Result<String> {
                 );
                 let mut obj = Map::new();
                 obj.insert("id".to_string(), Value::Number(i.into()));
-                obj.insert("ad".to_string(), Value::String(format!("{} {}", fname, lname)));
+                obj.insert(
+                    "ad".to_string(),
+                    Value::String(format!("{} {}", fname, lname)),
+                );
                 obj.insert("email".to_string(), Value::String(email));
                 obj.insert("aktif".to_string(), Value::Bool(rand_index(2)? == 1));
                 users.push(Value::Object(obj));

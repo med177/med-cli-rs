@@ -4,9 +4,9 @@ mod cli;
 use anyhow::Result;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use clap_complete::{generate, Shell};
-use zez::*;
 use std::path::PathBuf;
 use tokio::sync::watch;
+use zez::*;
 
 #[derive(Parser)]
 #[command(name = "zez", version, about)]
@@ -460,7 +460,9 @@ enum CryptoTarget {
         #[clap(short, long, default_value = "10000")]
         iterations: u32,
     },
-    Strength { password: String },
+    Strength {
+        password: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -493,7 +495,6 @@ enum JwtSignTarget {
         file: Option<String>,
     },
 }
-
 
 fn main() -> Result<()> {
     // Windows debug derlemelerinde 60 alt komutlu clap derive ağacı varsayılan 1 MB stack'i aşabiliyor.
@@ -531,10 +532,20 @@ fn parse_cli() -> (Cli, String) {
 
 async fn dispatch_cli(cli: Cli) -> Result<()> {
     match cli.command {
-        Commands::Copy { source, destination, recursive } => {
+        Commands::Copy {
+            source,
+            destination,
+            recursive,
+        } => {
             out!("{}", run_copy(&source, &destination, recursive)?);
         }
-        Commands::Request { url, method, body, body_file, header } => {
+        Commands::Request {
+            url,
+            method,
+            body,
+            body_file,
+            header,
+        } => {
             let final_body = if body_file.is_some() || body.is_some() {
                 Some(resolve_text_or_file(body, body_file.as_deref(), "body")?)
             } else {
@@ -547,16 +558,34 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
         Commands::Ping { host, count } => {
             run_ping_with_callback(&host, count, |line| out!("{}", line))?;
         }
-        Commands::Port { host, ports, timeout_ms } => {
+        Commands::Port {
+            host,
+            ports,
+            timeout_ms,
+        } => {
             for item in run_port_check(&host, &ports, timeout_ms)? {
-                out!("{}:{} -> {}", host, item.port, if item.open { "AÇIK" } else { "KAPALI" });
+                out!(
+                    "{}:{} -> {}",
+                    host,
+                    item.port,
+                    if item.open { "AÇIK" } else { "KAPALI" }
+                );
             }
         }
         Commands::Download { url, output } => {
             let res = run_download(&url, &output).await?;
-            out!("✓ İndirildi (HTTP {}): {} ({})", res.status_display, res.path.display(), format_bytes(res.bytes));
+            out!(
+                "✓ İndirildi (HTTP {}): {} ({})",
+                res.status_display,
+                res.path.display(),
+                format_bytes(res.bytes)
+            );
         }
-        Commands::Dns { domain, record_type, server } => {
+        Commands::Dns {
+            domain,
+            record_type,
+            server,
+        } => {
             for r in run_dns(&domain, record_type, server.as_deref())? {
                 if let Some(ttl) = r.ttl {
                     out!("{}\tTTL={}s\t{}", r.record_type, ttl, r.value);
@@ -567,7 +596,10 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
         }
         Commands::Tls { host, port } => out!("{}", format_tls_report(&run_tls_check(&host, port)?)),
         Commands::Headers { url, max_redirects } => {
-            out!("{}", format_headers_report(&run_headers_inspect(&url, max_redirects).await?));
+            out!(
+                "{}",
+                format_headers_report(&run_headers_inspect(&url, max_redirects).await?)
+            );
         }
         Commands::Ip { public } => out!("{}", format_ip_report(&run_ip_info(public).await?)),
         Commands::Subnet { cidr } => out!("{}", format_subnet_report(&run_subnet(&cidr)?)),
@@ -576,8 +608,15 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             let (_tx, rx) = watch::channel(false);
             run_serve(PathBuf::from(dir), &bind, port, rx, |line| out!("{}", line)).await?;
         }
-        Commands::Bench { url, requests, concurrency } => {
-            out!("{}", format_bench_report(&run_bench(&url, requests, concurrency).await?));
+        Commands::Bench {
+            url,
+            requests,
+            concurrency,
+        } => {
+            out!(
+                "{}",
+                format_bench_report(&run_bench(&url, requests, concurrency).await?)
+            );
         }
         Commands::Lookup { code } => out!("{}", run_lookup(&code)?),
         Commands::Mac { input, count } => match input {
@@ -592,7 +631,12 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             };
             out!("{}", run_probe(&raw).await?);
         }
-        Commands::Ws { url, message, message_file, wait_secs } => {
+        Commands::Ws {
+            url,
+            message,
+            message_file,
+            wait_secs,
+        } => {
             let msg = if message_file.is_some() || message.is_some() {
                 resolve_text_or_file(message, message_file.as_deref(), "mesaj")?
             } else {
@@ -601,16 +645,32 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             out!("{}", run_ws_send(&url, &msg, wait_secs).await?);
         }
         Commands::Crypto { target } => match target {
-            CryptoTarget::Hmac { secret, message, file } => {
+            CryptoTarget::Hmac {
+                secret,
+                message,
+                file,
+            } => {
                 let msg = resolve_text_or_file(message, file.as_deref(), "mesaj")?;
                 out!("HMAC-SHA256: {}", run_hmac_sha256_hex(&secret, &msg));
             }
-            CryptoTarget::Pbkdf2 { password, salt, iterations } => {
-                out!("PBKDF2-HMAC-SHA256: {}", run_pbkdf2_sha256_hex(&password, &salt, iterations));
+            CryptoTarget::Pbkdf2 {
+                password,
+                salt,
+                iterations,
+            } => {
+                out!(
+                    "PBKDF2-HMAC-SHA256: {}",
+                    run_pbkdf2_sha256_hex(&password, &salt, iterations)
+                );
             }
             CryptoTarget::Strength { password } => out!("{}", run_password_strength(&password)),
         },
-        Commands::Hash { algorithm, file, text, expected } => {
+        Commands::Hash {
+            algorithm,
+            file,
+            text,
+            expected,
+        } => {
             let res = if let Some(path) = file {
                 run_hash_file(&path, algorithm, expected.as_deref())?
             } else if let Some(t) = text {
@@ -620,12 +680,29 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             };
             out!("{}: {}", res.algorithm.as_str(), res.digest);
             if let Some(ok) = res.matches {
-                out!("Doğrulama: {}", if ok { "✓ Eşleşiyor" } else { "✗ Eşleşmiyor" });
+                out!(
+                    "Doğrulama: {}",
+                    if ok {
+                        "✓ Eşleşiyor"
+                    } else {
+                        "✗ Eşleşmiyor"
+                    }
+                );
             }
         }
-        Commands::Search { root, name, content, case_sensitive, max_results } => {
+        Commands::Search {
+            root,
+            name,
+            content,
+            case_sensitive,
+            max_results,
+        } => {
             let matches = run_search(&SearchOptions {
-                root, name_query: name, content_query: content, case_sensitive, max_results,
+                root,
+                name_query: name,
+                content_query: content,
+                case_sensitive,
+                max_results,
             })?;
             if matches.is_empty() {
                 out!("Eşleşen sonuç bulunamadı.");
@@ -641,18 +718,51 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
         }
         Commands::Du { path, max_items } => {
             let report = run_du(&path, max_items)?;
-            out!("Toplam ({}): {}", report.root.display(), format_bytes(report.total_bytes));
+            out!(
+                "Toplam ({}): {}",
+                report.root.display(),
+                format_bytes(report.total_bytes)
+            );
             for entry in report.entries {
-                out!("{:>10}  {}  {}", format_bytes(entry.bytes), if entry.is_dir { "[DIR]" } else { "     " }, entry.name);
+                out!(
+                    "{:>10}  {}  {}",
+                    format_bytes(entry.bytes),
+                    if entry.is_dir { "[DIR]" } else { "     " },
+                    entry.name
+                );
             }
         }
-        Commands::Archive { action, source, destination } => out!("{}", run_archive(action, &source, &destination)?),
+        Commands::Archive {
+            action,
+            source,
+            destination,
+        } => out!("{}", run_archive(action, &source, &destination)?),
         Commands::Dedup { dir } => out!("{}", format_dedup_report(&run_dedup(&dir)?)),
-        Commands::Rename { dir, prefix, suffix, find, replace, numbered, apply } => {
-            let plan = run_batch_rename(&RenameOptions { dir, prefix, suffix, find, replace, numbered, apply })?;
+        Commands::Rename {
+            dir,
+            prefix,
+            suffix,
+            find,
+            replace,
+            numbered,
+            apply,
+        } => {
+            let plan = run_batch_rename(&RenameOptions {
+                dir,
+                prefix,
+                suffix,
+                find,
+                replace,
+                numbered,
+                apply,
+            })?;
             out!("{}", format_rename_plan(&plan, apply));
         }
-        Commands::Watch { path, interval_ms, max_events } => {
+        Commands::Watch {
+            path,
+            interval_ms,
+            max_events,
+        } => {
             run_watch_polling(&path, interval_ms, max_events, |line| out!("{}", line))?;
         }
         Commands::Sysinfo => out!("{}", run_sysinfo()),
@@ -660,8 +770,15 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
         Commands::Eol { file, mode } => out!("{}", run_eol(&file, mode)?),
         Commands::Loc { dir } => out!("{}", run_loc(&dir)?),
         Commands::Split { target } => match target {
-            SplitTarget::Split { file, chunk_kb, output_dir } => out!("{}", run_split_file(&file, chunk_kb, &output_dir)?),
-            SplitTarget::Join { first_part, output_file } => out!("{}", run_join_files(&first_part, &output_file)?),
+            SplitTarget::Split {
+                file,
+                chunk_kb,
+                output_dir,
+            } => out!("{}", run_split_file(&file, chunk_kb, &output_dir)?),
+            SplitTarget::Join {
+                first_part,
+                output_file,
+            } => out!("{}", run_join_files(&first_part, &output_file)?),
         },
         Commands::Ps { filter, limit } => out!("{}", run_ps(filter.as_deref(), limit)),
         Commands::Clean { dir, apply } => out!("{}", run_clean_scan(&dir, apply)?),
@@ -673,18 +790,31 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
                 out!("{}", run_clip_read()?);
             }
         }
-        Commands::Json { input, file, action } => {
+        Commands::Json {
+            input,
+            file,
+            action,
+        } => {
             let raw = resolve_text_or_file(input, file.as_deref(), "JSON")?;
             out!("{}", run_json(&raw, action)?);
         }
-        Commands::Encode { input, file, kind, action } => {
+        Commands::Encode {
+            input,
+            file,
+            kind,
+            action,
+        } => {
             let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
             out!("{}", run_encode(&raw, kind, action)?);
         }
         Commands::Jwt { token, file } => {
             let raw = resolve_text_or_file(token, file.as_deref(), "JWT token")?;
             let decoded = run_jwt_decode(&raw)?;
-            out!("Header:\n{}\n\nPayload:\n{}", decoded.header_pretty, decoded.payload_pretty);
+            out!(
+                "Header:\n{}\n\nPayload:\n{}",
+                decoded.header_pretty,
+                decoded.payload_pretty
+            );
             if !decoded.time_notes.is_empty() {
                 out!("\nZaman Bilgisi:");
                 for note in decoded.time_notes {
@@ -694,13 +824,28 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             out!("\nSignature:\n{}", decoded.signature);
         }
         Commands::JwtSign { target } => match target {
-            JwtSignTarget::Sign { secret, payload_json, file } => {
+            JwtSignTarget::Sign {
+                secret,
+                payload_json,
+                file,
+            } => {
                 let raw = resolve_text_or_file(payload_json, file.as_deref(), "payload JSON")?;
                 out!("{}", run_jwt_sign(&raw, &secret)?);
             }
-            JwtSignTarget::Verify { secret, token, file } => {
+            JwtSignTarget::Verify {
+                secret,
+                token,
+                file,
+            } => {
                 let raw = resolve_text_or_file(token, file.as_deref(), "JWT token")?;
-                out!("İmza: {}", if run_jwt_verify(&raw, &secret)? { "✓ Geçerli" } else { "✗ Geçersiz" });
+                out!(
+                    "İmza: {}",
+                    if run_jwt_verify(&raw, &secret)? {
+                        "✓ Geçerli"
+                    } else {
+                        "✗ Geçersiz"
+                    }
+                );
             }
         },
         Commands::Gen { target } => match target {
@@ -709,9 +854,18 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
                     out!("{}", id);
                 }
             }
-            GenTarget::Password { length, count, no_symbols } => {
+            GenTarget::Password {
+                length,
+                count,
+                no_symbols,
+            } => {
                 for pw in run_gen_password(&PasswordOptions {
-                    length, uppercase: true, lowercase: true, digits: true, symbols: !no_symbols, count,
+                    length,
+                    uppercase: true,
+                    lowercase: true,
+                    digits: true,
+                    symbols: !no_symbols,
+                    count,
                 })? {
                     out!("{}", pw);
                 }
@@ -723,9 +877,20 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
                 Some(raw) if raw.trim().parse::<i64>().is_ok() => run_time_from_timestamp(raw)?,
                 Some(raw) => run_time_from_datetime(raw)?,
             };
-            out!("Unix (sn): {}\nUnix (ms): {}\nUTC ISO  : {}\nUTC      : {}", res.unix_seconds, res.unix_millis, res.utc_iso, res.utc_readable);
+            out!(
+                "Unix (sn): {}\nUnix (ms): {}\nUTC ISO  : {}\nUTC      : {}",
+                res.unix_seconds,
+                res.unix_millis,
+                res.utc_iso,
+                res.utc_readable
+            );
         }
-        Commands::Regex { pattern, text, file, ignore_case } => {
+        Commands::Regex {
+            pattern,
+            text,
+            file,
+            ignore_case,
+        } => {
             let raw = resolve_text_or_file(text, file.as_deref(), "test metni")?;
             out!("{}", run_regex_test(&pattern, &raw, ignore_case)?);
         }
@@ -741,7 +906,12 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             ConvertTarget::Color { value } => out!("{}", run_convert_color(&value)?),
         },
         Commands::Cron { expression, next } => out!("{}", run_cron_explain(&expression, next)?),
-        Commands::Format { input, file, from, to } => {
+        Commands::Format {
+            input,
+            file,
+            from,
+            to,
+        } => {
             let raw = resolve_text_or_file(input, file.as_deref(), "veri")?;
             out!("{}", run_format_convert(&raw, from, to)?);
         }
@@ -750,9 +920,16 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             out!("{}", run_qr(&raw, svg.as_deref())?);
         }
         Commands::Mock { kind, count } => out!("{}", run_mock(kind, count)?),
-        Commands::Jq { json_or_query, query, file } => {
+        Commands::Jq {
+            json_or_query,
+            query,
+            file,
+        } => {
             let (json_raw, jq_query) = if let Some(path) = file.as_deref() {
-                (resolve_text_or_file(None, Some(path), "JSON")?, json_or_query)
+                (
+                    resolve_text_or_file(None, Some(path), "JSON")?,
+                    json_or_query,
+                )
             } else {
                 let q = query.ok_or_else(|| {
                     anyhow::anyhow!("JSON doğrudan verildiğinde sorgu argümanı da gereklidir (ör. jq '<json>' 'users[0].email' veya jq 'users[0].email' --file veri.json).")
@@ -761,7 +938,11 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             };
             out!("{}", run_jq(&json_raw, &jq_query)?);
         }
-        Commands::Sql { query, file, minify } => {
+        Commands::Sql {
+            query,
+            file,
+            minify,
+        } => {
             let raw = resolve_text_or_file(query, file.as_deref(), "SQL sorgusu")?;
             out!("{}", run_sql_format(&raw, minify));
         }
@@ -769,11 +950,20 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             let raw = resolve_text_or_file(command, file.as_deref(), "cURL komutu")?;
             out!("{}", run_curl_parse(&raw)?);
         }
-        Commands::Escape { input, file, kind, unescape } => {
+        Commands::Escape {
+            input,
+            file,
+            kind,
+            unescape,
+        } => {
             let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
             out!("{}", run_escape(&raw, kind, unescape)?);
         }
-        Commands::Text { input, file, action } => {
+        Commands::Text {
+            input,
+            file,
+            action,
+        } => {
             let raw = resolve_text_or_file(input, file.as_deref(), "metin")?;
             out!("{}", run_text_tool(&raw, action));
         }
@@ -782,17 +972,17 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
             out!("{}", run_markdown_to_html(&raw));
         }
         Commands::Chmod { value } => out!("{}", run_chmod(&value)?),
-        Commands::Semver { version, other_or_range } => out!("{}", run_semver_compare(&version, &other_or_range)?),
+        Commands::Semver {
+            version,
+            other_or_range,
+        } => out!("{}", run_semver_compare(&version, &other_or_range)?),
         Commands::Hexdump { file, max_bytes } => out!("{}", run_hexdump_file(&file, max_bytes)?),
         Commands::Url { url } => out!("{}", run_url_parse(&url)?),
         Commands::Cert { file } => out!("{}", run_cert_inspect(&file)?),
         Commands::Unit { value, from, to } => out!("{}", run_unit_convert(value, &from, &to)?),
         Commands::Gitignore { templates } => out!("{}", run_gitignore(&templates)?),
         Commands::Vector(args) => Box::pin(cli::vector::run(args)).await?,
-        Commands::Secrets {
-            path,
-            max_findings,
-        } => {
+        Commands::Secrets { path, max_findings } => {
             let report = run_secrets_scan(std::path::Path::new(&path), max_findings)?;
             cli::output::emit_data(&report);
             out!("{}", format_secrets_report(&report));

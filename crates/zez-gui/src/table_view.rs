@@ -37,11 +37,7 @@ pub(crate) fn parse_output_table(text: &str) -> Option<ParsedTable> {
 }
 
 fn try_parse_pipe_table(lines: &[&str]) -> Option<ParsedTable> {
-    let pipe_lines: Vec<&str> = lines
-        .iter()
-        .copied()
-        .filter(|l| l.contains('|'))
-        .collect();
+    let pipe_lines: Vec<&str> = lines.iter().copied().filter(|l| l.contains('|')).collect();
     if pipe_lines.len() < 2 {
         return None;
     }
@@ -92,7 +88,10 @@ fn try_parse_tsv_table(lines: &[&str]) -> Option<ParsedTable> {
     if tsv_lines.len() < 2 {
         return None;
     }
-    let headers: Vec<String> = tsv_lines[0].split('\t').map(|c| c.trim().to_string()).collect();
+    let headers: Vec<String> = tsv_lines[0]
+        .split('\t')
+        .map(|c| c.trim().to_string())
+        .collect();
     if headers.len() < 2 {
         return None;
     }
@@ -137,18 +136,14 @@ fn split_multi_space(line: &str) -> Vec<String> {
 
 fn try_parse_whitespace_table(lines: &[&str]) -> Option<ParsedTable> {
     // İlk birkaç satırda en az 2 sütunlu başlık ara
-    let (header_idx, headers) = lines
-        .iter()
-        .enumerate()
-        .take(4)
-        .find_map(|(idx, l)| {
-            let cols = split_multi_space(l);
-            if cols.len() >= 2 && cols.len() <= 12 {
-                Some((idx, cols))
-            } else {
-                None
-            }
-        })?;
+    let (header_idx, headers) = lines.iter().enumerate().take(4).find_map(|(idx, l)| {
+        let cols = split_multi_space(l);
+        if cols.len() >= 2 && cols.len() <= 12 {
+            Some((idx, cols))
+        } else {
+            None
+        }
+    })?;
 
     let col_count = headers.len();
     let mut rows = Vec::new();
@@ -208,7 +203,11 @@ pub(crate) fn render_parsed_table(
             let va = ra.get(col).map(String::as_str).unwrap_or("");
             let vb = rb.get(col).map(String::as_str).unwrap_or("");
             let ord = compare_cell(va, vb);
-            if asc { ord } else { ord.reverse() }
+            if asc {
+                ord
+            } else {
+                ord.reverse()
+            }
         });
     }
 

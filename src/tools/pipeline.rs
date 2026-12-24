@@ -5,9 +5,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::tools::devtools::{
-    run_encode, run_json, EncodeAction, EncodeKind, JsonAction,
-};
+use crate::tools::devtools::{run_encode, run_json, EncodeAction, EncodeKind, JsonAction};
 use crate::tools::devtools_extra::{run_format_convert, DataFormat};
 use crate::tools::devtools_more::{
     run_curl_parse, run_escape, run_jq, run_markdown_to_html, run_sql_format, run_text_tool,
@@ -33,7 +31,9 @@ pub struct PipelineReport {
 /// Metin adımlarını (`"json-pretty | jq:users[0].email | hash:sha256"`) sırayla çalıştırır.
 pub async fn run_pipeline(initial_input: &str, step_specs: &[String]) -> Result<PipelineReport> {
     if step_specs.is_empty() {
-        bail!("İş akışı için en az bir adım belirtilmelidir (ör. json-pretty, jq:path, hash:sha256).");
+        bail!(
+            "İş akışı için en az bir adım belirtilmelidir (ör. json-pretty, jq:path, hash:sha256)."
+        );
     }
     let mut current = initial_input.to_string();
     let mut traces = Vec::with_capacity(step_specs.len());

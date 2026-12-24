@@ -30,8 +30,8 @@ pub struct ManifestValidationReport {
 pub fn validate_plugin_manifest(manifest_path: &Path) -> Result<ManifestValidationReport> {
     let raw = fs::read_to_string(manifest_path)
         .with_context(|| format!("Manifest okunamadı: {}", manifest_path.display()))?;
-    let val: Value = serde_json::from_str(&raw)
-        .map_err(|e| anyhow!("Manifest geçerli JSON değil: {}", e))?;
+    let val: Value =
+        serde_json::from_str(&raw).map_err(|e| anyhow!("Manifest geçerli JSON değil: {}", e))?;
 
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -60,7 +60,10 @@ pub fn validate_plugin_manifest(manifest_path: &Path) -> Result<ManifestValidati
     }
     if let Some(rt) = obj.get("runtime").and_then(|v| v.as_str()) {
         if !matches!(rt, "exec" | "wasm" | "") {
-            errors.push(format!("Geçersiz runtime değeri: '{}' (exec veya wasm)", rt));
+            errors.push(format!(
+                "Geçersiz runtime değeri: '{}' (exec veya wasm)",
+                rt
+            ));
         }
     }
     if let Some(perms) = obj.get("permissions").and_then(|v| v.as_array()) {
@@ -74,7 +77,13 @@ pub fn validate_plugin_manifest(manifest_path: &Path) -> Result<ManifestValidati
     } else {
         warnings.push("İzin listesi ('permissions') tanımlanmamış.".to_string());
     }
-    if obj.get("description").and_then(|v| v.as_str()).unwrap_or("").trim().is_empty() {
+    if obj
+        .get("description")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+    {
         warnings.push("'description' alanı boş.".to_string());
     }
 
@@ -87,7 +96,10 @@ pub fn validate_plugin_manifest(manifest_path: &Path) -> Result<ManifestValidati
 }
 
 /// Bir eklentinin manifestinde bildirdiği izinleri döndürür ve onay durumunu denetler.
-pub fn check_plugin_permissions(manifest_path: &Path, granted: &[String]) -> Result<(Vec<String>, Vec<String>)> {
+pub fn check_plugin_permissions(
+    manifest_path: &Path,
+    granted: &[String],
+) -> Result<(Vec<String>, Vec<String>)> {
     let raw = fs::read_to_string(manifest_path)?;
     let val: Value = serde_json::from_str(&raw)?;
     let requested: Vec<String> = val
@@ -101,14 +113,21 @@ pub fn check_plugin_permissions(manifest_path: &Path, granted: &[String]) -> Res
         .unwrap_or_default();
     let missing: Vec<String> = requested
         .iter()
-        .filter(|p| !granted.iter().any(|g| g == "*" || g.eq_ignore_ascii_case(p)))
+        .filter(|p| {
+            !granted
+                .iter()
+                .any(|g| g == "*" || g.eq_ignore_ascii_case(p))
+        })
         .cloned()
         .collect();
     Ok((requested, missing))
 }
 
 /// Git URL'den eklenti deposunu `plugins` dizinine kurar veya günceller.
-pub fn install_plugin_from_git(git_url: &str, target_root: Option<&Path>) -> Result<(PathBuf, PluginManifest)> {
+pub fn install_plugin_from_git(
+    git_url: &str,
+    target_root: Option<&Path>,
+) -> Result<(PathBuf, PluginManifest)> {
     let url = git_url.trim();
     if url.is_empty() {
         bail!("Git URL boş olamaz.");
@@ -186,8 +205,8 @@ pub fn run_wasm_plugin(
     let mut cfg = Config::default();
     cfg.consume_fuel(true);
     let engine = Engine::new(&cfg);
-    let module = Module::new(&engine, &bytes)
-        .map_err(|e| anyhow!("WASM modülü derlenemedi: {}", e))?;
+    let module =
+        Module::new(&engine, &bytes).map_err(|e| anyhow!("WASM modülü derlenemedi: {}", e))?;
 
     let mut store = Store::new(&engine, ());
     store

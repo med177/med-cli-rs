@@ -83,17 +83,18 @@ impl MedCliApp {
                                                 });
                                             match fs::read_to_string(&first) {
                                                 Ok(content) => {
-                                                    let _ = this.update_in(cx, |app, window, cx| {
-                                                        target.update(cx, |st, cx| {
-                                                            st.set_value(content, window, cx);
+                                                    let _ =
+                                                        this.update_in(cx, |app, window, cx| {
+                                                            target.update(cx, |st, cx| {
+                                                                st.set_value(content, window, cx);
+                                                            });
+                                                            app.last_status = Some((
+                                                                false,
+                                                                format!("Yüklendi: {}", file_name)
+                                                                    .into(),
+                                                            ));
+                                                            cx.notify();
                                                         });
-                                                        app.last_status = Some((
-                                                            false,
-                                                            format!("Yüklendi: {}", file_name)
-                                                                .into(),
-                                                        ));
-                                                        cx.notify();
-                                                    });
                                                 }
                                                 Err(err) => {
                                                     let _ = this.update_in(cx, |app, _, cx| {

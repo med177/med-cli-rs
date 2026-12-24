@@ -27,7 +27,10 @@ pub enum NetCommands {
     },
     /// İndirme ve opsiyonel yükleme hız ölçümü (Mbps)
     Speedtest {
-        #[arg(long, default_value = "https://speed.cloudflare.com/__down?bytes=5000000")]
+        #[arg(
+            long,
+            default_value = "https://speed.cloudflare.com/__down?bytes=5000000"
+        )]
         download_url: String,
         #[arg(long)]
         upload_url: Option<String>,
@@ -96,8 +99,7 @@ pub async fn run(cmd: NetCommands) -> Result<()> {
             upload_url,
             upload_bytes,
         } => {
-            let report =
-                run_speedtest(&download_url, upload_url.as_deref(), upload_bytes).await?;
+            let report = run_speedtest(&download_url, upload_url.as_deref(), upload_bytes).await?;
             emit_data(&report);
             out!("{}", format_speedtest_report(&report));
         }
@@ -131,7 +133,12 @@ pub async fn run(cmd: NetCommands) -> Result<()> {
             let logs = run_http_proxy(&bind, port, &upstream, max_requests, rx, |e| {
                 out!(
                     "[{}] {} {} -> {} ({} ms, {} B)",
-                    e.index, e.method, e.target_url, e.status, e.elapsed_ms, e.bytes
+                    e.index,
+                    e.method,
+                    e.target_url,
+                    e.status,
+                    e.elapsed_ms,
+                    e.bytes
                 );
             })
             .await?;

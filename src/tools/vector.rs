@@ -402,11 +402,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> Result<f32> {
         bail!("Vektörler boş olamaz.");
     }
     if a.len() != b.len() {
-        bail!(
-            "Vektör boyutları eşleşmiyor: {} != {}",
-            a.len(),
-            b.len()
-        );
+        bail!("Vektör boyutları eşleşmiyor: {} != {}", a.len(), b.len());
     }
     let mut dot = 0.0f64;
     let mut norm_a = 0.0f64;
@@ -496,11 +492,7 @@ pub fn chunk_text(
             break;
         }
         let next_start = end.saturating_sub(overlap);
-        start = if next_start <= start {
-            end
-        } else {
-            next_start
-        };
+        start = if next_start <= start { end } else { next_start };
     }
 
     Ok(chunks)
@@ -733,7 +725,11 @@ pub fn parse_points_input(raw: &str) -> Result<Vec<VectorPoint>> {
             }
             Some(Value::String(s)) => parse_single_vector_id(s),
             None => {
-                let seed = format!("point::{}::{}", idx, serde_json::to_string(obj).unwrap_or_default());
+                let seed = format!(
+                    "point::{}::{}",
+                    idx,
+                    serde_json::to_string(obj).unwrap_or_default()
+                );
                 VectorId::String(deterministic_uuid_from_seed(&seed))
             }
             Some(other) => bail!("{}. kayıtta geçersiz 'id' tipi: {}", idx + 1, other),
@@ -806,8 +802,8 @@ fn parse_optional_filter(filter_json: Option<&str>) -> Result<Option<Value>> {
     else {
         return Ok(None);
     };
-    let val: Value = serde_json::from_str(raw)
-        .map_err(|e| anyhow!("Filtre JSON geçersiz: {}", e))?;
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| anyhow!("Filtre JSON geçersiz: {}", e))?;
     if !val.is_object() {
         bail!("Qdrant filtresi bir JSON nesnesi olmalıdır (ör. {{\"must\":[...]}}).");
     }
@@ -846,8 +842,13 @@ async fn send_qdrant_request(
     if text.trim().is_empty() {
         return Ok(json!({ "status": "ok" }));
     }
-    serde_json::from_str(&text)
-        .map_err(|e| anyhow!("Qdrant JSON yanıtı ayrıştırılamadı: {}\nHam yanıt: {}", e, text))
+    serde_json::from_str(&text).map_err(|e| {
+        anyhow!(
+            "Qdrant JSON yanıtı ayrıştırılamadı: {}\nHam yanıt: {}",
+            e,
+            text
+        )
+    })
 }
 
 /// OpenAI uyumlu `/v1/embeddings` API üzerinden metin listesi için vektör üretir.
@@ -1174,7 +1175,15 @@ pub async fn qdrant_search_text(
         .into_iter()
         .next()
         .ok_or_else(|| anyhow!("Embedding sonucu boş döndü."))?;
-    qdrant_search(qcfg, collection, &query_vec, limit, filter_json, with_vector).await
+    qdrant_search(
+        qcfg,
+        collection,
+        &query_vec,
+        limit,
+        filter_json,
+        with_vector,
+    )
+    .await
 }
 
 /// Metni parçalara bölüp OpenAI uyumlu embedding API ile vektörleştirir ve Qdrant'a yükler.
@@ -1312,7 +1321,11 @@ pub async fn list_openai_models(endpoint_url: &str, api_key: Option<&str>) -> Re
         .await
         .with_context(|| format!("Model listesi yanıtı okunamadı: {}", url))?;
     if !status.is_success() {
-        bail!("Model API hatası (HTTP {}): {}", status.as_u16(), text.trim());
+        bail!(
+            "Model API hatası (HTTP {}): {}",
+            status.as_u16(),
+            text.trim()
+        );
     }
     let parsed: Value = serde_json::from_str(&text)
         .map_err(|e| anyhow!("Model listesi JSON ayrıştırılamadı: {}", e))?;
@@ -1354,7 +1367,11 @@ pub async fn chat_complete(cfg: &ChatConfig, messages: &[ChatMessage]) -> Result
         .await
         .with_context(|| format!("Chat API yanıtı okunamadı: {}", cfg.endpoint_url))?;
     if !status.is_success() {
-        bail!("Chat API hatası (HTTP {}): {}", status.as_u16(), text.trim());
+        bail!(
+            "Chat API hatası (HTTP {}): {}",
+            status.as_u16(),
+            text.trim()
+        );
     }
     let parsed: Value = serde_json::from_str(&text)
         .map_err(|e| anyhow!("Chat JSON yanıtı ayrıştırılamadı: {}", e))?;
@@ -1365,7 +1382,12 @@ pub async fn chat_complete(cfg: &ChatConfig, messages: &[ChatMessage]) -> Result
         .and_then(|c| c.get("message"))
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("Chat yanıtında 'choices[0].message.content' bulunamadı: {}", text))?;
+        .ok_or_else(|| {
+            anyhow!(
+                "Chat yanıtında 'choices[0].message.content' bulunamadı: {}",
+                text
+            )
+        })?;
     Ok(content.trim().to_string())
 }
 
@@ -1623,17 +1645,29 @@ pub async fn qdrant_delete_by_source(
 fn should_skip_dir(name: &str) -> bool {
     matches!(
         name,
-        ".git" | "target" | "node_modules" | "dist" | "build" | ".venv" | "venv" | "__pycache__" | ".next"
+        ".git"
+            | "target"
+            | "node_modules"
+            | "dist"
+            | "build"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | ".next"
     )
 }
 
-fn collect_ingest_files(root: &Path, allowed_exts: &HashSet<String>, out: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_ingest_files(
+    root: &Path,
+    allowed_exts: &HashSet<String>,
+    out: &mut Vec<PathBuf>,
+) -> Result<()> {
     if root.is_file() {
         out.push(root.to_path_buf());
         return Ok(());
     }
-    let entries = fs::read_dir(root)
-        .with_context(|| format!("Klasör okunamadı: {}", root.display()))?;
+    let entries =
+        fs::read_dir(root).with_context(|| format!("Klasör okunamadı: {}", root.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {

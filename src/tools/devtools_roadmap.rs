@@ -67,13 +67,21 @@ pub fn format_csv_table(r: &CsvReport) -> String {
     let mut out = format!("| {} |\n", r.headers.join(" | "));
     out.push_str(&format!(
         "| {} |\n",
-        r.headers.iter().map(|_| "---").collect::<Vec<_>>().join(" | ")
+        r.headers
+            .iter()
+            .map(|_| "---")
+            .collect::<Vec<_>>()
+            .join(" | ")
     ));
     for row in &r.rows {
         out.push_str(&format!("| {} |\n", row.join(" | ")));
     }
     if r.total_rows > r.rows.len() {
-        out.push_str(&format!("\n({}/{} satır gösteriliyor)", r.rows.len(), r.total_rows));
+        out.push_str(&format!(
+            "\n({}/{} satır gösteriliyor)",
+            r.rows.len(),
+            r.total_rows
+        ));
     }
     out.trim_end().to_string()
 }
@@ -119,7 +127,8 @@ fn parse_u64_auto(raw: &str) -> Result<u64> {
     } else if let Some(o) = s.strip_prefix("0o").or_else(|| s.strip_prefix("0O")) {
         u64::from_str_radix(o, 8).map_err(|e| anyhow!("Geçersiz octal sayı: {}", e))
     } else {
-        s.parse::<u64>().map_err(|e| anyhow!("Geçersiz tam sayı: {}", e))
+        s.parse::<u64>()
+            .map_err(|e| anyhow!("Geçersiz tam sayı: {}", e))
     }
 }
 
@@ -149,7 +158,10 @@ pub fn run_bits(value: &str, op: Option<&str>, operand: Option<&str>) -> Result<
                 "xor" | "^" => v ^ parse_u64_auto(operand.unwrap_or("0"))?,
                 "shl" | "<<" => v.wrapping_shl(parse_u64_auto(operand.unwrap_or("0"))? as u32),
                 "shr" | ">>" => v.wrapping_shr(parse_u64_auto(operand.unwrap_or("0"))? as u32),
-                _ => bail!("Desteklenmeyen bit işlemi: '{}' (and, or, xor, shl, shr, not)", raw_op),
+                _ => bail!(
+                    "Desteklenmeyen bit işlemi: '{}' (and, or, xor, shl, shr, not)",
+                    raw_op
+                ),
             };
             (Some(op_lc), Some(res))
         }
@@ -203,24 +215,44 @@ pub enum FakeKind {
 }
 
 const TR_FIRST: &[&str] = &[
-    "Ahmet", "Mehmet", "Ayşe", "Fatma", "Elif", "Zeynep", "Emre", "Can", "Deniz", "Selin",
-    "Burak", "Kerem", "Merve", "Ece", "Hakan", "Yusuf", "İrem", "Derya", "Oğuz", "Sena",
+    "Ahmet", "Mehmet", "Ayşe", "Fatma", "Elif", "Zeynep", "Emre", "Can", "Deniz", "Selin", "Burak",
+    "Kerem", "Merve", "Ece", "Hakan", "Yusuf", "İrem", "Derya", "Oğuz", "Sena",
 ];
 const TR_LAST: &[&str] = &[
     "Yılmaz", "Kaya", "Demir", "Çelik", "Şahin", "Yıldız", "Aydın", "Öztürk", "Arslan", "Doğan",
     "Kılıç", "Aslan", "Çetin", "Kara", "Koç", "Kurt", "Özkan", "Şimşek", "Polat", "Acar",
 ];
 const TR_CITIES: &[&str] = &[
-    "İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Adana", "Konya", "Gaziantep", "Trabzon",
+    "İstanbul",
+    "Ankara",
+    "İzmir",
+    "Bursa",
+    "Antalya",
+    "Adana",
+    "Konya",
+    "Gaziantep",
+    "Trabzon",
     "Eskişehir",
 ];
 const TR_DISTRICTS: &[&str] = &[
-    "Kadıköy", "Çankaya", "Konak", "Nilüfer", "Muratpaşa", "Seyhan", "Selçuklu", "Şehitkamil",
-    "Ortahisar", "Odunpazarı",
+    "Kadıköy",
+    "Çankaya",
+    "Konak",
+    "Nilüfer",
+    "Muratpaşa",
+    "Seyhan",
+    "Selçuklu",
+    "Şehitkamil",
+    "Ortahisar",
+    "Odunpazarı",
 ];
 const TR_COMPANIES: &[&str] = &[
-    "Anadolu Yazılım A.Ş.", "Boğaziçi Teknoloji Ltd.", "Ege Bilişim Sistemleri",
-    "Marmara Veri Çözümleri", "Kuzey Bulut Teknolojileri", "Toros Dijital A.Ş.",
+    "Anadolu Yazılım A.Ş.",
+    "Boğaziçi Teknoloji Ltd.",
+    "Ege Bilişim Sistemleri",
+    "Marmara Veri Çözümleri",
+    "Kuzey Bulut Teknolojileri",
+    "Toros Dijital A.Ş.",
 ];
 
 fn rand_u64() -> u64 {
@@ -328,7 +360,11 @@ pub fn parse_curl_structured(cmd: &str) -> Result<ParsedCurl> {
     if tokens.is_empty() {
         bail!("cURL komutu boş olamaz.");
     }
-    let mut i = if tokens[0].eq_ignore_ascii_case("curl") { 1 } else { 0 };
+    let mut i = if tokens[0].eq_ignore_ascii_case("curl") {
+        1
+    } else {
+        0
+    };
     while i < tokens.len() {
         match tokens[i].as_str() {
             "-X" | "--request" => {
@@ -574,7 +610,10 @@ pub fn run_git_stats(repo: &Path, top_n: usize, min_kb: u64) -> Result<GitStatsR
 }
 
 pub fn format_git_stats(r: &GitStatsReport) -> String {
-    let mut out = format!("Git İstatistikleri: {} (toplam {} commit)\n", r.repo, r.total_commits);
+    let mut out = format!(
+        "Git İstatistikleri: {} (toplam {} commit)\n",
+        r.repo, r.total_commits
+    );
     out.push_str("Katkıcılar:\n");
     for a in &r.top_authors {
         out.push_str(&format!("  {:>5}  {}\n", a.commits, a.author));
@@ -674,10 +713,16 @@ pub fn format_env_diff(r: &EnvDiffReport) -> String {
         r.different.len()
     );
     if !r.only_in_left.is_empty() {
-        out.push_str(&format!("\n[-] Sadece solda:\n  {}\n", r.only_in_left.join("\n  ")));
+        out.push_str(&format!(
+            "\n[-] Sadece solda:\n  {}\n",
+            r.only_in_left.join("\n  ")
+        ));
     }
     if !r.only_in_right.is_empty() {
-        out.push_str(&format!("\n[+] Sadece sağda:\n  {}\n", r.only_in_right.join("\n  ")));
+        out.push_str(&format!(
+            "\n[+] Sadece sağda:\n  {}\n",
+            r.only_in_right.join("\n  ")
+        ));
     }
     if !r.different.is_empty() {
         out.push_str("\n[~] Farklı değerler:\n");
@@ -698,9 +743,14 @@ pub fn run_docker_ps(all: bool) -> Result<Value> {
     if all {
         cmd.arg("-a");
     }
-    let out = cmd.output().context("docker CLI bulunamadı veya çalıştırılamadı.")?;
+    let out = cmd
+        .output()
+        .context("docker CLI bulunamadı veya çalıştırılamadı.")?;
     if !out.status.success() {
-        bail!("docker ps hatası: {}", String::from_utf8_lossy(&out.stderr).trim());
+        bail!(
+            "docker ps hatası: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
     }
     let mut list = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -727,7 +777,10 @@ pub fn run_docker_logs(container: &str, tail: usize) -> Result<String> {
         .output()
         .context("docker CLI bulunamadı veya çalıştırılamadı.")?;
     if !out.status.success() {
-        bail!("docker logs hatası: {}", String::from_utf8_lossy(&out.stderr).trim());
+        bail!(
+            "docker logs hatası: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
     }
     let mut combined = String::from_utf8_lossy(&out.stdout).to_string();
     let err = String::from_utf8_lossy(&out.stderr);

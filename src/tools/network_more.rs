@@ -203,7 +203,10 @@ pub fn run_lookup(query: &str) -> Result<String> {
         lines.push(format!("PORT {} : {}", code, desc));
     }
     if lines.is_empty() {
-        lines.push(format!("{} için çevrimdışı sözlükte kayıt bulunamadı.", code));
+        lines.push(format!(
+            "{} için çevrimdışı sözlükte kayıt bulunamadı.",
+            code
+        ));
     }
     Ok(lines.join("\n"))
 }
@@ -215,8 +218,7 @@ pub fn run_mac_generate(count: usize) -> Result<String> {
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
         let mut b = [0u8; 6];
-        getrandom::fill(&mut b)
-            .map_err(|e| anyhow::anyhow!("Rastgele veri üretilemedi: {}", e))?;
+        getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("Rastgele veri üretilemedi: {}", e))?;
         // Unicast + locally administered bitleri
         b[0] = (b[0] & 0xFC) | 0x02;
         out.push(format!(
@@ -234,7 +236,10 @@ pub fn run_mac_format(input: &str) -> Result<String> {
         .collect::<String>()
         .to_ascii_uppercase();
     if hex.len() != 12 {
-        anyhow::bail!("Geçersiz MAC adresi (12 hex karakter bekleniyor): {}", input);
+        anyhow::bail!(
+            "Geçersiz MAC adresi (12 hex karakter bekleniyor): {}",
+            input
+        );
     }
     let pairs: Vec<&str> = (0..6).map(|i| &hex[i * 2..i * 2 + 2]).collect();
     let lower = hex.to_ascii_lowercase();
@@ -275,7 +280,12 @@ pub async fn run_probe(urls_raw: &str) -> Result<String> {
                 t0.elapsed().as_millis(),
                 url
             )),
-            Err(err) => lines.push(format!("[HATA] {:>4} ms  {} ({})", t0.elapsed().as_millis(), url, err)),
+            Err(err) => lines.push(format!(
+                "[HATA] {:>4} ms  {} ({})",
+                t0.elapsed().as_millis(),
+                url,
+                err
+            )),
         }
     }
     Ok(lines.join("\n"))

@@ -20,7 +20,10 @@ pub fn run_env_check(env_path: &str, example_path: Option<&str>) -> Result<Strin
         lines.push(format!("⚠ Tekrarlanan anahtarlar: {}", env_dups.join(", ")));
     }
     if !env_empty.is_empty() {
-        lines.push(format!("– Boş değerli anahtarlar: {}", env_empty.join(", ")));
+        lines.push(format!(
+            "– Boş değerli anahtarlar: {}",
+            env_empty.join(", ")
+        ));
     }
 
     if let Some(ex_path) = example_path.map(str::trim).filter(|s| !s.is_empty()) {
@@ -308,7 +311,10 @@ pub fn run_join_files(first_part: &str, output_file: &str) -> Result<String> {
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()
-                .map(|n| n.to_string_lossy().starts_with(&format!("{}.part", base_name)))
+                .map(|n| {
+                    n.to_string_lossy()
+                        .starts_with(&format!("{}.part", base_name))
+                })
                 .unwrap_or(false)
         })
         .collect();
@@ -403,8 +409,17 @@ pub fn run_clean_scan(root_dir: &str, apply: bool) -> Result<String> {
     for (dir, sz) in &found {
         if apply {
             match fs::remove_dir_all(dir) {
-                Ok(()) => lines.push(format!("  [SİLİNDİ] {:>10}  {}", format_bytes(*sz), dir.display())),
-                Err(e) => lines.push(format!("  [HATA]    {:>10}  {} ({})", format_bytes(*sz), dir.display(), e)),
+                Ok(()) => lines.push(format!(
+                    "  [SİLİNDİ] {:>10}  {}",
+                    format_bytes(*sz),
+                    dir.display()
+                )),
+                Err(e) => lines.push(format!(
+                    "  [HATA]    {:>10}  {} ({})",
+                    format_bytes(*sz),
+                    dir.display(),
+                    e
+                )),
             }
         } else {
             lines.push(format!("  {:>10}  {}", format_bytes(*sz), dir.display()));
@@ -471,16 +486,19 @@ fn dir_size(dir: &Path) -> u64 {
 // ---------- 7. Pano (Clipboard) Okuma / Yazma ----------
 
 pub fn run_clip_read() -> Result<String> {
-    let mut cb = arboard::Clipboard::new()
-        .map_err(|e| anyhow::anyhow!("Panoya erişilemedi: {}", e))?;
+    let mut cb =
+        arboard::Clipboard::new().map_err(|e| anyhow::anyhow!("Panoya erişilemedi: {}", e))?;
     cb.get_text()
         .map_err(|e| anyhow::anyhow!("Panodan metin okunamadı: {}", e))
 }
 
 pub fn run_clip_write(text: &str) -> Result<String> {
-    let mut cb = arboard::Clipboard::new()
-        .map_err(|e| anyhow::anyhow!("Panoya erişilemedi: {}", e))?;
+    let mut cb =
+        arboard::Clipboard::new().map_err(|e| anyhow::anyhow!("Panoya erişilemedi: {}", e))?;
     cb.set_text(text.to_string())
         .map_err(|e| anyhow::anyhow!("Panoya yazılamadı: {}", e))?;
-    Ok(format!("✓ {} karakter panoya kopyalandı.", text.chars().count()))
+    Ok(format!(
+        "✓ {} karakter panoya kopyalandı.",
+        text.chars().count()
+    ))
 }

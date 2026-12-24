@@ -1,5 +1,6 @@
+mod app;
+mod app_actions;
 mod cli_preview;
-mod i18n;
 mod forms_devtools;
 mod forms_devtools_more;
 mod forms_extras;
@@ -11,13 +12,12 @@ mod forms_plugins;
 mod forms_plus;
 mod forms_roadmap;
 mod forms_vector;
+mod i18n;
 mod page;
+mod prelude;
 mod table_view;
 mod theme;
 mod tray;
-mod app;
-mod app_actions;
-mod prelude;
 mod ui_fields;
 mod ui_header;
 mod ui_output;
@@ -88,48 +88,46 @@ pub(crate) const WIDE_PADDING_BREAKPOINT_PX: f32 = 1400.;
 pub(crate) use app::{MedCliApp, RagChatTurn};
 
 fn main() {
-    gpui_kit::application()
-        .with_assets(AppAssets)
-        .run(|cx| {
-            gpui_kit::init(cx);
-            theme::install_vscode_dark_theme(cx);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-k", OpenPalette, None),
-                KeyBinding::new("escape", ClosePalette, None),
-                KeyBinding::new("ctrl-l", ClearOutput, None),
-                KeyBinding::new("ctrl-h", ToggleHistory, None),
-                KeyBinding::new("ctrl-shift-c", CopyOutput, None),
-            ]);
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        gpui_kit::init(cx);
+        theme::install_vscode_dark_theme(cx);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-k", OpenPalette, None),
+            KeyBinding::new("escape", ClosePalette, None),
+            KeyBinding::new("ctrl-l", ClearOutput, None),
+            KeyBinding::new("ctrl-h", ToggleHistory, None),
+            KeyBinding::new("ctrl-shift-c", CopyOutput, None),
+        ]);
 
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1240.), px(860.)),
-                    cx,
-                ))),
-                window_min_size: Some(size(px(480.), px(520.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("zez — 87 Araçlı Masaüstü Kutusu".into()),
-                    ..Default::default()
-                }),
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1240.), px(860.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(480.), px(520.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("zez — 87 Araçlı Masaüstü Kutusu".into()),
                 ..Default::default()
-            };
+            }),
+            ..Default::default()
+        };
 
-            let open_task = gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| MedCliApp::new(window, cx))
-            });
-            cx.spawn(async move |cx| match open_task.await {
-                Ok((handle, app_entity)) => {
-                    let _ = cx.update(|cx| {
-                        // Sistem tepsisi ve global kısayol tutucusunu uygulama ömrü boyunca canlı tut.
-                        let tray_handle = tray::init_tray_and_hotkey(handle, app_entity, cx);
-                        std::mem::forget(tray_handle);
-                    });
-                }
-                Err(err) => {
-                    eprintln!("Pencere açılamadı: {:#}", err);
-                }
-            })
-            .detach();
+        let open_task = gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| MedCliApp::new(window, cx))
         });
+        cx.spawn(async move |cx| match open_task.await {
+            Ok((handle, app_entity)) => {
+                let _ = cx.update(|cx| {
+                    // Sistem tepsisi ve global kısayol tutucusunu uygulama ömrü boyunca canlı tut.
+                    let tray_handle = tray::init_tray_and_hotkey(handle, app_entity, cx);
+                    std::mem::forget(tray_handle);
+                });
+            }
+            Err(err) => {
+                eprintln!("Pencere açılamadı: {:#}", err);
+            }
+        })
+        .detach();
+    });
 }

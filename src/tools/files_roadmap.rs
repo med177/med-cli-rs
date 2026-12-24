@@ -7,8 +7,8 @@ use aes_gcm::{
 };
 use anyhow::{anyhow, bail, Context, Result};
 use argon2::Argon2;
-use image::{imageops::FilterType, ImageFormat};
 use ignore::WalkBuilder;
+use image::{imageops::FilterType, ImageFormat};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,10 @@ pub fn run_sync(
     apply: bool,
 ) -> Result<SyncReport> {
     if !source.is_dir() {
-        bail!("Kaynak dizin bulunamadı veya dizin değil: {}", source.display());
+        bail!(
+            "Kaynak dizin bulunamadı veya dizin değil: {}",
+            source.display()
+        );
     }
     let mut actions = Vec::new();
     let mut src_files = BTreeMap::<PathBuf, PathBuf>::new();
@@ -85,18 +88,10 @@ pub fn run_sync(
             let same = if src_len != dst_len {
                 false
             } else {
-                let h1 = run_hash_file(
-                    &src_abs.to_string_lossy(),
-                    HashAlgorithm::Sha256,
-                    None,
-                )?
-                .digest;
-                let h2 = run_hash_file(
-                    &dst_abs.to_string_lossy(),
-                    HashAlgorithm::Sha256,
-                    None,
-                )?
-                .digest;
+                let h1 =
+                    run_hash_file(&src_abs.to_string_lossy(), HashAlgorithm::Sha256, None)?.digest;
+                let h2 =
+                    run_hash_file(&dst_abs.to_string_lossy(), HashAlgorithm::Sha256, None)?.digest;
                 h1 == h2
             };
             if same {
@@ -162,13 +157,22 @@ fn collect_files_rel(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, PathBu
 }
 
 pub fn format_sync_report(r: &SyncReport) -> String {
-    let mode = if r.applied { "UYGULANDI" } else { "ÖNİZLEME (dry-run)" };
+    let mode = if r.applied {
+        "UYGULANDI"
+    } else {
+        "ÖNİZLEME (dry-run)"
+    };
     let mut out = format!(
         "Sync [{}]: {} -> {}\nKopyalanacak: {} | Güncellenecek: {} | Silinecek: {} | Aynı (atlanan): {}\n",
         mode, r.source, r.destination, r.copied, r.updated, r.deleted, r.skipped
     );
     for a in r.actions.iter().take(100) {
-        out.push_str(&format!("  [{}] {} ({})\n", a.kind, a.rel_path, format_bytes(a.bytes)));
+        out.push_str(&format!(
+            "  [{}] {} ({})\n",
+            a.kind,
+            a.rel_path,
+            format_bytes(a.bytes)
+        ));
     }
     if r.actions.len() > 100 {
         out.push_str(&format!("  ... ve {} işlem daha\n", r.actions.len() - 100));
@@ -202,8 +206,8 @@ pub fn run_encrypt_file(input: &Path, output: &Path, password: &str) -> Result<u
     if password.is_empty() {
         bail!("Şifreleme parolası boş olamaz.");
     }
-    let plaintext = fs::read(input)
-        .with_context(|| format!("Kaynak dosya okunamadı: {}", input.display()))?;
+    let plaintext =
+        fs::read(input).with_context(|| format!("Kaynak dosya okunamadı: {}", input.display()))?;
     let mut salt = [0u8; SALT_LEN];
     let mut nonce_bytes = [0u8; NONCE_LEN];
     fill_random(&mut salt)?;
@@ -234,8 +238,8 @@ pub fn run_decrypt_file(input: &Path, output: &Path, password: &str) -> Result<u
     if password.is_empty() {
         bail!("Şifre çözme parolası boş olamaz.");
     }
-    let data = fs::read(input)
-        .with_context(|| format!("Şifreli dosya okunamadı: {}", input.display()))?;
+    let data =
+        fs::read(input).with_context(|| format!("Şifreli dosya okunamadı: {}", input.display()))?;
     let header_len = ENC_MAGIC.len() + SALT_LEN + NONCE_LEN;
     if data.len() < header_len || &data[..4] != ENC_MAGIC {
         bail!("Geçersiz şifreli dosya biçimi (ZEZ1 başlığı bulunamadı).");
@@ -278,8 +282,8 @@ pub struct ImageInfoReport {
 }
 
 pub fn run_image_info(path: &Path) -> Result<ImageInfoReport> {
-    let meta = fs::metadata(path)
-        .with_context(|| format!("Görsel bulunamadı: {}", path.display()))?;
+    let meta =
+        fs::metadata(path).with_context(|| format!("Görsel bulunamadı: {}", path.display()))?;
     let reader = image::ImageReader::open(path)?.with_guessed_format()?;
     let format = reader
         .format()
@@ -356,8 +360,8 @@ pub fn run_image_transform(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<String> {
-    let mut img = image::open(input)
-        .with_context(|| format!("Görsel açılamadı: {}", input.display()))?;
+    let mut img =
+        image::open(input).with_context(|| format!("Görsel açılamadı: {}", input.display()))?;
     match (width, height) {
         (Some(w), Some(h)) => {
             img = img.resize_exact(w.max(1), h.max(1), FilterType::Lanczos3);
@@ -395,8 +399,8 @@ pub fn run_image_transform(
 // =========================================================================
 
 pub fn run_pdf_extract_text(input: &Path) -> Result<String> {
-    let doc = Document::load(input)
-        .with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
+    let doc =
+        Document::load(input).with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
     let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
     if pages.is_empty() {
         return Ok(String::new());
@@ -408,8 +412,8 @@ pub fn run_pdf_extract_text(input: &Path) -> Result<String> {
 }
 
 pub fn run_pdf_info(input: &Path) -> Result<ValueInfo> {
-    let doc = Document::load(input)
-        .with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
+    let doc =
+        Document::load(input).with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
     let pages = doc.get_pages().len();
     let size = fs::metadata(input).map(|m| m.len()).unwrap_or(0);
     Ok(ValueInfo {
@@ -439,8 +443,8 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
     let mut merged = Document::with_version("1.5");
 
     for path in inputs {
-        let mut doc = Document::load(path)
-            .with_context(|| format!("PDF açılamadı: {}", path.display()))?;
+        let mut doc =
+            Document::load(path).with_context(|| format!("PDF açılamadı: {}", path.display()))?;
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
 
@@ -459,7 +463,10 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
         match object.type_name().unwrap_or(b"") {
             b"Catalog" => {
                 catalog_object = Some((
-                    catalog_object.as_ref().map(|(id, _)| *id).unwrap_or(object_id),
+                    catalog_object
+                        .as_ref()
+                        .map(|(id, _)| *id)
+                        .unwrap_or(object_id),
                     object,
                 ));
             }
@@ -472,7 +479,10 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
                         }
                     }
                     pages_object = Some((
-                        pages_object.as_ref().map(|(id, _)| *id).unwrap_or(object_id),
+                        pages_object
+                            .as_ref()
+                            .map(|(id, _)| *id)
+                            .unwrap_or(object_id),
                         Object::Dictionary(dictionary),
                     ));
                 }
@@ -484,7 +494,8 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
         }
     }
 
-    let (pages_id, pages_obj) = pages_object.ok_or_else(|| anyhow!("PDF Pages nesnesi bulunamadı."))?;
+    let (pages_id, pages_obj) =
+        pages_object.ok_or_else(|| anyhow!("PDF Pages nesnesi bulunamadı."))?;
     let (catalog_id, catalog_obj) =
         catalog_object.ok_or_else(|| anyhow!("PDF Catalog nesnesi bulunamadı."))?;
 
@@ -497,14 +508,24 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
         }
     }
 
-    let mut pages_dict = pages_obj.as_dict().cloned().unwrap_or_else(|_| Dictionary::new());
+    let mut pages_dict = pages_obj
+        .as_dict()
+        .cloned()
+        .unwrap_or_else(|_| Dictionary::new());
     pages_dict.set("Count", kids.len() as i64);
     pages_dict.set("Kids", kids);
-    merged.objects.insert(pages_id, Object::Dictionary(pages_dict));
+    merged
+        .objects
+        .insert(pages_id, Object::Dictionary(pages_dict));
 
-    let mut catalog_dict = catalog_obj.as_dict().cloned().unwrap_or_else(|_| Dictionary::new());
+    let mut catalog_dict = catalog_obj
+        .as_dict()
+        .cloned()
+        .unwrap_or_else(|_| Dictionary::new());
     catalog_dict.set("Pages", pages_id);
-    merged.objects.insert(catalog_id, Object::Dictionary(catalog_dict));
+    merged
+        .objects
+        .insert(catalog_id, Object::Dictionary(catalog_dict));
     merged.trailer.set("Root", catalog_id);
     merged.max_id = max_id;
     merged.renumber_objects();
@@ -526,8 +547,8 @@ pub fn run_pdf_merge(inputs: &[PathBuf], output: &Path) -> Result<String> {
 
 /// PDF'in her sayfasını ayrı dosyaya böler.
 pub fn run_pdf_split(input: &Path, output_dir: &Path) -> Result<Vec<PathBuf>> {
-    let doc = Document::load(input)
-        .with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
+    let doc =
+        Document::load(input).with_context(|| format!("PDF yüklenemedi: {}", input.display()))?;
     let total_pages: Vec<u32> = doc.get_pages().keys().copied().collect();
     if total_pages.is_empty() {
         bail!("PDF içinde sayfa bulunamadı.");
@@ -575,7 +596,10 @@ pub fn run_tree(
         bail!("Yol bulunamadı: {}", root.display());
     }
     let mut builder = WalkBuilder::new(root);
-    builder.hidden(!show_hidden).git_ignore(respect_gitignore).git_global(respect_gitignore);
+    builder
+        .hidden(!show_hidden)
+        .git_ignore(respect_gitignore)
+        .git_global(respect_gitignore);
     if let Some(d) = max_depth {
         builder.max_depth(Some(d));
     }
@@ -597,7 +621,10 @@ pub fn run_tree(
             total_files += 1;
         }
         if let Some(parent) = p.parent() {
-            children.entry(parent.to_path_buf()).or_default().push((p, is_dir));
+            children
+                .entry(parent.to_path_buf())
+                .or_default()
+                .push((p, is_dir));
         }
     }
 
@@ -725,7 +752,10 @@ pub fn run_bulk_replace(
             }
         }
         let mut bytes = Vec::new();
-        if File::open(p).and_then(|mut f| f.read_to_end(&mut bytes)).is_err() {
+        if File::open(p)
+            .and_then(|mut f| f.read_to_end(&mut bytes))
+            .is_err()
+        {
             continue;
         }
         // İkili (binary) dosyaları atla
@@ -761,7 +791,11 @@ pub fn run_bulk_replace(
 }
 
 pub fn format_bulk_replace_report(r: &BulkReplaceReport) -> String {
-    let mode = if r.applied { "UYGULANDI" } else { "ÖNİZLEME (dry-run)" };
+    let mode = if r.applied {
+        "UYGULANDI"
+    } else {
+        "ÖNİZLEME (dry-run)"
+    };
     let mut out = format!(
         "Toplu Değiştirme [{}]: {} ({} dosya, {} eşleşme)\n",
         mode, r.root, r.files_matched, r.total_replacements

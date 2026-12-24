@@ -30,7 +30,11 @@ impl MedCliApp {
         }
         self.output_view = None;
         self.table_sort = None;
-        let saved = self.page_outputs.get(&next_page).cloned().unwrap_or_default();
+        let saved = self
+            .page_outputs
+            .get(&next_page)
+            .cloned()
+            .unwrap_or_default();
         self.last_status = saved.status;
         self.last_output_path = saved.output_path;
 
@@ -154,10 +158,17 @@ impl MedCliApp {
                 .await;
 
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(text) => this.set_output_for_page(target_page, false, ok_label, text, window, cx),
-                Err(err) => {
-                    this.set_output_for_page(target_page, true, err_label, err.to_string(), window, cx)
+                Ok(text) => {
+                    this.set_output_for_page(target_page, false, ok_label, text, window, cx)
                 }
+                Err(err) => this.set_output_for_page(
+                    target_page,
+                    true,
+                    err_label,
+                    err.to_string(),
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();
@@ -185,7 +196,10 @@ impl MedCliApp {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.last_status = Some((false, self.t("Panoya kopyalandı", "Copied to clipboard").into()));
+        self.last_status = Some((
+            false,
+            self.t("Panoya kopyalandı", "Copied to clipboard").into(),
+        ));
         cx.notify();
     }
 
@@ -293,9 +307,10 @@ impl MedCliApp {
             .unwrap_or_else(|| path_str.clone());
         let is_dir = first.is_dir();
 
-        let set_input = |ent: &Entity<InputState>, val: String, w: &mut Window, cx: &mut Context<Self>| {
-            ent.update(cx, |st, cx| st.set_value(val, w, cx));
-        };
+        let set_input =
+            |ent: &Entity<InputState>, val: String, w: &mut Window, cx: &mut Context<Self>| {
+                ent.update(cx, |st, cx| st.set_value(val, w, cx));
+            };
         let load_text = |ent: &Entity<TextareaState>,
                          p: &PathBuf,
                          w: &mut Window,
@@ -349,7 +364,15 @@ impl MedCliApp {
             Page::Env => set_input(&self.env_file, path_str.clone(), window, cx),
             Page::Secrets => set_input(&self.secrets_path, path_str.clone(), window, cx),
             Page::Tail => set_input(&self.tail_file, path_str.clone(), window, cx),
-            Page::Sync | Page::Encrypt | Page::Image | Page::Pdf | Page::Tree | Page::Replace | Page::Git | Page::EnvDiff | Page::LocalRag => {
+            Page::Sync
+            | Page::Encrypt
+            | Page::Image
+            | Page::Pdf
+            | Page::Tree
+            | Page::Replace
+            | Page::Git
+            | Page::EnvDiff
+            | Page::LocalRag => {
                 set_input(&self.roadmap.rm_target, path_str.clone(), window, cx);
             }
             Page::Csv => handled = load_text(&self.roadmap.rm_body, first, window, cx),
@@ -377,7 +400,10 @@ impl MedCliApp {
                 true,
                 format!(
                     "{}: {}",
-                    self.t("Bu sayfa için desteklenmeyen dosya", "Unsupported drop for this page"),
+                    self.t(
+                        "Bu sayfa için desteklenmeyen dosya",
+                        "Unsupported drop for this page"
+                    ),
                     file_name
                 )
                 .into(),
@@ -392,16 +418,30 @@ impl MedCliApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let set_in = |e: &Entity<InputState>, tr: &'static str, en: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+        let set_in = |e: &Entity<InputState>,
+                      tr: &'static str,
+                      en: &'static str,
+                      w: &mut Window,
+                      cx: &mut Context<Self>| {
             let ph = lang.pick(tr, en);
             e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
         };
-        let set_ta = |e: &Entity<TextareaState>, tr: &'static str, en: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+        let set_ta = |e: &Entity<TextareaState>,
+                      tr: &'static str,
+                      en: &'static str,
+                      w: &mut Window,
+                      cx: &mut Context<Self>| {
             let ph = lang.pick(tr, en);
             e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
         };
 
-        set_in(&self.sidebar_filter, "Araç filtrele...", "Filter tools...", window, cx);
+        set_in(
+            &self.sidebar_filter,
+            "Araç filtrele...",
+            "Filter tools...",
+            window,
+            cx,
+        );
         set_in(
             &self.palette_query,
             "Araç adı veya açıklama yazın...",
@@ -409,8 +449,20 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_in(&self.history_filter, "Geçmişte ara...", "Filter history...", window, cx);
-        set_in(&self.table_filter, "Tabloda filtrele...", "Filter table...", window, cx);
+        set_in(
+            &self.history_filter,
+            "Geçmişte ara...",
+            "Filter history...",
+            window,
+            cx,
+        );
+        set_in(
+            &self.table_filter,
+            "Tabloda filtrele...",
+            "Filter table...",
+            window,
+            cx,
+        );
         self.output_state.update(cx, |st, cx| {
             st.set_placeholder(self.active_page.output_placeholder_for(lang), window, cx);
         });
@@ -424,7 +476,13 @@ impl MedCliApp {
             cx,
         );
         set_in(&self.ping_host, "Ör. 8.8.8.8", "e.g. 8.8.8.8", window, cx);
-        set_in(&self.dl_output, "./indirilenler/", "./downloads/", window, cx);
+        set_in(
+            &self.dl_output,
+            "./indirilenler/",
+            "./downloads/",
+            window,
+            cx,
+        );
         set_in(
             &self.dns_server,
             "Varsayılan: sistem / 1.1.1.1",
@@ -439,13 +497,43 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_in(&self.lookup_code, "404 veya 5432", "404 or 5432", window, cx);
-        set_in(&self.crypto_input, "mesaj veya şifre", "message or password", window, cx);
+        set_in(
+            &self.lookup_code,
+            "404 veya 5432",
+            "404 or 5432",
+            window,
+            cx,
+        );
+        set_in(
+            &self.crypto_input,
+            "mesaj veya şifre",
+            "message or password",
+            window,
+            cx,
+        );
 
         // Dosya & Sistem
-        set_in(&self.copy_source, "Ör. src/main.rs", "e.g. src/main.rs", window, cx);
-        set_in(&self.copy_destination, "Ör. ./backup", "e.g. ./backup", window, cx);
-        set_ta(&self.hash_text, "Hash alınacak metin...", "Text to hash...", window, cx);
+        set_in(
+            &self.copy_source,
+            "Ör. src/main.rs",
+            "e.g. src/main.rs",
+            window,
+            cx,
+        );
+        set_in(
+            &self.copy_destination,
+            "Ör. ./backup",
+            "e.g. ./backup",
+            window,
+            cx,
+        );
+        set_ta(
+            &self.hash_text,
+            "Hash alınacak metin...",
+            "Text to hash...",
+            window,
+            cx,
+        );
         set_in(
             &self.hash_expected,
             "Beklenen hash (opsiyonel)",
@@ -454,7 +542,13 @@ impl MedCliApp {
             cx,
         );
         set_in(&self.search_name, "Ör. .rs", "e.g. .rs", window, cx);
-        set_in(&self.search_content, "Ör. run_copy", "e.g. run_copy", window, cx);
+        set_in(
+            &self.search_content,
+            "Ör. run_copy",
+            "e.g. run_copy",
+            window,
+            cx,
+        );
         set_in(
             &self.archive_source,
             "src veya paket.zip",
@@ -469,7 +563,13 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_in(&self.rename_dir, "Hedef klasör", "Target folder", window, cx);
+        set_in(
+            &self.rename_dir,
+            "Hedef klasör",
+            "Target folder",
+            window,
+            cx,
+        );
         set_in(&self.rename_find, "Aranacak", "Find", window, cx);
         set_in(&self.rename_replace, "Yerine", "Replace with", window, cx);
         set_in(
@@ -486,7 +586,13 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_in(&self.ps_filter, "Süreç adı...", "Process name...", window, cx);
+        set_in(
+            &self.ps_filter,
+            "Süreç adı...",
+            "Process name...",
+            window,
+            cx,
+        );
         set_ta(
             &self.clip_text,
             "Panoya yazılacak metin...",
@@ -510,15 +616,57 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_ta(&self.diff_left_text, "İlk metin...", "First text...", window, cx);
-        set_ta(&self.diff_right_text, "İkinci metin...", "Second text...", window, cx);
-        set_in(&self.qr_svg_path, "Opsiyonel: ./qr.svg", "Optional: ./qr.svg", window, cx);
-        set_in(&self.chmod_input, "755 veya rwxr-xr-x", "755 or rwxr-xr-x", window, cx);
-        set_in(&self.cert_file, "cert.pem veya cert.crt", "cert.pem or cert.crt", window, cx);
+        set_ta(
+            &self.diff_left_text,
+            "İlk metin...",
+            "First text...",
+            window,
+            cx,
+        );
+        set_ta(
+            &self.diff_right_text,
+            "İkinci metin...",
+            "Second text...",
+            window,
+            cx,
+        );
+        set_in(
+            &self.qr_svg_path,
+            "Opsiyonel: ./qr.svg",
+            "Optional: ./qr.svg",
+            window,
+            cx,
+        );
+        set_in(
+            &self.chmod_input,
+            "755 veya rwxr-xr-x",
+            "755 or rwxr-xr-x",
+            window,
+            cx,
+        );
+        set_in(
+            &self.cert_file,
+            "cert.pem veya cert.crt",
+            "cert.pem or cert.crt",
+            window,
+            cx,
+        );
 
         // Vektör DB (Qdrant) & RAG
-        set_in(&self.vec_qdrant_key, "Opsiyonel (Cloud)", "Optional (Cloud)", window, cx);
-        set_in(&self.vec_collection, "ornek_koleksiyon", "sample_collection", window, cx);
+        set_in(
+            &self.vec_qdrant_key,
+            "Opsiyonel (Cloud)",
+            "Optional (Cloud)",
+            window,
+            cx,
+        );
+        set_in(
+            &self.vec_collection,
+            "ornek_koleksiyon",
+            "sample_collection",
+            window,
+            cx,
+        );
         set_in(&self.vec_embed_key, "Opsiyonel", "Optional", window, cx);
         set_in(&self.vec_chat_key, "Opsiyonel", "Optional", window, cx);
         set_in(
@@ -549,7 +697,13 @@ impl MedCliApp {
             window,
             cx,
         );
-        set_in(&self.pp_kill_pid, "Opsiyonel PID", "Optional PID", window, cx);
+        set_in(
+            &self.pp_kill_pid,
+            "Opsiyonel PID",
+            "Optional PID",
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {

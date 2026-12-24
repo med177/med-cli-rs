@@ -80,11 +80,7 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     out
 }
 
-pub fn run_hash_text(
-    text: &str,
-    algorithm: HashAlgorithm,
-    expected: Option<&str>,
-) -> HashResult {
+pub fn run_hash_text(text: &str, algorithm: HashAlgorithm, expected: Option<&str>) -> HashResult {
     let digest = match algorithm {
         HashAlgorithm::Sha256 => bytes_to_hex(&Sha256::digest(text.as_bytes())),
         HashAlgorithm::Md5 => bytes_to_hex(&Md5::digest(text.as_bytes())),

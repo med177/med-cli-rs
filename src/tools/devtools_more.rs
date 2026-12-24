@@ -138,13 +138,25 @@ pub fn run_sql_format(sql: &str, minify: bool) -> String {
 
     const UPPER_KEYWORDS: [&str; 32] = [
         "SELECT", "FROM", "WHERE", "AND", "OR", "INSERT", "INTO", "VALUES", "UPDATE", "SET",
-        "DELETE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "ON", "GROUP",
-        "BY", "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "ALL", "AS", "DISTINCT", "CREATE",
-        "TABLE", "DROP",
+        "DELETE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "ON", "GROUP", "BY",
+        "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "ALL", "AS", "DISTINCT", "CREATE", "TABLE",
+        "DROP",
     ];
     const NEWLINE_CLAUSES: [&str; 14] = [
-        "SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "OFFSET",
-        "INNER JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "UNION ALL", "UNION",
+        "SELECT",
+        "FROM",
+        "WHERE",
+        "GROUP BY",
+        "ORDER BY",
+        "HAVING",
+        "LIMIT",
+        "OFFSET",
+        "INNER JOIN",
+        "LEFT JOIN",
+        "RIGHT JOIN",
+        "FULL JOIN",
+        "UNION ALL",
+        "UNION",
     ];
 
     // String literalleri koruyarak anahtar kelimeleri büyüt
@@ -487,11 +499,7 @@ pub fn run_text_tool(input: &str, action: TextAction) -> String {
             lines.reverse();
             lines.join("\n")
         }
-        TextAction::Trim => input
-            .lines()
-            .map(str::trim)
-            .collect::<Vec<_>>()
-            .join("\n"),
+        TextAction::Trim => input.lines().map(str::trim).collect::<Vec<_>>().join("\n"),
         TextAction::Upper => input.to_uppercase(),
         TextAction::Lower => input.to_lowercase(),
         TextAction::Snake => split_words_for_case(input)
@@ -589,7 +597,10 @@ pub fn run_markdown_to_html(md: &str) -> String {
             continue;
         }
 
-        if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
             if !in_list {
                 html.push("<ul>".to_string());
                 in_list = true;
@@ -816,7 +827,10 @@ pub fn run_semver_compare(version: &str, other_or_range: &str) -> Result<String>
         (true, ok)
     } else if let Some(rest) = spec.strip_prefix('~') {
         let base = parse_semver(rest)?;
-        (true, v >= base && v.major == base.major && v.minor == base.minor)
+        (
+            true,
+            v >= base && v.major == base.major && v.minor == base.minor,
+        )
     } else if let Some(rest) = spec.strip_prefix(">=") {
         (true, v >= parse_semver(rest)?)
     } else if let Some(rest) = spec.strip_prefix("<=") {
@@ -883,8 +897,7 @@ pub fn run_hexdump_bytes(data: &[u8], max_bytes: usize) -> String {
 }
 
 pub fn run_hexdump_file(path: &str, max_bytes: usize) -> Result<String> {
-    let data = fs::read(path)
-        .map_err(|e| anyhow::anyhow!("Dosya okunamadı ({}): {}", path, e))?;
+    let data = fs::read(path).map_err(|e| anyhow::anyhow!("Dosya okunamadı ({}): {}", path, e))?;
     Ok(format!(
         "Dosya: {} ({} byte)\n\n{}",
         path,

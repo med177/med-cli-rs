@@ -368,7 +368,9 @@ impl MedCliApp {
         let preset_name = inp("Ön ayar adı...", "", window, cx);
         let roadmap = crate::forms_roadmap::RoadmapState::new(window, cx);
         let mut initial_collapsed: HashSet<&'static str> =
-            ["net", "files", "dev", "vec", "plugins"].into_iter().collect();
+            ["net", "files", "dev", "vec", "plugins"]
+                .into_iter()
+                .collect();
         // Favori yoksa Ağ & Güvenlik açık gelsin ki başlangıç ekranı boş kalmasın
         if favorites.is_empty() {
             initial_collapsed.remove("net");

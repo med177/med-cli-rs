@@ -118,11 +118,7 @@ impl MedCliApp {
                     .py_1()
                     .rounded_md()
                     .border_1()
-                    .border_color(if active {
-                        cx.theme().primary
-                    } else {
-                        border
-                    })
+                    .border_color(if active { cx.theme().primary } else { border })
                     .child(
                         Button::new(SharedString::from(format!("tab-open-{}", tab.id())))
                             .cursor_pointer()
@@ -177,8 +173,10 @@ impl MedCliApp {
                                 this.cancel_flag
                                     .store(true, std::sync::atomic::Ordering::SeqCst);
                                 this.is_running = false;
-                                this.last_status =
-                                    Some((true, this.t("İptal istendi", "Cancel requested").into()));
+                                this.last_status = Some((
+                                    true,
+                                    this.t("İptal istendi", "Cancel requested").into(),
+                                ));
                                 cx.notify();
                             })),
                     ),
@@ -187,7 +185,11 @@ impl MedCliApp {
     }
 
     /// Geçerli sayfa için kayıtlı ön ayar (preset) çubuğu.
-    pub(crate) fn render_presets_bar(&self, page: Page, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_presets_bar(
+        &self,
+        page: Page,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let page_id = page.id().to_string();
         let matching: Vec<(usize, String)> = self
             .presets
@@ -236,13 +238,15 @@ impl MedCliApp {
                             "rm_body".to_string(),
                             this.roadmap.rm_body.read(cx).value().to_string(),
                         );
-                        this.presets.retain(|p| !(p.tool_id == page.id() && p.name == name));
+                        this.presets
+                            .retain(|p| !(p.tool_id == page.id() && p.name == name));
                         this.presets.push(zez::SavedPreset {
                             name,
                             tool_id: page.id().to_string(),
                             fields,
                         });
-                        this.preset_name.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.preset_name
+                            .update(cx, |s, cx| s.set_value("", window, cx));
                         this.persist_config();
                         cx.notify();
                     })),
@@ -263,16 +267,24 @@ impl MedCliApp {
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(preset) = this.presets.get(idx).cloned() {
                                     if let Some(v) = preset.fields.get("rm_target") {
-                                        this.roadmap.rm_target.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+                                        this.roadmap
+                                            .rm_target
+                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
                                     }
                                     if let Some(v) = preset.fields.get("rm_secondary") {
-                                        this.roadmap.rm_secondary.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+                                        this.roadmap
+                                            .rm_secondary
+                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
                                     }
                                     if let Some(v) = preset.fields.get("rm_opt1") {
-                                        this.roadmap.rm_opt1.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+                                        this.roadmap
+                                            .rm_opt1
+                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
                                     }
                                     if let Some(v) = preset.fields.get("rm_body") {
-                                        this.roadmap.rm_body.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+                                        this.roadmap
+                                            .rm_body
+                                            .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
                                     }
                                     cx.notify();
                                 }
@@ -361,45 +373,39 @@ impl MedCliApp {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(if page == Page::Plugins && !self.plugin_manage_mode {
-                                        self.plugins_list
-                                            .get(self.selected_plugin_idx)
-                                            .map(|p| {
-                                                p.manifest
-                                                    .display_name(self.lang == Lang::En)
-                                                    .to_string()
-                                            })
-                                            .unwrap_or_else(|| page.title_for(self.lang).to_string())
-                                    } else if page == Page::Plugins {
-                                        self.t("Eklenti Ekle & Yönet", "Add & Manage Plugins")
-                                            .to_string()
-                                    } else {
-                                        page.title_for(self.lang).to_string()
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(muted)
-                                    .child(if page == Page::Plugins && !self.plugin_manage_mode {
-                                        self.plugins_list
-                                            .get(self.selected_plugin_idx)
-                                            .map(|p| {
-                                                p.manifest
-                                                    .display_description(self.lang == Lang::En)
-                                                    .to_string()
-                                            })
-                                            .unwrap_or_else(|| {
-                                                page.description_for(self.lang).to_string()
-                                            })
-                                    } else {
-                                        page.description_for(self.lang).to_string()
-                                    }),
-                            ),
+                            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(
+                                if page == Page::Plugins && !self.plugin_manage_mode {
+                                    self.plugins_list
+                                        .get(self.selected_plugin_idx)
+                                        .map(|p| {
+                                            p.manifest
+                                                .display_name(self.lang == Lang::En)
+                                                .to_string()
+                                        })
+                                        .unwrap_or_else(|| page.title_for(self.lang).to_string())
+                                } else if page == Page::Plugins {
+                                    self.t("Eklenti Ekle & Yönet", "Add & Manage Plugins")
+                                        .to_string()
+                                } else {
+                                    page.title_for(self.lang).to_string()
+                                },
+                            ))
+                            .child(div().text_sm().text_color(muted).child(
+                                if page == Page::Plugins && !self.plugin_manage_mode {
+                                    self.plugins_list
+                                        .get(self.selected_plugin_idx)
+                                        .map(|p| {
+                                            p.manifest
+                                                .display_description(self.lang == Lang::En)
+                                                .to_string()
+                                        })
+                                        .unwrap_or_else(|| {
+                                            page.description_for(self.lang).to_string()
+                                        })
+                                } else {
+                                    page.description_for(self.lang).to_string()
+                                },
+                            )),
                     ),
             )
             .child(

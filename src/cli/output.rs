@@ -51,7 +51,10 @@ pub fn emit_line(line: String) {
         println!("{}", line);
         return;
     }
-    let pending = PARTIAL.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+    let pending = PARTIAL
+        .lock()
+        .map(|mut p| std::mem::take(&mut *p))
+        .unwrap_or_default();
     let full = format!("{}{}", pending, line);
     for l in full.split('\n') {
         push_line(l.to_string());
@@ -65,7 +68,10 @@ pub fn emit_text(text: String) {
         let _ = std::io::stdout().flush();
         return;
     }
-    let mut buf = PARTIAL.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+    let mut buf = PARTIAL
+        .lock()
+        .map(|mut p| std::mem::take(&mut *p))
+        .unwrap_or_default();
     buf.push_str(&text);
     let mut parts: Vec<&str> = buf.split('\n').collect();
     let rest = parts.pop().unwrap_or_default().to_string();
@@ -104,11 +110,17 @@ pub fn finish(command: &str, result: anyhow::Result<()>) -> i32 {
             }
         };
     }
-    let pending = PARTIAL.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+    let pending = PARTIAL
+        .lock()
+        .map(|mut p| std::mem::take(&mut *p))
+        .unwrap_or_default();
     if !pending.is_empty() {
         push_line(pending);
     }
-    let lines = LINES.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+    let lines = LINES
+        .lock()
+        .map(|mut l| std::mem::take(&mut *l))
+        .unwrap_or_default();
     let text = lines.join("\n");
     let data = DATA.lock().ok().and_then(|mut d| d.take()).or_else(|| {
         serde_json::from_str::<Value>(text.trim())

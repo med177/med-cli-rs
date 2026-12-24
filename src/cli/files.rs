@@ -69,7 +69,9 @@ pub enum FileCommands {
 
 #[derive(Subcommand)]
 pub enum ImageAction {
-    Info { path: String },
+    Info {
+        path: String,
+    },
     Convert {
         input: String,
         #[arg(short, long)]
@@ -83,8 +85,12 @@ pub enum ImageAction {
 
 #[derive(Subcommand)]
 pub enum PdfAction {
-    Info { path: String },
-    Text { path: String },
+    Info {
+        path: String,
+    },
+    Text {
+        path: String,
+    },
     Merge {
         #[arg(short, long, required = true)]
         output: String,
@@ -141,7 +147,8 @@ pub async fn run(cmd: FileCommands) -> Result<()> {
                 width,
                 height,
             } => {
-                let msg = run_image_transform(Path::new(&input), Path::new(&output), width, height)?;
+                let msg =
+                    run_image_transform(Path::new(&input), Path::new(&output), width, height)?;
                 out!("{}", msg);
             }
         },
@@ -168,11 +175,7 @@ pub async fn run(cmd: FileCommands) -> Result<()> {
             PdfAction::Split { input, output_dir } => {
                 let written = run_pdf_split(Path::new(&input), Path::new(&output_dir))?;
                 emit_data(&written);
-                out!(
-                    "✓ {} sayfa oluşturuldu -> {}",
-                    written.len(),
-                    output_dir
-                );
+                out!("✓ {} sayfa oluşturuldu -> {}", written.len(), output_dir);
             }
         },
         FileCommands::Tree {

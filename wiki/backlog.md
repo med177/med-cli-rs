@@ -3,7 +3,7 @@
 Henüz aktif plana alınmamış fikirler ve bilinen iyileştirme alanları burada tutulur. Bir maddeye başlanacağı zaman `wiki/plans/YYYY-MM-DD-konu.md` dosyası açılır ve buradan linklenir.
 
 ## Teknik Borçlar
-- [ ] `cargo fmt` tüm eski dosyalarda kontrol edilip CI'ın `cargo fmt --check` adımının yeşil olduğundan emin olunmalı.
+- [x] `cargo fmt` tüm eski dosyalarda kontrol edilip CI'ın `cargo fmt --check` adımının yeşil olduğundan emin olunmalı. (`2026-12-24`)
 - [ ] `crates/zez-gui/src/forms_vector.rs` (~2.100 satır) gerekirse sohbet / ingest / yönetim olarak 3 dosyaya bölünebilir.
 - [ ] `crates/zez-gui/src/forms_roadmap.rs` içindeki 21 sayfa şu an ortak `RoadmapState` alanlarını paylaşıyor; sayfa bazlı bağımsız girdi durumuna geçirilebilir.
 - [ ] `crates/zez-gui/src/ui_header.rs` içindeki ön ayar (`presets`) kaydetme/yükleme özelliği eski formların (`Request`, `Hash`, `VectorChat` vb.) alanlarını da kapsayacak şekilde genişletilebilir.
@@ -13,5 +13,5 @@ Henüz aktif plana alınmamış fikirler ve bilinen iyileştirme alanları burad
 ## Yeni Özellik Fikirleri
 - [ ] `zez` eklenti deposu / dizini için örnek bir `.wasm` eklenti şablonu (`plugin init-wasm`).
 - [ ] `pipe` komutu için kayıtlı YAML/JSON iş akışı dosyalarını çalıştırma (`zez pipe --workflow dosya.json`).
-- [ ] Yerel SQLite RAG (`LocalVectorDb`) için toplu klasör indeksleme (`local-ingest-dir`).
+- [x] Yerel SQLite RAG (`LocalVectorDb`) için toplu klasör indeksleme (`local-ingest-dir`). (`2026-12-24`)
 - [ ] `v0.2.0` etiketiyle ilk tam Windows/Linux/macOS CLI + GUI release doğrulaması.

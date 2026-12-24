@@ -204,7 +204,9 @@ pub fn lookup_en(tr: &str) -> Option<&'static str> {
         // Dosya & Sistem formları
         "Kaynak Dosya / Dizin" => "Source File / Directory",
         "Hedef Yol" => "Destination Path",
-        "Dizinleri özyinelemeli kopyala (--recursive)" => "Copy directories recursively (--recursive)",
+        "Dizinleri özyinelemeli kopyala (--recursive)" => {
+            "Copy directories recursively (--recursive)"
+        }
         "Algoritma" => "Algorithm",
         "Girdi Türü" => "Input Type",
         "Dosya" => "File",
@@ -329,12 +331,16 @@ pub fn lookup_en(tr: &str) -> Option<&'static str> {
         "Değer" => "Value",
         "Kaynak Birim" => "From Unit",
         "Hedef Birim" => "To Unit",
-        "Şablonlar (virgülle, ör. rust,node,python)" => "Templates (comma-separated, e.g. rust,node,python)",
+        "Şablonlar (virgülle, ör. rust,node,python)" => {
+            "Templates (comma-separated, e.g. rust,node,python)"
+        }
         ".gitignore Üret" => "Generate .gitignore",
 
         // Ek form buton ve etiketleri (tüm formlar)
         "HTTP Metodu" => "HTTP Method",
-        "Genel (Public) IP adresini de sorgula (api.ipify.org)" => "Also query public IP (api.ipify.org)",
+        "Genel (Public) IP adresini de sorgula (api.ipify.org)" => {
+            "Also query public IP (api.ipify.org)"
+        }
         "Kaynak Türü" => "Source Type",
         "Başa sıra numarası ekle (001_, 002_...)" => "Prefix sequence number (001_, 002_...)",
         "Önizle (Dry-Run)" => "Preview (Dry-Run)",

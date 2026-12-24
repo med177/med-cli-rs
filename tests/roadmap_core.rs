@@ -60,11 +60,7 @@ fn local_sqlite_rag_bm25_hybrid_and_rerank() {
         "Python veri bilimi için yaygın kullanılır.".to_string(),
         "Qdrant vektör veritabanı benzerlik araması yapar.".to_string(),
     ];
-    let vecs = vec![
-        vec![1.0f32, 0.0],
-        vec![0.0, 1.0],
-        vec![0.6, 0.8],
-    ];
+    let vecs = vec![vec![1.0f32, 0.0], vec![0.0, 1.0], vec![0.6, 0.8]];
     db.upsert_chunks("docs", "notlar.md", &texts, Some(&vecs), true)
         .unwrap();
 
@@ -110,7 +106,11 @@ fn bm25_and_rrf_rank_relevant_first() {
 fn plugin_validate_rejects_bad_manifest() {
     let dir = tempdir().unwrap();
     let bad = dir.path().join("plugin.json");
-    fs::write(&bad, r#"{"id":"bad id!","name":"","command":"x","runtime":"java"}"#).unwrap();
+    fs::write(
+        &bad,
+        r#"{"id":"bad id!","name":"","command":"x","runtime":"java"}"#,
+    )
+    .unwrap();
     let rep = validate_plugin_manifest(&bad).unwrap();
     assert!(!rep.valid);
     assert!(rep.errors.len() >= 3);
@@ -133,4 +133,72 @@ fn encrypt_rejects_wrong_password() {
     fs::write(&plain, b"veri").unwrap();
     run_encrypt_file(&plain, &enc, "dogru").unwrap();
     assert!(run_decrypt_file(&enc, &out, "yanlis").is_err());
+}
+
+#[test]
+fn local_rag_ingest_dir_indexes_supported_files_and_skips_ignored() {
+    let dir = tempdir().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(docs.join("sub")).unwrap();
+    fs::write(
+        docs.join("rehber.md"),
+        "# Başlık\nRust ile yerel RAG notları.",
+    )
+    .unwrap();
+    fs::write(
+        docs.join("sub/bilgi.html"),
+        "<html><body><p>SQLite BM25 arama</p></body></html>",
+    )
+    .unwrap();
+    fs::write(docs.join("bos.txt"), "   ").unwrap();
+    fs::write(docs.join("foto.bin"), b"\x00\x01\x02").unwrap();
+    // .gitignore sadece git deposu içinde etkin olduğu için .git dizini oluştur
+    fs::create_dir_all(docs.join(".git")).unwrap();
+    fs::write(docs.join(".gitignore"), "gizli.md\n").unwrap();
+    fs::write(docs.join("gizli.md"), "indekslenmemeli").unwrap();
+
+    let db_path = dir.path().join("vec.db");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let summary = rt
+        .block_on(local_rag_ingest_dir(
+            &db_path,
+            "wiki",
+            &docs,
+            "md,txt,html",
+            400,
+            50,
+            None,
+            true,
+        ))
+        .unwrap();
+
+    assert_eq!(summary.files_indexed, 2);
+    assert_eq!(summary.files_skipped, 1);
+    assert!(summary.total_chunks >= 2);
+
+    let db = LocalVectorDb::open(&db_path).unwrap();
+    let sources = db.list_sources("wiki").unwrap();
+    let names: Vec<&str> = sources.iter().map(|s| s.source.as_str()).collect();
+    assert!(names.contains(&"rehber.md"));
+    assert!(names.contains(&"sub/bilgi.html"));
+    assert!(!names.contains(&"gizli.md"));
+
+    // Tekrar çalıştırıldığında replace_source=true ile çift kayıt oluşmamalı
+    let summary2 = rt
+        .block_on(local_rag_ingest_dir(
+            &db_path,
+            "wiki",
+            &docs,
+            "md,txt,html",
+            400,
+            50,
+            None,
+            true,
+        ))
+        .unwrap();
+    assert_eq!(summary2.files_indexed, 2);
+    let hits = db
+        .search_hybrid("wiki", "SQLite BM25", None, 3, 0.5, true)
+        .unwrap();
+    assert_eq!(hits[0].source, "sub/bilgi.html");
 }

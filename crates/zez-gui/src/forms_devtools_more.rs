@@ -127,9 +127,13 @@ impl MedCliApp {
                             let cmd = this.curl_input.read(cx).value().to_string();
                             match run_curl_parse(&cmd) {
                                 Ok(out) => this.set_output(false, "Çevrildi", out, window, cx),
-                                Err(err) => {
-                                    this.set_output(true, "cURL Hatası", err.to_string(), window, cx)
-                                }
+                                Err(err) => this.set_output(
+                                    true,
+                                    "cURL Hatası",
+                                    err.to_string(),
+                                    window,
+                                    cx,
+                                ),
                             }
                         })),
                 ),

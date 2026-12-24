@@ -161,7 +161,11 @@ impl MedCliApp {
             }))
     }
 
-    pub(crate) fn render_sidebar(&self, collapsed: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sidebar(
+        &self,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let dark_mode = self.dark_mode;
         let filter = self.sidebar_filter.read(cx).value().to_string();
 
@@ -192,69 +196,69 @@ impl MedCliApp {
             .collapsible(SidebarCollapsible::Offcanvas)
             .collapsed(collapsed)
             .header(
-            SidebarHeader::new().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .child(app_icon(32.))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_0p5()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_color(cx.theme().foreground)
-                                                    .truncate()
-                                                    .child("zez"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .truncate()
-                                                    .child(self.t(
-                                                        "65 Araçlı Masaüstü Kutusu",
-                                                        "65-Tool Desktop Kit",
-                                                    )),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                Button::new("open-palette-btn")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label("Ctrl+K")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.palette_open = true;
-                                        this.palette_query.update(cx, |s, cx| {
-                                            s.set_value("", window, cx);
-                                        });
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(Input::new(&self.sidebar_filter).small()),
-            ),
-        );
+                SidebarHeader::new().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .child(app_icon(32.))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .gap_0p5()
+                                                .min_w_0()
+                                                .child(
+                                                    div()
+                                                        .text_base()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(cx.theme().foreground)
+                                                        .truncate()
+                                                        .child("zez"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .truncate()
+                                                        .child(self.t(
+                                                            "65 Araçlı Masaüstü Kutusu",
+                                                            "65-Tool Desktop Kit",
+                                                        )),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    Button::new("open-palette-btn")
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .small()
+                                        .label("Ctrl+K")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.palette_open = true;
+                                            this.palette_query.update(cx, |s, cx| {
+                                                s.set_value("", window, cx);
+                                            });
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(Input::new(&self.sidebar_filter).small()),
+                ),
+            );
 
         let has_filter = !filter.trim().is_empty();
         let weak_self = cx.entity().downgrade();
@@ -268,30 +272,35 @@ impl MedCliApp {
                 });
             });
         let mut group_idx = 0usize;
-        let mut add_group =
-            |sidebar: Sidebar<IconSidebarGroup>, key: &'static str, icon: IconName, label: &'static str, pages: Vec<Page>, cx: &mut Context<Self>| -> Sidebar<IconSidebarGroup> {
-                if pages.is_empty() {
-                    return sidebar;
-                }
-                let count = pages.len();
-                let expanded = has_filter || !self.collapsed_groups.contains(key);
-                let show_divider = group_idx > 0;
-                group_idx += 1;
-                let mut menu = SidebarMenu::new();
-                for page in pages {
-                    menu = menu.child(self.sidebar_item(page, cx));
-                }
-                sidebar.child(IconSidebarGroup::new(
-                    key,
-                    icon,
-                    label,
-                    count,
-                    expanded,
-                    show_divider,
-                    menu,
-                    on_group_toggle.clone(),
-                ))
-            };
+        let mut add_group = |sidebar: Sidebar<IconSidebarGroup>,
+                             key: &'static str,
+                             icon: IconName,
+                             label: &'static str,
+                             pages: Vec<Page>,
+                             cx: &mut Context<Self>|
+         -> Sidebar<IconSidebarGroup> {
+            if pages.is_empty() {
+                return sidebar;
+            }
+            let count = pages.len();
+            let expanded = has_filter || !self.collapsed_groups.contains(key);
+            let show_divider = group_idx > 0;
+            group_idx += 1;
+            let mut menu = SidebarMenu::new();
+            for page in pages {
+                menu = menu.child(self.sidebar_item(page, cx));
+            }
+            sidebar.child(IconSidebarGroup::new(
+                key,
+                icon,
+                label,
+                count,
+                expanded,
+                show_divider,
+                menu,
+                on_group_toggle.clone(),
+            ))
+        };
 
         sidebar = add_group(
             sidebar,
@@ -362,14 +371,16 @@ impl MedCliApp {
             if show_manage_row {
                 plugin_count += 1;
                 plugin_menu = plugin_menu.child(
-                    SidebarMenuItem::new(self.t("+ Eklenti Ekle & Yönet", "+ Add & Manage Plugins"))
-                        .cursor_pointer()
-                        .active(self.active_page == Page::Plugins && self.plugin_manage_mode)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.plugin_manage_mode = true;
-                            this.switch_page(Page::Plugins, window, cx);
-                            cx.notify();
-                        })),
+                    SidebarMenuItem::new(
+                        self.t("+ Eklenti Ekle & Yönet", "+ Add & Manage Plugins"),
+                    )
+                    .cursor_pointer()
+                    .active(self.active_page == Page::Plugins && self.plugin_manage_mode)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.plugin_manage_mode = true;
+                        this.switch_page(Page::Plugins, window, cx);
+                        cx.notify();
+                    })),
                 );
             }
             for (idx, p) in filtered_plugins {
@@ -465,16 +476,13 @@ impl MedCliApp {
                             .items_center()
                             .justify_between()
                             .w_full()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().foreground)
-                                    .child(if dark_mode {
-                                        self.t("Koyu Tema", "Dark Theme")
-                                    } else {
-                                        self.t("Açık Tema", "Light Theme")
-                                    }),
-                            )
+                            .child(div().text_sm().text_color(cx.theme().foreground).child(
+                                if dark_mode {
+                                    self.t("Koyu Tema", "Dark Theme")
+                                } else {
+                                    self.t("Açık Tema", "Light Theme")
+                                },
+                            ))
                             .child(
                                 Switch::new("theme-switch")
                                     .cursor_pointer()

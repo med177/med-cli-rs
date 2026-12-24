@@ -146,7 +146,12 @@ fn cli_tree_sync_replace_and_env_diff() {
         .stdout(predicate::str::contains("a.txt"));
 
     zez_cmd()
-        .args(["sync", src.to_str().unwrap(), dst.to_str().unwrap(), "--apply"])
+        .args([
+            "sync",
+            src.to_str().unwrap(),
+            dst.to_str().unwrap(),
+            "--apply",
+        ])
         .assert()
         .success();
     assert!(dst.join("a.txt").exists());
@@ -163,7 +168,10 @@ fn cli_tree_sync_replace_and_env_diff() {
         ])
         .assert()
         .success();
-    assert_eq!(fs::read_to_string(dst.join("a.txt")).unwrap(), "selam dunya");
+    assert_eq!(
+        fs::read_to_string(dst.join("a.txt")).unwrap(),
+        "selam dunya"
+    );
 
     zez_cmd()
         .args([
@@ -256,4 +264,49 @@ fn cli_request_headers_bench_against_local_serve() {
 
     let _ = tx.send(true);
     let _ = handle.join();
+}
+
+#[test]
+fn cli_vector_local_ingest_dir_and_query() {
+    let dir = tempdir().unwrap();
+    let docs = dir.path().join("notes");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("a.md"), "Rust bellek güvenliği rehberi").unwrap();
+    fs::write(docs.join("b.txt"), "Yerel SQLite vektör arama").unwrap();
+    let db = dir.path().join("local.db");
+
+    let out = zez_cmd()
+        .args([
+            "--json",
+            "vector",
+            "local-ingest-dir",
+            "--db",
+            db.to_str().unwrap(),
+            "--replace-source",
+            "notlar",
+            docs.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: Value = serde_json::from_slice(&out).expect("geçerli JSON");
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["data"]["files_indexed"], 2);
+
+    zez_cmd()
+        .args([
+            "vector",
+            "local-ask",
+            "--db",
+            db.to_str().unwrap(),
+            "--context-only",
+            "--rerank",
+            "notlar",
+            "SQLite vektör",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Yerel SQLite vektör arama"));
 }

@@ -125,6 +125,8 @@ pub enum VectorTarget {
     Ask(Box<VectorAskArgs>),
     /// Sunucusuz yerel SQLite vektör DB'ye belge (PDF/DOCX/HTML/metin) yükler
     LocalIngest(Box<LocalIngestArgs>),
+    /// Sunucusuz yerel SQLite vektör DB'ye klasördeki desteklenen belgeleri toplu yükler
+    LocalIngestDir(Box<LocalIngestDirArgs>),
     /// Sunucusuz yerel SQLite vektör DB üzerinde hibrit BM25+vektör RAG sorusu sorar
     LocalAsk(Box<LocalAskArgs>),
     /// Yerel SQLite vektör DB'deki kaynakları listeler
@@ -141,6 +143,33 @@ pub enum VectorTarget {
         #[arg(long)]
         source: String,
     },
+}
+
+#[derive(clap::Args)]
+pub struct LocalIngestDirArgs {
+    #[arg(long, default_value = "./zez_vectors.db")]
+    pub db: String,
+    pub collection: String,
+    pub dir: String,
+    #[arg(
+        long,
+        default_value = "md,txt,rs,json,csv,toml,yaml,yml,py,js,ts,html,htm,pdf,docx"
+    )]
+    pub extensions: String,
+    #[arg(long, default_value = "800")]
+    pub chunk_size: usize,
+    #[arg(long, default_value = "100")]
+    pub overlap: usize,
+    #[arg(long)]
+    pub replace_source: bool,
+    #[arg(long)]
+    pub with_embeddings: bool,
+    #[arg(long)]
+    pub embed_url: Option<String>,
+    #[arg(long)]
+    pub embed_model: Option<String>,
+    #[arg(long)]
+    pub embed_key: Option<String>,
 }
 
 #[derive(clap::Args)]
@@ -429,9 +458,7 @@ async fn handle_vector_command(
             let parsed_ids = parse_vector_ids(&ids)?;
             out!(
                 "{}",
-                format_vector_json(
-                    &qdrant_delete_points(&qcfg, &collection, &parsed_ids).await?
-                )?
+                format_vector_json(&qdrant_delete_points(&qcfg, &collection, &parsed_ids).await?)?
             );
         }
         VectorTarget::Search(args) => {
@@ -470,9 +497,7 @@ async fn handle_vector_command(
                 )
                 .await?
             } else {
-                anyhow::bail!(
-                    "Arama için --vector veya --text parametrelerinden birini belirtin."
-                );
+                anyhow::bail!("Arama için --vector veya --text parametrelerinden birini belirtin.");
             };
             out!("{}", format_vector_json(&result)?);
         }
@@ -646,7 +671,10 @@ async fn handle_vector_command(
                         .unwrap_or_default();
                     out!(
                         "[Kaynak {}] {} (skor: {:.3}{})",
-                        h.rank, h.source, h.score, heading_txt
+                        h.rank,
+                        h.source,
+                        h.score,
+                        heading_txt
                     );
                 }
             }
@@ -674,8 +702,45 @@ async fn handle_vector_command(
             emit_data(&summary);
             out!(
                 "✓ Yerel DB'ye yüklendi: {} -> {} ({} parça)",
-                summary.source, summary.collection, summary.chunks_saved
+                summary.source,
+                summary.collection,
+                summary.chunks_saved
             );
+        }
+        VectorTarget::LocalIngestDir(args) => {
+            let ecfg = if args.with_embeddings {
+                Some(resolve_embedding_config(
+                    args.embed_url,
+                    args.embed_model,
+                    args.embed_key,
+                )?)
+            } else {
+                None
+            };
+            let summary = local_rag_ingest_dir(
+                Path::new(&args.db),
+                &args.collection,
+                Path::new(&args.dir),
+                &args.extensions,
+                args.chunk_size,
+                args.overlap,
+                ecfg.as_ref(),
+                args.replace_source,
+            )
+            .await?;
+            emit_data(&summary);
+            out!(
+                "✓ Klasör yerel DB'ye yüklendi: {} -> {} ({}/{} dosya, {} parça, {} atlanan)",
+                summary.root_dir,
+                summary.collection,
+                summary.files_indexed,
+                summary.files_scanned,
+                summary.total_chunks,
+                summary.files_skipped
+            );
+            for note in &summary.skipped_notes {
+                out!("  - atlandı: {}", note);
+            }
         }
         VectorTarget::LocalAsk(args) => {
             let ecfg = if args.with_embeddings {

@@ -720,7 +720,9 @@ impl Page {
             Page::Json | Page::Format | Page::Jq => "Formatted/converted data will appear here...",
             Page::VectorChat => "AI answer and cited source chunks will appear here as Markdown...",
             Page::VectorIngest => "Chunk preview, embeddings, or ingest report will appear here...",
-            Page::VectorManage => "Qdrant collections, sources, and CRUD responses will appear here...",
+            Page::VectorManage => {
+                "Qdrant collections, sources, and CRUD responses will appear here..."
+            }
             Page::Plugins => "Plugin stdout, stderr, and status will appear here...",
             Page::Hexdump => "Offset, HEX, and ASCII dump will appear here...",
             Page::Md => "Generated HTML will appear here...",
@@ -1193,14 +1195,26 @@ impl Page {
     pub fn output_placeholder(self) -> &'static str {
         match self {
             Page::Request => "HTTP durum kodu ve yanıt gövdesi burada görünecek...",
-            Page::Qr => "QR kod üretildiğinde önizleme yukarıda, dosya yolu özeti burada görünecek...",
-            Page::Diff => "İki metin veya dosyayı karşılaştırdığınızda renkli farklar yukarıda görünecek...",
+            Page::Qr => {
+                "QR kod üretildiğinde önizleme yukarıda, dosya yolu özeti burada görünecek..."
+            }
+            Page::Diff => {
+                "İki metin veya dosyayı karşılaştırdığınızda renkli farklar yukarıda görünecek..."
+            }
             Page::Convert => "Sayı tabanı veya renk dönüşüm sonucu burada görünecek...",
             Page::Serve => "Sunucu başlatıldığında durum ve istek günlüğü burada görünecek...",
-            Page::Json | Page::Format | Page::Jq => "Formatlanmış/dönüştürülmüş veri burada görünecek...",
-            Page::VectorChat => "AI yanıtı ve kullanılan kaynak parçaları burada Markdown olarak görünecek...",
-            Page::VectorIngest => "Chunk önizleme, embedding veya indeksleme raporu burada görünecek...",
-            Page::VectorManage => "Qdrant koleksiyon, kaynak listesi ve CRUD yanıtları burada görünecek...",
+            Page::Json | Page::Format | Page::Jq => {
+                "Formatlanmış/dönüştürülmüş veri burada görünecek..."
+            }
+            Page::VectorChat => {
+                "AI yanıtı ve kullanılan kaynak parçaları burada Markdown olarak görünecek..."
+            }
+            Page::VectorIngest => {
+                "Chunk önizleme, embedding veya indeksleme raporu burada görünecek..."
+            }
+            Page::VectorManage => {
+                "Qdrant koleksiyon, kaynak listesi ve CRUD yanıtları burada görünecek..."
+            }
             Page::Plugins => "Eklenti çıktısı (stdout / stderr) burada görünecek...",
             Page::Hexdump => "Dosyanın offset, HEX ve ASCII dökümü burada görünecek...",
             Page::Md => "Üretilen HTML kodu burada görünecek...",

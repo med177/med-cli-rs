@@ -5,6 +5,7 @@
 //! - Sohbet geçmişi destekli RAG soruları
 
 use anyhow::{anyhow, bail, Context, Result};
+use ignore::WalkBuilder;
 use regex::Regex;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -168,7 +169,9 @@ pub fn bm25_scores(query: &str, docs: &[&str]) -> Vec<f32> {
                 continue;
             }
             let df_q = *df.get(qt).unwrap_or(&0) as f32;
-            let idf = (((n as f32 - df_q + 0.5) / (df_q + 0.5)) + 1.0).ln().max(0.0);
+            let idf = (((n as f32 - df_q + 0.5) / (df_q + 0.5)) + 1.0)
+                .ln()
+                .max(0.0);
             let denom = tf + k1 * (1.0 - b + b * (dl / avgdl));
             s += idf * ((tf * (k1 + 1.0)) / denom);
         }
@@ -186,9 +189,17 @@ pub fn hybrid_rrf_fuse(
 ) -> Vec<(usize, f32)> {
     let n = vector_scores.len().min(bm25.len());
     let mut vec_order: Vec<usize> = (0..n).collect();
-    vec_order.sort_by(|&a, &b| vector_scores[b].partial_cmp(&vector_scores[a]).unwrap_or(std::cmp::Ordering::Equal));
+    vec_order.sort_by(|&a, &b| {
+        vector_scores[b]
+            .partial_cmp(&vector_scores[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut bm_order: Vec<usize> = (0..n).collect();
-    bm_order.sort_by(|&a, &b| bm25[b].partial_cmp(&bm25[a]).unwrap_or(std::cmp::Ordering::Equal));
+    bm_order.sort_by(|&a, &b| {
+        bm25[b]
+            .partial_cmp(&bm25[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let mut fused = vec![0.0f32; n];
     let w_v = alpha_vector.clamp(0.0, 1.0);
@@ -223,7 +234,11 @@ pub fn rerank_hits(query: &str, hits: &mut [RagSourceHit]) {
         };
         hit.score = 0.65 * hit.score + 0.35 * overlap + exact_bonus;
     }
-    hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    hits.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 }
 
 // =========================================================================
@@ -309,9 +324,7 @@ impl LocalVectorDb {
             )?;
         }
         for (i, text) in texts.iter().enumerate() {
-            let blob = embeddings
-                .and_then(|es| es.get(i))
-                .map(|v| vec_to_blob(v));
+            let blob = embeddings.and_then(|es| es.get(i)).map(|v| vec_to_blob(v));
             tx.execute(
                 "INSERT INTO chunks (collection, source, chunk_index, text, embedding) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![col, source, i as i64, text, blob],
@@ -465,7 +478,133 @@ pub async fn local_rag_ingest_file(
         None => None,
     };
     let mut db = LocalVectorDb::open(db_path)?;
-    db.upsert_chunks(collection, &source, &texts, embeddings.as_deref(), replace_source)
+    db.upsert_chunks(
+        collection,
+        &source,
+        &texts,
+        embeddings.as_deref(),
+        replace_source,
+    )
+}
+
+/// Yerel SQLite RAG toplu klasör indeksleme raporu.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalDirIngestSummary {
+    pub db_path: String,
+    pub collection: String,
+    pub root_dir: String,
+    pub files_scanned: usize,
+    pub files_indexed: usize,
+    pub files_skipped: usize,
+    pub total_chunks: usize,
+    pub skipped_notes: Vec<String>,
+}
+
+/// Bir klasördeki desteklenen belgeleri (`.gitignore` uyumlu) yerel SQLite vektör DB'ye toplu yükler.
+#[allow(clippy::too_many_arguments)]
+pub async fn local_rag_ingest_dir(
+    db_path: &Path,
+    collection: &str,
+    dir_path: &Path,
+    extensions: &str,
+    chunk_size: usize,
+    overlap: usize,
+    embed_cfg: Option<&EmbeddingConfig>,
+    replace_source: bool,
+) -> Result<LocalDirIngestSummary> {
+    if !dir_path.is_dir() {
+        bail!("İndekslenecek klasör bulunamadı: {}", dir_path.display());
+    }
+    let allowed: HashSet<String> = extensions
+        .split(',')
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut files = Vec::new();
+    let walker = WalkBuilder::new(dir_path)
+        .hidden(true)
+        .git_ignore(true)
+        .git_global(true)
+        .build();
+    for entry in walker.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        if !allowed.is_empty() {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !allowed.contains(&ext) {
+                continue;
+            }
+        }
+        files.push(p.to_path_buf());
+    }
+    files.sort();
+
+    let mut files_indexed = 0usize;
+    let mut files_skipped = 0usize;
+    let mut total_chunks = 0usize;
+    let mut skipped_notes = Vec::new();
+    let mut db = LocalVectorDb::open(db_path)?;
+
+    for file in &files {
+        let rel_source = file
+            .strip_prefix(dir_path)
+            .unwrap_or(file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let content = match extract_document_text(file) {
+            Ok(c) => c,
+            Err(e) => {
+                files_skipped += 1;
+                skipped_notes.push(format!("{}: {}", rel_source, e));
+                continue;
+            }
+        };
+        let chunks = match chunk_text_structured(&content, chunk_size, overlap, Some(&rel_source)) {
+            Ok(c) => c,
+            Err(e) => {
+                files_skipped += 1;
+                skipped_notes.push(format!("{}: {}", rel_source, e));
+                continue;
+            }
+        };
+        let texts: Vec<String> = chunks.into_iter().map(|c| c.text).collect();
+        if texts.is_empty() {
+            files_skipped += 1;
+            skipped_notes.push(format!("{}: boş içerik", rel_source));
+            continue;
+        }
+        let embeddings = match embed_cfg {
+            Some(cfg) => Some(embed_texts(cfg, &texts).await?),
+            None => None,
+        };
+        let saved = db.upsert_chunks(
+            collection,
+            &rel_source,
+            &texts,
+            embeddings.as_deref(),
+            replace_source,
+        )?;
+        files_indexed += 1;
+        total_chunks += saved.chunks_saved;
+    }
+
+    Ok(LocalDirIngestSummary {
+        db_path: db.db_path().to_string(),
+        collection: collection.trim().to_string(),
+        root_dir: dir_path.to_string_lossy().to_string(),
+        files_scanned: files.len(),
+        files_indexed,
+        files_skipped,
+        total_chunks,
+        skipped_notes,
+    })
 }
 
 /// Yerel SQLite RAG sorusu (sohbet geçmişi + opsiyonel streaming + hibrit BM25/vektör arama).
@@ -493,14 +632,22 @@ where
         None => None,
     };
     let db = LocalVectorDb::open(db_path)?;
-    let hits = db.search_hybrid(collection, question, q_vec.as_deref(), limit, alpha_vector, rerank)?;
+    let hits = db.search_hybrid(
+        collection,
+        question,
+        q_vec.as_deref(),
+        limit,
+        alpha_vector,
+        rerank,
+    )?;
     let context = rag_build_context(&hits);
 
     let started = std::time::Instant::now();
     let (answer, model) = if let Some(ccfg) = chat_cfg {
         let mut messages = vec![ChatMessage {
             role: "system".to_string(),
-            content: "Verilen bağlam parçalarına dayanarak Türkçe, kısa ve net yanıt ver.".to_string(),
+            content: "Verilen bağlam parçalarına dayanarak Türkçe, kısa ve net yanıt ver."
+                .to_string(),
         }];
         messages.extend(history.iter().cloned());
         messages.push(ChatMessage {

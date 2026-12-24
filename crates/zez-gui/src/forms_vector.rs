@@ -16,13 +16,12 @@ use gpui_kit::{
 use zez::{
     chunk_text_structured, embed_texts, estimate_chunk_stats, format_chunks_jsonl,
     format_vector_json, format_vector_pretty, list_openai_models, normalize_markdown_display,
-    parse_float_vector,
-    parse_points_input, parse_vector_ids, qdrant_collection_info, qdrant_create_collection,
-    qdrant_delete_by_source, qdrant_delete_collection, qdrant_delete_points, qdrant_get_points,
-    qdrant_ingest_dir, qdrant_ingest_text_ex, qdrant_list_collection_names,
-    qdrant_list_collections, qdrant_list_sources, qdrant_scroll_points, qdrant_search,
-    qdrant_upsert_points, rag_ask_stream, ChatConfig, ChatMessage, EmbeddingConfig, QdrantConfig,
-    VectorDistance,
+    parse_float_vector, parse_points_input, parse_vector_ids, qdrant_collection_info,
+    qdrant_create_collection, qdrant_delete_by_source, qdrant_delete_collection,
+    qdrant_delete_points, qdrant_get_points, qdrant_ingest_dir, qdrant_ingest_text_ex,
+    qdrant_list_collection_names, qdrant_list_collections, qdrant_list_sources,
+    qdrant_scroll_points, qdrant_search, qdrant_upsert_points, rag_ask_stream, ChatConfig,
+    ChatMessage, EmbeddingConfig, QdrantConfig, VectorDistance,
 };
 
 use crate::{page::Page, MedCliApp, RagChatTurn};
@@ -328,7 +327,9 @@ impl MedCliApp {
                             || installed.starts_with(&format!("{}:", wanted))
                             || wanted.starts_with(&format!("{}:", installed))
                     };
-                    let find_preferred = |prefs: &[&str], fallback: fn(&str) -> bool| -> Option<String> {
+                    let find_preferred = |prefs: &[&str],
+                                          fallback: fn(&str) -> bool|
+                     -> Option<String> {
                         for pref in prefs {
                             if let Some(found) = models.iter().find(|m| matches_model(m, pref)) {
                                 return Some(found.clone());
@@ -360,7 +361,12 @@ impl MedCliApp {
                     // Kurulu listede yoksa veya boşsa tercih edilen embedding modelini seç
                     if !models.is_empty() && !models.iter().any(|m| matches_model(m, &cur_embed)) {
                         if let Some(best_emb) = find_preferred(
-                            &["bge-m3:latest", "bge-m3", "nomic-embed-text:latest", "nomic-embed-text"],
+                            &[
+                                "bge-m3:latest",
+                                "bge-m3",
+                                "nomic-embed-text:latest",
+                                "nomic-embed-text",
+                            ],
                             is_embed_model,
                         ) {
                             this.vec_embed_model.update(cx, |st, cx| {
@@ -663,7 +669,10 @@ impl MedCliApp {
             self.t("Sohbet Modeli", "Chat Model"),
             cur_model,
             models,
-            self.t("Önce 'Modelleri Yenile' tıklayın", "Click 'Refresh Models' first"),
+            self.t(
+                "Önce 'Modelleri Yenile' tıklayın",
+                "Click 'Refresh Models' first",
+            ),
             |this, val, window, cx| {
                 this.vec_chat_model.update(cx, |st, cx| {
                     st.set_value(val, window, cx);
@@ -855,11 +864,13 @@ impl MedCliApp {
             .flex_wrap()
             .items_end()
             .gap_3()
-            .child(div().flex_1().min_w(px(220.)).max_w(px(340.)).child(self.form_field(
-                "Qdrant URL",
-                Input::new(&self.vec_qdrant_url),
-                cx,
-            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .max_w(px(340.))
+                    .child(self.form_field("Qdrant URL", Input::new(&self.vec_qdrant_url), cx)),
+            )
             .child(div().w(px(140.)).child(self.form_field(
                 self.t("Koleksiyon", "Collection"),
                 Input::new(&self.vec_collection),
@@ -895,21 +906,27 @@ impl MedCliApp {
             .flex_wrap()
             .items_end()
             .gap_3()
-            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
-                "Qdrant API Key",
-                Input::new(&self.vec_qdrant_key),
-                cx,
-            )))
-            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
-                "Embedding Key",
-                Input::new(&self.vec_embed_key),
-                cx,
-            )))
-            .child(div().flex_1().min_w(px(160.)).max_w(px(260.)).child(self.form_field(
-                "Chat API Key",
-                Input::new(&self.vec_chat_key),
-                cx,
-            )));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .max_w(px(260.))
+                    .child(self.form_field("Qdrant API Key", Input::new(&self.vec_qdrant_key), cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .max_w(px(260.))
+                    .child(self.form_field("Embedding Key", Input::new(&self.vec_embed_key), cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .max_w(px(260.))
+                    .child(self.form_field("Chat API Key", Input::new(&self.vec_chat_key), cx)),
+            );
 
         let dist_buttons = vec![
             self.render_vector_distance_btn(VectorDistance::Cosine, "vec-dist-cosine", cx),
@@ -1075,11 +1092,13 @@ impl MedCliApp {
             .flex_wrap()
             .items_end()
             .gap_3()
-            .child(div().flex_1().min_w(px(220.)).max_w(px(340.)).child(self.form_field(
-                "Qdrant URL",
-                Input::new(&self.vec_qdrant_url),
-                cx,
-            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .max_w(px(340.))
+                    .child(self.form_field("Qdrant URL", Input::new(&self.vec_qdrant_url), cx)),
+            )
             .child(div().w(px(160.)).child(self.form_field(
                 self.t("Koleksiyon", "Collection"),
                 Input::new(&self.vec_collection),
@@ -1224,7 +1243,10 @@ impl MedCliApp {
                 cx,
             ))
             .child(self.form_field(
-                self.t("Qdrant Filtre JSON (opsiyonel)", "Qdrant Filter JSON (optional)"),
+                self.t(
+                    "Qdrant Filtre JSON (opsiyonel)",
+                    "Qdrant Filter JSON (optional)",
+                ),
                 Input::new(&self.vec_filter),
                 cx,
             ))
@@ -1251,13 +1273,7 @@ impl MedCliApp {
                         cx,
                     ))
                     .child(self.vec_btn("vec-get", "Get (ID)", false, Self::action_vec_get, cx))
-                    .child(self.vec_btn(
-                        "vec-scroll",
-                        "Scroll",
-                        false,
-                        Self::action_vec_scroll,
-                        cx,
-                    ))
+                    .child(self.vec_btn("vec-scroll", "Scroll", false, Self::action_vec_scroll, cx))
                     .child(self.vec_btn(
                         "vec-search-vec",
                         self.t("Vektör Ara", "Vector Search"),
@@ -1295,7 +1311,12 @@ impl MedCliApp {
             self.render_vector_guide_card(cx),
             self.render_vector_chat_tab(cx),
         ];
-        div().flex().flex_col().gap_3().children(rows).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
     }
 
     #[inline(never)]
@@ -1304,7 +1325,12 @@ impl MedCliApp {
             self.render_vector_guide_card(cx),
             self.render_vector_ingest_tab(cx),
         ];
-        div().flex().flex_col().gap_3().children(rows).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
     }
 
     #[inline(never)]
@@ -1313,7 +1339,12 @@ impl MedCliApp {
             self.render_vector_guide_card(cx),
             self.render_vector_manage_tab(cx),
         ];
-        div().flex().flex_col().gap_3().children(rows).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(rows)
+            .into_any_element()
     }
 
     // --- Aksiyonlar ---
@@ -1335,7 +1366,11 @@ impl MedCliApp {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(names) => {
-                    let msg = format!("Bulunan koleksiyonlar ({}):\n{}", names.len(), names.join("\n"));
+                    let msg = format!(
+                        "Bulunan koleksiyonlar ({}):\n{}",
+                        names.len(),
+                        names.join("\n")
+                    );
                     this.vec_available_collections = names;
                     this.set_output_for_page(target_page, false, "Koleksiyonlar", msg, window, cx);
                 }
@@ -1377,7 +1412,11 @@ impl MedCliApp {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(models) => {
-                    let msg = format!("Kullanılabilir modeller ({}):\n{}", models.len(), models.join("\n"));
+                    let msg = format!(
+                        "Kullanılabilir modeller ({}):\n{}",
+                        models.len(),
+                        models.join("\n")
+                    );
                     this.vec_available_models = models;
                     this.set_output_for_page(target_page, false, "Modeller", msg, window, cx);
                 }
@@ -1455,12 +1494,12 @@ impl MedCliApp {
         let runtime = self.runtime.clone();
         let src_clone = source.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    runtime.block_on(qdrant_delete_by_source(&qcfg, &col, &src_clone))
-                })
-                .await;
+            let res =
+                cx.background_executor()
+                    .spawn(async move {
+                        runtime.block_on(qdrant_delete_by_source(&qcfg, &col, &src_clone))
+                    })
+                    .await;
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(val) => {
                     this.vec_sources.retain(|s| s.source != source);
@@ -2012,9 +2051,7 @@ impl MedCliApp {
                         );
                         self.set_output(false, "Chunk Önizleme", out, window, cx);
                     }
-                    Err(err) => {
-                        self.set_output(true, "Chunk Hatası", err.to_string(), window, cx)
-                    }
+                    Err(err) => self.set_output(true, "Chunk Hatası", err.to_string(), window, cx),
                 }
             }
             Err(err) => self.set_output(true, "Chunk Hatası", err.to_string(), window, cx),
@@ -2082,8 +2119,7 @@ impl MedCliApp {
                     Some(src.as_str())
                 };
                 let rep = qdrant_ingest_text_ex(
-                    &qcfg, &ecfg, &col, &raw, src_opt, chunk_size, overlap, 32, true, dist,
-                    replace,
+                    &qcfg, &ecfg, &col, &raw, src_opt, chunk_size, overlap, 32, true, dist, replace,
                 )
                 .await?;
                 format_vector_pretty(&rep)

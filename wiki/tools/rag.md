@@ -9,7 +9,7 @@
 
 ## Yerel SQLite Backend (`LocalVectorDb`)
 - Sunucu gerektirmez (`rusqlite` bundled).
-- Komutlar: `local-ingest`, `local-ask`, `local-sources`, `local-delete-source`.
+- Komutlar: `local-ingest`, `local-ingest-dir` (`.gitignore` uyumlu toplu klasör indeksleme), `local-ask`, `local-sources`, `local-delete-source`.
 - Zengin belge metin çıkarma: **PDF**, **DOCX**, **HTML**, düz metin.
 - Arama: **BM25 + vektör (RRF fusion)** hibrit sıralama + yerel reranker.
 - Sohbet: `--history-json` ile sohbet geçmişi ve `--stream` ile NDJSON akışı.

@@ -7,8 +7,7 @@ use gpui_kit::{
     *,
 };
 use zez::{
-    available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert,
-    run_url_parse,
+    available_gitignore_templates, run_cert_inspect, run_gitignore, run_unit_convert, run_url_parse,
 };
 
 use crate::MedCliApp;

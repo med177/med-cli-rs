@@ -20,7 +20,9 @@ impl MedCliApp {
                     .saved_path
                     .as_ref()
                     .map(|p| format!("SVG kaydedildi: {}", p.display()))
-                    .unwrap_or_else(|| "Henüz dosyaya kaydedilmedi (SVG çıktı yolu boş)".to_string());
+                    .unwrap_or_else(|| {
+                        "Henüz dosyaya kaydedilmedi (SVG çıktı yolu boş)".to_string()
+                    });
 
                 Some(
                     div()
@@ -33,44 +35,38 @@ impl MedCliApp {
                         .border_1()
                         .border_color(cx.theme().border)
                         .child(
-                            div()
-                                .p_2()
-                                .rounded_md()
-                                .bg(rgb(0xffffff))
-                                .child(
-                                    canvas(
-                                        move |_, _, _| (),
-                                        move |bounds, _, window, _| {
-                                            if width == 0 {
-                                                return;
-                                            }
-                                            let cell_w = bounds.size.width / width as f32;
-                                            let cell_h = bounds.size.height / width as f32;
-                                            let black = hsla(0.0, 0.0, 0.0, 1.0);
-                                            for y in 0..width {
-                                                for x in 0..width {
-                                                    if modules[y * width + x] {
-                                                        let rect = Bounds {
-                                                            origin: point(
-                                                                bounds.origin.x
-                                                                    + cell_w * x as f32,
-                                                                bounds.origin.y
-                                                                    + cell_h * y as f32,
-                                                            ),
-                                                            size: size(
-                                                                cell_w + px(0.4),
-                                                                cell_h + px(0.4),
-                                                            ),
-                                                        };
-                                                        window.paint_quad(fill(rect, black));
-                                                    }
+                            div().p_2().rounded_md().bg(rgb(0xffffff)).child(
+                                canvas(
+                                    move |_, _, _| (),
+                                    move |bounds, _, window, _| {
+                                        if width == 0 {
+                                            return;
+                                        }
+                                        let cell_w = bounds.size.width / width as f32;
+                                        let cell_h = bounds.size.height / width as f32;
+                                        let black = hsla(0.0, 0.0, 0.0, 1.0);
+                                        for y in 0..width {
+                                            for x in 0..width {
+                                                if modules[y * width + x] {
+                                                    let rect = Bounds {
+                                                        origin: point(
+                                                            bounds.origin.x + cell_w * x as f32,
+                                                            bounds.origin.y + cell_h * y as f32,
+                                                        ),
+                                                        size: size(
+                                                            cell_w + px(0.4),
+                                                            cell_h + px(0.4),
+                                                        ),
+                                                    };
+                                                    window.paint_quad(fill(rect, black));
                                                 }
                                             }
-                                        },
-                                    )
-                                    .w(qr_size)
-                                    .h(qr_size),
-                                ),
+                                        }
+                                    },
+                                )
+                                .w(qr_size)
+                                .h(qr_size),
+                            ),
                         )
                         .child(
                             div()
@@ -351,7 +347,10 @@ impl MedCliApp {
                     .child(if self.history.is_empty() {
                         self.t("Henüz geçmiş kaydı yok.", "No history entries yet.")
                     } else {
-                        self.t("Aramanızla eşleşen kayıt yok.", "No matching history entries.")
+                        self.t(
+                            "Aramanızla eşleşen kayıt yok.",
+                            "No matching history entries.",
+                        )
                     })
                     .into_any_element()
             } else {
@@ -537,7 +536,11 @@ impl MedCliApp {
                 .flex_1()
                 .min_h(px(180.))
                 .w_full()
-                .child(Textarea::new(&self.output_state).readonly(true).h(relative(1.0)))
+                .child(
+                    Textarea::new(&self.output_state)
+                        .readonly(true)
+                        .h(relative(1.0)),
+                )
                 .into_any_element()
         } else {
             Textarea::new(&self.output_state)
@@ -611,13 +614,12 @@ impl MedCliApp {
                                     self.t("Markdown", "Markdown")
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.output_view = Some(
-                                        if active_view == OutputViewMode::Markdown {
+                                    this.output_view =
+                                        Some(if active_view == OutputViewMode::Markdown {
                                             OutputViewMode::Raw
                                         } else {
                                             OutputViewMode::Markdown
-                                        },
-                                    );
+                                        });
                                     cx.notify();
                                 })),
                         )
@@ -633,13 +635,12 @@ impl MedCliApp {
                                         self.t("Tablo", "Table")
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.output_view = Some(
-                                            if active_view == OutputViewMode::Table {
+                                        this.output_view =
+                                            Some(if active_view == OutputViewMode::Table {
                                                 OutputViewMode::Raw
                                             } else {
                                                 OutputViewMode::Table
-                                            },
-                                        );
+                                            });
                                         cx.notify();
                                     })),
                             )

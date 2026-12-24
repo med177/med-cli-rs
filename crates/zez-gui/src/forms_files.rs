@@ -9,9 +9,9 @@ use gpui_kit::{
     *,
 };
 use zez::{
-    format_bytes, format_dedup_report, format_rename_plan, run_archive, run_batch_rename,
-    run_copy, run_dedup, run_du, run_hash_file, run_hash_text, run_search, run_sysinfo,
-    run_watch_polling, ArchiveAction, HashAlgorithm, RenameOptions, SearchOptions,
+    format_bytes, format_dedup_report, format_rename_plan, run_archive, run_batch_rename, run_copy,
+    run_dedup, run_du, run_hash_file, run_hash_text, run_search, run_sysinfo, run_watch_polling,
+    ArchiveAction, HashAlgorithm, RenameOptions, SearchOptions,
 };
 
 use crate::MedCliApp;
@@ -22,8 +22,20 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-copy-src", "Kaynak (source)", &self.copy_source, false, cx))
-            .child(self.path_field("pick-copy-dst", "Hedef (destination)", &self.copy_destination, true, cx))
+            .child(self.path_field(
+                "pick-copy-src",
+                "Kaynak (source)",
+                &self.copy_source,
+                false,
+                cx,
+            ))
+            .child(self.path_field(
+                "pick-copy-dst",
+                "Hedef (destination)",
+                &self.copy_destination,
+                true,
+                cx,
+            ))
             .child(
                 div().flex().items_center().gap_2().child(
                     Checkbox::new("copy-recursive")
@@ -82,28 +94,30 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().flex_wrap().gap_2().children(
-                                [HashAlgorithm::Sha256, HashAlgorithm::Md5]
-                                    .into_iter()
-                                    .map(|a| {
-                                        let btn = Button::new(SharedString::from(format!(
-                                            "hash-algo-{}",
-                                            a.as_str()
-                                        )))
-                                        .cursor_pointer()
-                                        .small()
-                                        .label(a.as_str())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.hash_algo = a;
-                                            cx.notify();
-                                        }));
-                                        if a == algo {
-                                            btn.primary()
-                                        } else {
-                                            btn.outline()
-                                        }
-                                    }),
-                            )),
+                            .child(
+                                div().flex().flex_wrap().gap_2().children(
+                                    [HashAlgorithm::Sha256, HashAlgorithm::Md5].into_iter().map(
+                                        |a| {
+                                            let btn = Button::new(SharedString::from(format!(
+                                                "hash-algo-{}",
+                                                a.as_str()
+                                            )))
+                                            .cursor_pointer()
+                                            .small()
+                                            .label(a.as_str())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.hash_algo = a;
+                                                cx.notify();
+                                            }));
+                                            if a == algo {
+                                                btn.primary()
+                                            } else {
+                                                btn.outline()
+                                            }
+                                        },
+                                    ),
+                                ),
+                            ),
                     )
                     .child(
                         div()
@@ -310,29 +324,26 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .children([ArchiveAction::Create, ArchiveAction::Extract].into_iter().map(
-                        |a| {
-                            let btn = Button::new(SharedString::from(format!(
-                                "arch-{}",
-                                a.as_str()
-                            )))
-                            .cursor_pointer()
-                            .small()
-                            .label(a.as_str())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.archive_action = a;
-                                cx.notify();
-                            }));
+                div().flex().gap_2().children(
+                    [ArchiveAction::Create, ArchiveAction::Extract]
+                        .into_iter()
+                        .map(|a| {
+                            let btn =
+                                Button::new(SharedString::from(format!("arch-{}", a.as_str())))
+                                    .cursor_pointer()
+                                    .small()
+                                    .label(a.as_str())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.archive_action = a;
+                                        cx.notify();
+                                    }));
                             if a == action {
                                 btn.primary()
                             } else {
                                 btn.outline()
                             }
-                        },
-                    )),
+                        }),
+                ),
             )
             .child(self.form_field(
                 if action == ArchiveAction::Create {
@@ -379,7 +390,13 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-dedup-dir", "Taranacak Dizin", &self.dedup_dir, true, cx))
+            .child(self.path_field(
+                "pick-dedup-dir",
+                "Taranacak Dizin",
+                &self.dedup_dir,
+                true,
+                cx,
+            ))
             .child(
                 div().pt_2().child(
                     Button::new("run-dedup")
@@ -519,7 +536,9 @@ impl MedCliApp {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Belirtilen sayıda dosya olayı yakalandığında çıktı alanında raporlanır."),
+                    .child(
+                        "Belirtilen sayıda dosya olayı yakalandığında çıktı alanında raporlanır.",
+                    ),
             )
             .child(
                 div().pt_2().child(
@@ -605,7 +624,13 @@ impl MedCliApp {
         let text = self.hash_text.read(cx).value().to_string();
         let expected = self.hash_expected.read(cx).value().trim().to_string();
         if is_file && file.is_empty() {
-            self.set_output(true, "Eksik alan", "Lütfen bir dosya yolu girin.", window, cx);
+            self.set_output(
+                true,
+                "Eksik alan",
+                "Lütfen bir dosya yolu girin.",
+                window,
+                cx,
+            );
             return;
         }
         self.run_blocking_task(

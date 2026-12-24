@@ -255,7 +255,9 @@ pub fn format_secrets_report(report: &SecretScanReport) -> String {
         return out;
     }
     out.push('\n');
-    out.push_str("SEVİYE    KURAL                            KONUM                               DEĞER\n");
+    out.push_str(
+        "SEVİYE    KURAL                            KONUM                               DEĞER\n",
+    );
     for f in &report.findings {
         let loc = format!("{}:{}", f.file, f.line);
         out.push_str(&format!(
@@ -399,7 +401,11 @@ pub fn run_kill_pid(pid: u32, apply: bool) -> Result<String> {
     if proc_info.kill() {
         Ok(format!("Süreç sonlandırıldı: PID {} ({}).", pid, name))
     } else {
-        bail!("Süreç sonlandırılamadı: PID {} ({}) — yetki gerekebilir.", pid, name)
+        bail!(
+            "Süreç sonlandırılamadı: PID {} ({}) — yetki gerekebilir.",
+            pid,
+            name
+        )
     }
 }
 

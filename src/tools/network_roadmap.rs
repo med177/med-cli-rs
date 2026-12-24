@@ -173,7 +173,9 @@ pub fn parse_traceroute_output(raw: &str) -> Vec<TracerouteHop> {
                 .iter()
                 .find(|t| t.contains('.') && !t.ends_with("ms") && t.parse::<f64>().is_err())
             {
-                host = candidate.trim_matches(|c| c == '(' || c == ')' || c == '[' || c == ']').to_string();
+                host = candidate
+                    .trim_matches(|c| c == '(' || c == ')' || c == '[' || c == ']')
+                    .to_string();
             }
         }
         hops.push(TracerouteHop {
@@ -191,13 +193,19 @@ pub fn format_traceroute_report(report: &TracerouteReport) -> String {
         "Traceroute: {} (yöntem: {}, maks. hop: {})\n",
         report.target, report.method, report.max_hops
     );
-    out.push_str(&format!("{:<5} {:<24} {:<12} Detay\n", "Hop", "Host", "RTT"));
+    out.push_str(&format!(
+        "{:<5} {:<24} {:<12} Detay\n",
+        "Hop", "Host", "RTT"
+    ));
     for h in &report.hops {
         let rtt = h
             .rtt_ms
             .map(|v| format!("{:.2} ms", v))
             .unwrap_or_else(|| "*".to_string());
-        out.push_str(&format!("{:<5} {:<24} {:<12} {}\n", h.hop, h.host, rtt, h.raw));
+        out.push_str(&format!(
+            "{:<5} {:<24} {:<12} {}\n",
+            h.hop, h.host, rtt, h.raw
+        ));
     }
     out.trim_end().to_string()
 }
@@ -337,7 +345,11 @@ pub fn format_scan_report(report: &ScanReport) -> String {
     } else {
         for h in &report.active_hosts {
             let open_s: Vec<String> = h.open_ports.iter().map(|p| p.to_string()).collect();
-            out.push_str(&format!("  {} -> açık portlar: {}\n", h.ip, open_s.join(", ")));
+            out.push_str(&format!(
+                "  {} -> açık portlar: {}\n",
+                h.ip,
+                open_s.join(", ")
+            ));
         }
     }
     out.trim_end().to_string()
@@ -536,14 +548,18 @@ pub fn evaluate_mail_issues(
     if spf.is_empty() {
         issues.push("SPF (v=spf1) TXT kaydı bulunamadı.".to_string());
     } else if spf.len() > 1 {
-        issues.push("Birden fazla SPF kaydı mevcut (RFC 7208'e göre yalnızca 1 olmalı).".to_string());
+        issues
+            .push("Birden fazla SPF kaydı mevcut (RFC 7208'e göre yalnızca 1 olmalı).".to_string());
     }
     if dmarc.is_empty() {
         issues.push("DMARC (_dmarc) TXT kaydı bulunamadı.".to_string());
     }
     if let Some(sel) = selector {
         if dkim.is_empty() {
-            issues.push(format!("DKIM seçicisi '{}' için TXT kaydı bulunamadı.", sel));
+            issues.push(format!(
+                "DKIM seçicisi '{}' için TXT kaydı bulunamadı.",
+                sel
+            ));
         }
     }
     issues
@@ -554,24 +570,40 @@ pub fn format_mail_check_report(r: &MailCheckReport) -> String {
     out.push_str(&format!(
         "MX ({}): {}\n",
         r.mx.len(),
-        if r.mx.is_empty() { "yok".to_string() } else { r.mx.join(", ") }
+        if r.mx.is_empty() {
+            "yok".to_string()
+        } else {
+            r.mx.join(", ")
+        }
     ));
     out.push_str(&format!(
         "SPF ({}): {}\n",
         r.spf.len(),
-        if r.spf.is_empty() { "yok".to_string() } else { r.spf.join(" | ") }
+        if r.spf.is_empty() {
+            "yok".to_string()
+        } else {
+            r.spf.join(" | ")
+        }
     ));
     out.push_str(&format!(
         "DMARC ({}): {}\n",
         r.dmarc.len(),
-        if r.dmarc.is_empty() { "yok".to_string() } else { r.dmarc.join(" | ") }
+        if r.dmarc.is_empty() {
+            "yok".to_string()
+        } else {
+            r.dmarc.join(" | ")
+        }
     ));
     if let Some(sel) = &r.dkim_selector {
         out.push_str(&format!(
             "DKIM [{}] ({}): {}\n",
             sel,
             r.dkim.len(),
-            if r.dkim.is_empty() { "yok".to_string() } else { r.dkim.join(" | ") }
+            if r.dkim.is_empty() {
+                "yok".to_string()
+            } else {
+                r.dkim.join(" | ")
+            }
         ));
     }
     if r.issues.is_empty() {
@@ -670,8 +702,8 @@ where
         } else {
             format!("{}{}", upstream_base, path)
         };
-        let method = reqwest::Method::from_bytes(method_str.as_bytes())
-            .unwrap_or(reqwest::Method::GET);
+        let method =
+            reqwest::Method::from_bytes(method_str.as_bytes()).unwrap_or(reqwest::Method::GET);
 
         let mut req_builder = client.request(method, &target_url);
         let skip_headers: HashSet<&str> = ["host", "connection", "content-length"]

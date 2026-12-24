@@ -232,7 +232,11 @@ fn command_exists_in_path(name: &str) -> bool {
 pub fn check_plugin_requirements(plugin: &LoadedPlugin) -> PluginEnvStatus {
     let current = std::env::consts::OS.to_string();
     let supported_platforms: Vec<String> = if plugin.manifest.platforms.is_empty() {
-        vec!["windows".to_string(), "linux".to_string(), "macos".to_string()]
+        vec![
+            "windows".to_string(),
+            "linux".to_string(),
+            "macos".to_string(),
+        ]
     } else {
         plugin
             .manifest
@@ -340,7 +344,10 @@ pub fn load_plugin_manifest(manifest_path: &Path) -> Result<PluginManifest> {
     let manifest: PluginManifest = serde_json::from_str(trimmed)
         .with_context(|| format!("Manifest JSON hatası ({}):", manifest_path.display()))?;
     if manifest.id.trim().is_empty() {
-        bail!("Eklenti 'id' alanı boş olamaz ({})", manifest_path.display());
+        bail!(
+            "Eklenti 'id' alanı boş olamaz ({})",
+            manifest_path.display()
+        );
     }
     if manifest.command.trim().is_empty() {
         bail!(
@@ -501,7 +508,11 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
             placeholder: "İsim girin...".to_string(),
             kind: "text".to_string(),
         }],
-        platforms: vec!["windows".to_string(), "linux".to_string(), "macos".to_string()],
+        platforms: vec![
+            "windows".to_string(),
+            "linux".to_string(),
+            "macos".to_string(),
+        ],
         requires: vec![command.to_string()],
         runtime: "exec".to_string(),
         permissions: vec!["exec".to_string()],

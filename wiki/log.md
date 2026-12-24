@@ -13,3 +13,8 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 ## [2026-12-24] wiki | LLM Wiki yapısı kuruldu
 - **Özet:** AI agent'ların proje bağlamını, planlarını, kararlarını ve araç haritasını düşük maliyetle takip edebilmesi için `wiki/` dizini oluşturuldu ve `AGENTS.md` iş akışına bağlandı.
 - **İlgili:** [index.md](index.md), [architecture.md](architecture.md), [backlog.md](backlog.md)
+
+## [2026-12-24] feat | Yerel RAG `local-ingest-dir` ve `cargo fmt` uyumu
+- **Özet:** `local_rag_ingest_dir` / `LocalDirIngestSummary` çekirdeği, `zez vector local-ingest-dir` CLI alt komutu, GUI `LocalRag` "Klasör İndeksle" butonu ve testler eklendi; tüm workspace `cargo fmt --all` ile biçimlendirildi.
+- **Doğrulama:** `cargo fmt --check` (0 fark), `cargo test -p zez` (48/48), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo check --workspace` (0 uyarı).
+- **İlgili:** [plans/2026-12-24-local-ingest-dir-and-fmt.md](plans/2026-12-24-local-ingest-dir-and-fmt.md), [tools/rag.md](tools/rag.md), [backlog.md](backlog.md)

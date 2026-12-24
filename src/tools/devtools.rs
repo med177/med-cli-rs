@@ -105,11 +105,7 @@ pub fn base64_encode(input: &[u8], url_safe: bool) -> String {
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const URL_ALPHABET: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let alphabet = if url_safe {
-        URL_ALPHABET
-    } else {
-        STD_ALPHABET
-    };
+    let alphabet = if url_safe { URL_ALPHABET } else { STD_ALPHABET };
 
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
@@ -142,10 +138,7 @@ pub fn base64url_decode(input: &str) -> Result<Vec<u8>> {
 }
 
 fn base64_decode_inner(input: &str, url_safe: bool) -> Result<Vec<u8>> {
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if cleaned.is_empty() {
         return Ok(Vec::new());
     }

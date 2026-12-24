@@ -7,8 +7,8 @@ use gpui_kit::{
     *,
 };
 use zez::{
-    run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files,
-    run_loc, run_ps, run_split_file, EolMode,
+    run_clean_scan, run_clip_read, run_clip_write, run_env_check, run_eol, run_join_files, run_loc,
+    run_ps, run_split_file, EolMode,
 };
 
 use crate::MedCliApp;
@@ -36,12 +36,20 @@ impl MedCliApp {
                         .on_click(cx.listener(|this, _, window, cx| {
                             let file = this.env_file.read(cx).value().trim().to_string();
                             let ex = this.env_example.read(cx).value().trim().to_string();
-                            let ex_opt = if ex.is_empty() { None } else { Some(ex.as_str()) };
+                            let ex_opt = if ex.is_empty() {
+                                None
+                            } else {
+                                Some(ex.as_str())
+                            };
                             match run_env_check(&file, ex_opt) {
                                 Ok(out) => this.set_output(false, "Tamamlandı", out, window, cx),
-                                Err(err) => {
-                                    this.set_output(true, ".env Hatası", err.to_string(), window, cx)
-                                }
+                                Err(err) => this.set_output(
+                                    true,
+                                    ".env Hatası",
+                                    err.to_string(),
+                                    window,
+                                    cx,
+                                ),
                             }
                         })),
                 ),
@@ -83,7 +91,9 @@ impl MedCliApp {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Lf) {
-                                    Ok(out) => this.set_output(false, "Dönüştürüldü", out, window, cx),
+                                    Ok(out) => {
+                                        this.set_output(false, "Dönüştürüldü", out, window, cx)
+                                    }
                                     Err(err) => {
                                         this.set_output(true, "Hata", err.to_string(), window, cx)
                                     }
@@ -98,7 +108,9 @@ impl MedCliApp {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Crlf) {
-                                    Ok(out) => this.set_output(false, "Dönüştürüldü", out, window, cx),
+                                    Ok(out) => {
+                                        this.set_output(false, "Dönüştürüldü", out, window, cx)
+                                    }
                                     Err(err) => {
                                         this.set_output(true, "Hata", err.to_string(), window, cx)
                                     }
@@ -268,13 +280,7 @@ impl MedCliApp {
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let filter = this.ps_filter.read(cx).value().trim().to_string();
-                            let limit = this
-                                .ps_limit
-                                .read(cx)
-                                .value()
-                                .trim()
-                                .parse()
-                                .unwrap_or(30);
+                            let limit = this.ps_limit.read(cx).value().trim().parse().unwrap_or(30);
                             this.run_blocking_task(
                                 "Listeleniyor...",
                                 "Tamamlandı",
@@ -377,9 +383,13 @@ impl MedCliApp {
                             .label(self.tr_ui("Panoyu Oku"))
                             .on_click(cx.listener(|this, _, window, cx| match run_clip_read() {
                                 Ok(out) => this.set_output(false, "Okundu", out, window, cx),
-                                Err(err) => {
-                                    this.set_output(true, "Pano Hatası", err.to_string(), window, cx)
-                                }
+                                Err(err) => this.set_output(
+                                    true,
+                                    "Pano Hatası",
+                                    err.to_string(),
+                                    window,
+                                    cx,
+                                ),
                             })),
                     )
                     .child(

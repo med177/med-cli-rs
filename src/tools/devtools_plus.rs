@@ -7,8 +7,8 @@ use crate::tools::devtools::{base64_decode, format_unix_utc};
 // ---------- 1. URL Ayrıştırıcı ----------
 
 pub fn run_url_parse(raw: &str) -> Result<String> {
-    let parsed = reqwest::Url::parse(raw.trim())
-        .map_err(|e| anyhow::anyhow!("Geçersiz URL: {}", e))?;
+    let parsed =
+        reqwest::Url::parse(raw.trim()).map_err(|e| anyhow::anyhow!("Geçersiz URL: {}", e))?;
 
     let mut lines = vec![
         format!("Tam URL  : {}", parsed.as_str()),

@@ -10,7 +10,13 @@ impl Render for MedCliApp {
         let sidebar_collapsed = self
             .sidebar_collapsed
             .unwrap_or(viewport_w < SIDEBAR_AUTO_COLLAPSE_PX);
-        let content_w = (viewport_w - if sidebar_collapsed { 0. } else { SIDEBAR_WIDTH_PX }).max(0.);
+        let content_w = (viewport_w
+            - if sidebar_collapsed {
+                0.
+            } else {
+                SIDEBAR_WIDTH_PX
+            })
+        .max(0.);
         let is_compact = viewport_w < COMPACT_BREAKPOINT_PX;
         let is_split = self
             .split_layout
@@ -120,19 +126,15 @@ impl Render for MedCliApp {
                 .size(px(form_initial_w))
                 .size_range(px(340.)..px(960.))
                 .child(
-                    div()
-                        .size_full()
-                        .min_w_0()
-                        .overflow_y_scrollbar()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_4()
-                                .w_full()
-                                .p(pad)
-                                .child(form_content),
-                        ),
+                    div().size_full().min_w_0().overflow_y_scrollbar().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .w_full()
+                            .p(pad)
+                            .child(form_content),
+                    ),
                 );
             let output_panel = resizable_panel()
                 .size(px(output_initial_w))
@@ -166,15 +168,11 @@ impl Render for MedCliApp {
                 )
                 .child(Separator::horizontal())
                 .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .child(
-                            h_resizable("main-split")
-                                .child(form_panel)
-                                .child(output_panel),
-                        ),
+                    div().flex_1().min_h_0().w_full().child(
+                        h_resizable("main-split")
+                            .child(form_panel)
+                            .child(output_panel),
+                    ),
                 )
                 .into_any_element()
         } else {
@@ -185,26 +183,20 @@ impl Render for MedCliApp {
                 .h_full()
                 .overflow_y_scrollbar()
                 .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_5()
-                                .p(pad)
-                                .w_full()
-                                .when(content_w >= SPLIT_BREAKPOINT_PX, |el| {
-                                    el.max_w(px(1160.))
-                                })
-                                .child(header)
-                                .child(Separator::horizontal())
-                                .child(form_content)
-                                .child(Separator::horizontal())
-                                .child(output_section),
-                        ),
+                    div().w_full().flex().justify_center().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_5()
+                            .p(pad)
+                            .w_full()
+                            .when(content_w >= SPLIT_BREAKPOINT_PX, |el| el.max_w(px(1160.)))
+                            .child(header)
+                            .child(Separator::horizontal())
+                            .child(form_content)
+                            .child(Separator::horizontal())
+                            .child(output_section),
+                    ),
                 )
                 .into_any_element()
         };

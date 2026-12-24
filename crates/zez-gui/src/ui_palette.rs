@@ -3,7 +3,11 @@
 use crate::prelude::*;
 
 impl MedCliApp {
-    pub(crate) fn render_command_palette(&self, viewport_h: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_command_palette(
+        &self,
+        viewport_h: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let query = self.palette_query.read(cx).value().to_string();
         let results: Vec<Page> = Page::all_pages()
             .into_iter()
@@ -43,9 +47,11 @@ impl MedCliApp {
                             .items_center()
                             .justify_between()
                             .child(
-                                Label::new(self.t("Komut Paleti (Ctrl+K)", "Command Palette (Ctrl+K)"))
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD),
+                                Label::new(
+                                    self.t("Komut Paleti (Ctrl+K)", "Command Palette (Ctrl+K)"),
+                                )
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD),
                             )
                             .child(
                                 Button::new("close-palette")

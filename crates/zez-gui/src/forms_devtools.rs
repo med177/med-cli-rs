@@ -86,26 +86,31 @@ impl MedCliApp {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
                     )
-                    .child(div().flex().flex_wrap().gap_2().children(kinds.into_iter().map(
-                        |kind| {
-                            let btn = Button::new(SharedString::from(format!(
-                                "enc-{}",
-                                kind.as_str()
-                            )))
-                            .cursor_pointer()
-                            .small()
-                            .label(kind.as_str())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.encode_kind = kind;
-                                cx.notify();
-                            }));
-                            if kind == current_kind {
-                                btn.primary()
-                            } else {
-                                btn.outline()
-                            }
-                        },
-                    ))),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(kinds.into_iter().map(|kind| {
+                                let btn =
+                                    Button::new(SharedString::from(format!(
+                                        "enc-{}",
+                                        kind.as_str()
+                                    )))
+                                    .cursor_pointer()
+                                    .small()
+                                    .label(kind.as_str())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.encode_kind = kind;
+                                        cx.notify();
+                                    }));
+                                if kind == current_kind {
+                                    btn.primary()
+                                } else {
+                                    btn.outline()
+                                }
+                            })),
+                    ),
             )
             .child(self.textarea_with_file(
                 "load-encode-file",
@@ -373,20 +378,30 @@ impl MedCliApp {
                     .flex()
                     .flex_wrap()
                     .gap_4()
-                    .child(div().flex_1().min_w(px(200.)).child(self.textarea_with_file(
-                        "load-diff-left",
-                        "Sol Metin",
-                        &self.diff_left_text,
-                        px(140.),
-                        cx,
-                    )))
-                    .child(div().flex_1().min_w(px(200.)).child(self.textarea_with_file(
-                        "load-diff-right",
-                        "Sağ Metin",
-                        &self.diff_right_text,
-                        px(140.),
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(200.))
+                            .child(self.textarea_with_file(
+                                "load-diff-left",
+                                "Sol Metin",
+                                &self.diff_left_text,
+                                px(140.),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(200.))
+                            .child(self.textarea_with_file(
+                                "load-diff-right",
+                                "Sağ Metin",
+                                &self.diff_right_text,
+                                px(140.),
+                                cx,
+                            )),
+                    )
                     .into_any_element()
             })
             .child(
@@ -503,8 +518,8 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().flex_wrap().gap_2().children(formats.into_iter().map(
-                                |f| {
+                            .child(div().flex().flex_wrap().gap_2().children(
+                                formats.into_iter().map(|f| {
                                     let btn = Button::new(SharedString::from(format!(
                                         "fmt-from-{}",
                                         f.as_str()
@@ -521,8 +536,8 @@ impl MedCliApp {
                                     } else {
                                         btn.outline()
                                     }
-                                },
-                            ))),
+                                }),
+                            )),
                     )
                     .child(
                         div()
@@ -535,8 +550,8 @@ impl MedCliApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
                             )
-                            .child(div().flex().flex_wrap().gap_2().children(formats.into_iter().map(
-                                |f| {
+                            .child(div().flex().flex_wrap().gap_2().children(
+                                formats.into_iter().map(|f| {
                                     let btn = Button::new(SharedString::from(format!(
                                         "fmt-to-{}",
                                         f.as_str()
@@ -553,8 +568,8 @@ impl MedCliApp {
                                     } else {
                                         btn.outline()
                                     }
-                                },
-                            ))),
+                                }),
+                            )),
                     ),
             )
             .child(self.textarea_with_file(
@@ -827,7 +842,11 @@ impl MedCliApp {
         match run_format_convert(&input, self.format_from, self.format_to) {
             Ok(out) => self.set_output(
                 false,
-                format!("{} → {}", self.format_from.as_str(), self.format_to.as_str()),
+                format!(
+                    "{} → {}",
+                    self.format_from.as_str(),
+                    self.format_to.as_str()
+                ),
                 out,
                 window,
                 cx,

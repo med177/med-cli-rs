@@ -143,20 +143,14 @@ impl MedCliApp {
                     .text_color(muted)
                     .child(format!("• {}", d.display()))
             }))
-            .child(
-                div()
-                    .pt_1()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(format!(
+            .child(div().pt_1().text_xs().text_color(muted).child(format!(
                         "{}: {}",
                         self.t("Yeni eklenti eklemek için", "To add a new plugin, create"),
                         plugins_dir
                             .join("<eklenti-adi>")
                             .join("plugin.json")
                             .display()
-                    )),
-            );
+                    )));
 
         let guide_card = div()
             .p_3()
@@ -224,17 +218,14 @@ impl MedCliApp {
                                 .flex_col()
                                 .gap_0p5()
                                 .min_w_0()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(format!(
-                                            "{} (v{}) — {}",
-                                            p.manifest.display_name(is_en),
-                                            p.manifest.version,
-                                            p.manifest.id
-                                        )),
-                                )
+                                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(
+                                    format!(
+                                        "{} (v{}) — {}",
+                                        p.manifest.display_name(is_en),
+                                        p.manifest.version,
+                                        p.manifest.id
+                                    ),
+                                ))
                                 .child(
                                     div()
                                         .text_xs()
@@ -306,8 +297,11 @@ impl MedCliApp {
             dep_items.push(format!("✗ {}", d));
         }
         let deps_text = if dep_items.is_empty() {
-            self.t("Ek araç gerekmez (yerel binary)", "No external runtime needed (local binary)")
-                .to_string()
+            self.t(
+                "Ek araç gerekmez (yerel binary)",
+                "No external runtime needed (local binary)",
+            )
+            .to_string()
         } else {
             dep_items.join("   ")
         };
@@ -340,16 +334,11 @@ impl MedCliApp {
                                 env_status.current_platform
                             )),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!(
-                                "{}: {}",
-                                self.t("Platform", "Platforms"),
-                                env_status.supported_platforms.join(", ")
-                            )),
-                    ),
+                    .child(div().text_xs().text_color(muted).child(format!(
+                        "{}: {}",
+                        self.t("Platform", "Platforms"),
+                        env_status.supported_platforms.join(", ")
+                    ))),
             )
             .child(
                 div()
@@ -366,16 +355,11 @@ impl MedCliApp {
                     )),
             )
             .when(!env_status.ready && !hint_text.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!(
-                            "{}: {}",
-                            self.t("Kurulum", "Install"),
-                            hint_text
-                        )),
-                )
+                el.child(div().text_xs().text_color(muted).child(format!(
+                    "{}: {}",
+                    self.t("Kurulum", "Install"),
+                    hint_text
+                )))
             });
 
         let meta_bar = div()
@@ -463,7 +447,12 @@ impl MedCliApp {
                                     .items_center()
                                     .gap_2()
                                     .max_w(px(560.))
-                                    .child(div().flex_1().min_w(px(180.)).child(Input::new(input_ent).small()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(180.))
+                                            .child(Input::new(input_ent).small()),
+                                    )
                                     .child(
                                         Button::new(SharedString::from(btn_id))
                                             .cursor_pointer()
@@ -472,7 +461,9 @@ impl MedCliApp {
                                             .label(pick_lbl)
                                             .on_click(cx.listener(move |_, _, window, cx| {
                                                 let start_dir = std::env::current_dir()
-                                                    .unwrap_or_else(|_| std::path::PathBuf::from("."));
+                                                    .unwrap_or_else(|_| {
+                                                        std::path::PathBuf::from(".")
+                                                    });
                                                 let rx = cx.prompt_for_new_path(
                                                     &start_dir,
                                                     def_name.as_deref(),

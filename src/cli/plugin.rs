@@ -96,7 +96,11 @@ pub async fn run(action: PluginAction) -> Result<()> {
             emit_data(&res);
             out!(
                 "WASM {}::{} -> {:?} (yakıt: {}, {} ms)",
-                res.module_path, res.function, res.result, res.fuel_consumed, res.elapsed_ms
+                res.module_path,
+                res.function,
+                res.result,
+                res.fuel_consumed,
+                res.elapsed_ms
             );
         }
         PluginAction::Run {
@@ -128,7 +132,10 @@ pub async fn run(action: PluginAction) -> Result<()> {
                 emit_data(&res);
                 out!(
                     "WASM {} -> {:?} (yakıt: {}, {} ms)",
-                    plugin.manifest.id, res.result, res.fuel_consumed, res.elapsed_ms
+                    plugin.manifest.id,
+                    res.result,
+                    res.fuel_consumed,
+                    res.elapsed_ms
                 );
                 return Ok(());
             }

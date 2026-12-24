@@ -51,7 +51,8 @@ fn create_archive(source: &str, archive_path: &str) -> Result<String> {
     if lower.ends_with(".zip") {
         let file = File::create(out)?;
         let mut writer = zip::ZipWriter::new(file);
-        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let opts =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let mut count = 0usize;
         if src.is_file() {
             let name = src
@@ -217,11 +218,7 @@ pub fn run_dedup(root_dir: &str) -> Result<DedupReport> {
         }
         let mut by_hash: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for p in paths {
-            if let Ok(res) = run_hash_file(
-                &p.to_string_lossy(),
-                HashAlgorithm::Sha256,
-                None,
-            ) {
+            if let Ok(res) = run_hash_file(&p.to_string_lossy(), HashAlgorithm::Sha256, None) {
                 by_hash.entry(res.digest).or_default().push(p);
             }
         }
@@ -245,7 +242,11 @@ pub fn run_dedup(root_dir: &str) -> Result<DedupReport> {
     })
 }
 
-fn collect_files_by_size(dir: &Path, by_size: &mut HashMap<u64, Vec<PathBuf>>, scanned: &mut usize) {
+fn collect_files_by_size(
+    dir: &Path,
+    by_size: &mut HashMap<u64, Vec<PathBuf>>,
+    scanned: &mut usize,
+) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
