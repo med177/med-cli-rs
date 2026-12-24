@@ -2000,71 +2000,6 @@ impl MedCliApp {
                 .child(label.clone())
         });
 
-        let history_panel = if self.show_history {
-            let panel = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .child(if self.history.is_empty() {
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Henüz geçmiş kaydı yok.")
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .children(self.history.iter().enumerate().map(|(idx, entry)| {
-                            let label = format!(
-                                "[{}] {} — {}",
-                                entry.time,
-                                entry.page.sidebar_label(),
-                                entry.status
-                            );
-                            let page = entry.page;
-                            let output = entry.output.clone();
-                            let status = entry.status.clone();
-                            let is_err = entry.is_error;
-                            Button::new(SharedString::from(format!("hist-{}", idx)))
-                                .cursor_pointer()
-                                .ghost()
-                                .small()
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.page_outputs.insert(
-                                        page,
-                                        PageOutput {
-                                            text: output.clone(),
-                                            status: Some((is_err, status.clone().into())),
-                                            output_path: None,
-                                        },
-                                    );
-                                    this.active_page = page;
-                                    this.last_status = Some((is_err, status.clone().into()));
-                                    this.last_output_path = None;
-                                    this.output_state.update(cx, |state, cx| {
-                                        state.set_value(output.clone(), window, cx);
-                                    });
-                                    cx.notify();
-                                }))
-                        }))
-                        .into_any_element()
-                });
-            Some(if is_split {
-                panel.max_h(px(180.)).overflow_y_scrollbar().into_any_element()
-            } else {
-                panel.into_any_element()
-            })
-        } else {
-            None
-        };
-
         let output_text = self.output_state.read(cx).value().to_string();
         let is_output_empty = output_text.is_empty();
         let auto_markdown = self.active_page == Page::VectorChat
@@ -2072,7 +2007,113 @@ impl MedCliApp {
             && !output_text.trim_start().starts_with('{')
             && !output_text.trim_start().starts_with('[');
         let use_markdown = self.output_markdown.unwrap_or(auto_markdown);
-        let output_body = if is_output_empty {
+
+        let normal_tab_btn = Button::new("output-tab-normal")
+            .cursor_pointer()
+            .small()
+            .label(self.t("Normal", "Output"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_history = false;
+                cx.notify();
+            }));
+        let history_tab_btn = Button::new("output-tab-history")
+            .cursor_pointer()
+            .small()
+            .label(format!(
+                "{} ({})",
+                self.t("Geçmiş", "History"),
+                self.history.len()
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_history = true;
+                cx.notify();
+            }));
+
+        let content_area = if self.show_history {
+            let list_body = if self.history.is_empty() {
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .p_3()
+                    .child(self.t("Henüz geçmiş kaydı yok.", "No history entries yet."))
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(self.history.iter().enumerate().map(|(idx, entry)| {
+                        let page = entry.page;
+                        let output = entry.output.clone();
+                        let status = entry.status.clone();
+                        let is_err = entry.is_error;
+                        let label = format!(
+                            "[{}] {} — {}",
+                            entry.time,
+                            entry.page.sidebar_label_for(self.lang),
+                            entry.status
+                        );
+                        let row_color = if is_err {
+                            cx.theme().danger
+                        } else {
+                            cx.theme().foreground
+                        };
+                        Button::new(SharedString::from(format!("hist-{}", idx)))
+                            .cursor_pointer()
+                            .ghost()
+                            .small()
+                            .w_full()
+                            .justify_start()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_left()
+                                    .text_xs()
+                                    .truncate()
+                                    .text_color(row_color)
+                                    .child(label),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.page_outputs.insert(
+                                    page,
+                                    PageOutput {
+                                        text: output.clone(),
+                                        status: Some((is_err, status.clone().into())),
+                                        output_path: None,
+                                    },
+                                );
+                                this.active_page = page;
+                                this.show_history = false;
+                                this.last_status = Some((is_err, status.clone().into()));
+                                this.last_output_path = None;
+                                this.output_state.update(cx, |state, cx| {
+                                    state.set_value(output.clone(), window, cx);
+                                });
+                                cx.notify();
+                            }))
+                    }))
+                    .into_any_element()
+            };
+
+            let panel = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .overflow_y_scrollbar()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(list_body);
+            if is_split {
+                panel.flex_1().min_h(px(180.)).into_any_element()
+            } else {
+                panel
+                    .h(px(self.active_page.output_height_px()))
+                    .into_any_element()
+            }
+        } else if is_output_empty {
             div()
                 .w_full()
                 .when(is_split, |el| el.flex_1().min_h(px(180.)))
@@ -2158,96 +2199,102 @@ impl MedCliApp {
                             .flex_wrap()
                             .items_center()
                             .gap_1()
-                            .child(
-                                Button::new("toggle-output-md")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label(if use_markdown {
-                                        self.t("Ham Metin", "Raw Text")
-                                    } else {
-                                        self.t("Markdown", "Markdown")
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.output_markdown = Some(!use_markdown);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("toggle-history")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label(format!(
-                                        "{} ({})",
-                                        self.t("Geçmiş", "History"),
-                                        self.history.len()
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_history = !this.show_history;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("copy-output")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label(self.t("Kopyala", "Copy"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.copy_output(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("clear-output")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .small()
-                                    .label(self.t("Temizle", "Clear"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.clear_output(window, cx);
-                                    })),
-                            ),
+                            .child(if !self.show_history {
+                                normal_tab_btn.primary().into_any_element()
+                            } else {
+                                normal_tab_btn.outline().into_any_element()
+                            })
+                            .child(if self.show_history {
+                                history_tab_btn.primary().into_any_element()
+                            } else {
+                                history_tab_btn.outline().into_any_element()
+                            }),
                     ),
             )
-            .children(history_panel)
-            .children(self.render_visual_preview(is_split, is_compact, viewport_h, cx))
-            .children(self.render_file_action_bar(cx))
-            .child(output_body)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(160.))
-                            .max_w(px(360.))
-                            .child(Input::new(&self.save_path).small()),
-                    )
-                    .child(
-                        Button::new("save-output")
-                            .cursor_pointer()
-                            .outline()
-                            .small()
-                            .label(self.t("Logu Dosyaya Kaydet", "Save Log to File"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.save_output(window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "{}: {}",
-                                self.t("Öneri", "Hint"),
-                                self.active_page.save_filename_hint()
-                            )),
-                    ),
-            )
+            .when(!self.show_history, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_end()
+                        .gap_1()
+                        .child(
+                            Button::new("toggle-output-md")
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label(if use_markdown {
+                                    self.t("Ham Metin", "Raw Text")
+                                } else {
+                                    self.t("Markdown", "Markdown")
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.output_markdown = Some(!use_markdown);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("copy-output")
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label(self.t("Kopyala", "Copy"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.copy_output(cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("clear-output")
+                                .cursor_pointer()
+                                .ghost()
+                                .small()
+                                .label(self.t("Temizle", "Clear"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.clear_output(window, cx);
+                                })),
+                        ),
+                )
+                .children(self.render_visual_preview(is_split, is_compact, viewport_h, cx))
+                .children(self.render_file_action_bar(cx))
+            })
+            .child(content_area)
+            .when(!self.show_history, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(160.))
+                                .max_w(px(360.))
+                                .child(Input::new(&self.save_path).small()),
+                        )
+                        .child(
+                            Button::new("save-output")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .label(self.t("Logu Dosyaya Kaydet", "Save Log to File"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_output(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!(
+                                    "{}: {}",
+                                    self.t("Öneri", "Hint"),
+                                    self.active_page.save_filename_hint()
+                                )),
+                        ),
+                )
+            })
     }
 }
 
