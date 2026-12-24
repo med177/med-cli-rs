@@ -33,3 +33,7 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 - **Özet:** `RoadmapState` içine `HashMap<Page, RoadmapPageData>` + `save_page`/`load_page` eklenerek 21 yeni sayfa izole edildi; `crates/zez-gui/src/presets.rs` ile ön ayar kaydet/yükle tüm formlara (parola ve API anahtarları hariç) genişletildi; `Cargo.toml` ve `crates/zez-gui/Cargo.toml` sürümleri `0.2.0` yapıldı.
 - **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), `cargo test -p zez` (49/49), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı).
 - **İlgili:** [plans/2026-12-24-per-page-roadmap-and-presets.md](plans/2026-12-24-per-page-roadmap-and-presets.md), [backlog.md](backlog.md)
+
+## [2026-12-24] docs | `v0.2.0` release etiketi yayınlandı
+- **Özet:** `v0.2.0` açıklamalı etiketi `f982a18` üzerinde oluşturulup `origin`'e push edildi; GitHub Actions Windows/Linux/macOS CLI + GUI release derlemeleri tetiklendi.
+- **İlgili:** [backlog.md](backlog.md)

@@ -14,4 +14,4 @@ Henüz aktif plana alınmamış fikirler ve bilinen iyileştirme alanları burad
 - [x] `zez` eklenti deposu / dizini için örnek bir `.wasm` eklenti şablonu (`plugin init-wasm`). (`2026-12-24`)
 - [x] `pipe` komutu için kayıtlı YAML/JSON iş akışı dosyalarını çalıştırma (`zez pipe --workflow dosya.json`). (`2026-12-24`)
 - [x] Yerel SQLite RAG (`LocalVectorDb`) için toplu klasör indeksleme (`local-ingest-dir`). (`2026-12-24`)
-- [ ] `v0.2.0` etiketiyle ilk tam Windows/Linux/macOS CLI + GUI release doğrulaması (`Cargo.toml` sürümleri `0.2.0` olarak hazırlandı; tag push onayı bekleniyor).
+- [x] `v0.2.0` etiketiyle ilk tam Windows/Linux/macOS CLI + GUI release doğrulaması (`v0.2.0` etiketi `f982a18` üzerinde `origin`'e push edildi; `2026-12-24`).
