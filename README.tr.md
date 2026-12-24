@@ -32,8 +32,14 @@ Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en s
 
 ## Ekran Görüntüleri
 
-### Masaüstü GUI — Vektör DB Koleksiyon & Kaynaklar
-![zez-gui Vektör DB Koleksiyon ve Kaynaklar](assets/gui_screenshot.png)
+### Ana Ekran / Çalışma Alanı Seçici
+![zez-gui Ana Ekran](screenshots/tr/home.png)
+
+### Masaüstü GUI — Araç Kutusu & Vektör DB (RAG)
+![zez-gui Araç Kutusu ve Vektör DB](screenshots/tr/toolkit.png)
+
+### Kod Editörü — Material Icon Theme & Sözdizimi Renklendirme
+![zez-gui Kod Editörü](screenshots/tr/editor.png)
 
 ---
 
@@ -128,9 +134,6 @@ Ek bağımlılık yoktur — mevcut `reqwest` + `serde_json` yığını üzerind
 | `ask` | `/v1/chat/completions` üzerinden kaynak atıflı RAG soru-cevap (veya harici AI için `--context-only` prompt üretimi) |
 
 GUI'de **Vektör DB (RAG)** kendi ana sidebar grubu altında 3 sayfaya ayrılır (**RAG Sohbet**, **İndeksle**, **Koleksiyon & Kaynaklar**); Ollama modelleri ve Qdrant koleksiyonları otomatik çekilir, kuruluysa varsayılan olarak `qwen2.5:7b` ve `bge-m3:latest` seçilir.
-
-### Vektör DB — RAG Sohbet
-![zez-gui RAG Sohbet](assets/gui_screenshot_rag.png)
 
 ---
 

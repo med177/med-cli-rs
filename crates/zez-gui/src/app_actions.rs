@@ -709,35 +709,4 @@ impl MedCliApp {
             cx,
         );
     }
-
-    pub(crate) fn set_language(&mut self, lang: Lang, window: &mut Window, cx: &mut Context<Self>) {
-        if self.lang == lang {
-            return;
-        }
-        self.lang = lang;
-        self.apply_language_placeholders(lang, window, cx);
-        let win_title = lang.pick(
-            "zez — 87 Araçlı Masaüstü Kutusu",
-            "zez — 87-Tool Desktop Kit",
-        );
-        window.set_window_title(win_title);
-        crate::tray::set_tray_language(lang);
-        self.persist_config();
-        cx.notify();
-    }
-
-    pub(crate) fn toggle_theme(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.dark_mode = dark;
-        Theme::change(
-            if dark {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            Some(window),
-            cx,
-        );
-        self.persist_config();
-        cx.notify();
-    }
 }

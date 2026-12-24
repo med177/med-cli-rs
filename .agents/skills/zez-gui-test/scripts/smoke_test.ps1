@@ -45,8 +45,16 @@ function Invoke-UiButton {
         Write-Host "BTN NOT FOUND: $Name"
         return $false
     }
-    $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-    $inv.Invoke()
+    $invPattern = $null
+    $expPattern = $null
+    if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invPattern)) {
+        $invPattern.Invoke()
+    } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expPattern)) {
+        $expPattern.Expand()
+    } else {
+        Write-Host "BTN NO INVOKE/EXPAND PATTERN: $Name"
+        return $false
+    }
     Write-Host "CLICKED: $Name"
     return $true
 }

@@ -166,7 +166,6 @@ impl MedCliApp {
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let dark_mode = self.dark_mode;
         let filter = self.sidebar_filter.read(cx).value().to_string();
 
         let fav_items: Vec<Page> = self
@@ -198,64 +197,7 @@ impl MedCliApp {
             .header(
                 SidebarHeader::new().child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
                         .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .min_w_0()
-                                        .child(app_icon(32.))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_col()
-                                                .gap_0p5()
-                                                .min_w_0()
-                                                .child(
-                                                    div()
-                                                        .text_base()
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .text_color(cx.theme().foreground)
-                                                        .truncate()
-                                                        .child("zez"),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(cx.theme().muted_foreground)
-                                                        .truncate()
-                                                        .child(self.t(
-                                                            "65 Araçlı Masaüstü Kutusu",
-                                                            "65-Tool Desktop Kit",
-                                                        )),
-                                                ),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("open-palette-btn")
-                                        .cursor_pointer()
-                                        .ghost()
-                                        .small()
-                                        .label("Ctrl+K")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.palette_open = true;
-                                            this.palette_query.update(cx, |s, cx| {
-                                                s.set_value("", window, cx);
-                                            });
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
                         .child(Input::new(&self.sidebar_filter).small()),
                 ),
             );
@@ -416,83 +358,6 @@ impl MedCliApp {
             ));
         }
 
-        let is_tr = self.lang == Lang::Tr;
-        let lang_tur_btn = Button::new("lang-tr-btn")
-            .cursor_pointer()
-            .small()
-            .label("TUR")
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.set_language(Lang::Tr, window, cx);
-            }));
-        let lang_eng_btn = Button::new("lang-en-btn")
-            .cursor_pointer()
-            .small()
-            .label("ENG")
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.set_language(Lang::En, window, cx);
-            }));
-
-        sidebar.footer(
-            SidebarFooter::new().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .w_full()
-                    .px_2()
-                    .py_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .w_full()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().foreground)
-                                    .child(self.t("Dil", "Language")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(if is_tr {
-                                        lang_tur_btn.primary().into_any_element()
-                                    } else {
-                                        lang_tur_btn.outline().into_any_element()
-                                    })
-                                    .child(if !is_tr {
-                                        lang_eng_btn.primary().into_any_element()
-                                    } else {
-                                        lang_eng_btn.outline().into_any_element()
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .w_full()
-                            .child(div().text_sm().text_color(cx.theme().foreground).child(
-                                if dark_mode {
-                                    self.t("Koyu Tema", "Dark Theme")
-                                } else {
-                                    self.t("Açık Tema", "Light Theme")
-                                },
-                            ))
-                            .child(
-                                Switch::new("theme-switch")
-                                    .cursor_pointer()
-                                    .checked(dark_mode)
-                                    .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                                        this.toggle_theme(*checked, window, cx);
-                                    })),
-                            ),
-                    ),
-            ),
-        )
+        sidebar
     }
 }

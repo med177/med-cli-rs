@@ -32,8 +32,14 @@ It brings together **80+ CLI tools** (organized into **87 GUI pages**, including
 
 ## Screenshots
 
-### Desktop GUI — Vector DB Collections & Sources
-![zez-gui Vector DB Collections and Sources](assets/gui_screenshot.png)
+### Home / Workspace Launcher
+![zez-gui Home Launcher](screenshots/en/home.png)
+
+### Desktop GUI — Toolkit & Vector DB (RAG)
+![zez-gui Toolkit and Vector DB](screenshots/en/toolkit.png)
+
+### Code Editor — Material Icon Theme & Syntax Highlighting
+![zez-gui Code Editor](screenshots/en/editor.png)
 
 ---
 
@@ -126,9 +132,6 @@ Zero extra dependencies — built directly on the existing `reqwest` + `serde_js
 | `ask` | Cited RAG Q&A via `/v1/chat/completions` (or `--context-only` prompt generation for external AI tools) |
 
 In the GUI, **Vector DB (RAG)** appears as its own top-level sidebar group with three pages (**RAG Chat**, **Ingest**, and **Collections & Sources**), auto-fetching Ollama models and Qdrant collections, smart defaults (`qwen2.5:7b` for chat and `bge-m3:latest` for embeddings when installed), and Markdown repair for chunked code blocks and pasted escaped Markdown.
-
-### Vector DB — RAG Chat
-![zez-gui RAG Chat](assets/gui_screenshot_rag.png)
 
 ---
 

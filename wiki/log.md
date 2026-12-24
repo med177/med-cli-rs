@@ -87,3 +87,20 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 ## [2026-12-25] feat | Terminal çıktısında fareyle seçme, `Ctrl+C`/`Ctrl+A` ve `Kopyala` butonu
 - **Özet:** Terminal çıktı alanı salt okunur `Textarea` (`terminal_output_state`) bileşenine taşındı; `stderr` satırlarına `[ERR]` ön eki eklendi, yeni çıktıda komut girişi odağını koruyarak en alta kaydırılır (`sync_terminal_output_view`), üst çubuğa tek tıkla **`Kopyala`** butonu eklendi.
 - **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve `smoke_test.ps1 -Clicks "minierp-restapi-go,Terminal,Kopyala,CMD,PowerShell,Temizle"` → **`[RESULT] PASS`** (görsel kontrol tamamlandı, geçici dosya temizlendi).
+
+## [2026-12-25] feat | VS Code `.vscode/launch.json` okuyucu ve `F5` / `Run` / `Build` / `Test`
+- **Özet:** `src/tools/editor_launch.rs` (yorum/trailing-comma destekli `strip_jsonc`, `load_vscode_launch_configs`, `detect_default_launch_configs`, `resolve_launch_plan`: `go`, `rust`/`lldb`/`cargo`, `node`, `python`) ve `crates/zez-gui/src/editor_launch.rs` (üst çubukta `Launch Package ▾`, `▶ Çalıştır`, `Build`, `F5` / `Ctrl+Shift+B`, yapılandırma modalı ve `launch.json` kaydedilince otomatik yenileme) eklendi.
+- **Doğrulama:** `cargo test -p zez --test editor_core` (8/8), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), `smoke_test.ps1 -Clicks "minierp-restapi-go,Launch Package ▾,Build,Kapat"` → **`[RESULT] PASS`**.
+
+## [2026-12-25] refactor | Launch seçici modalı sadeleştirildi
+- **Özet:** Her satırdaki 3 aksiyon butonu kaldırılarak modalda üstte **`Run (Çalıştır) | Build | Test`** mod seçici ve altında tek tıklanabilir yapılandırma kartları (canlı `$ komut` önizlemesi ve `✓` seçili göstergesi) kullanıldı; üst araç çubuğu seçili moda göre çalışan tek **`▶ Çalıştır` / `▶ Build` / `▶ Test`** düğmesine indirildi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve `smoke_test.ps1` → **`[RESULT] PASS`** (görsel kontrol tamamlandı, geçici dosya temizlendi).
+
+## [2026-12-25] refactor | Ortak sol üst 3'lü mod sekme çubuğu (`AppShell`)
+- **Özet:** `AppShell` (`startup.rs`) üstüne sabit 40px ortak navigasyon çubuğu eklendi: sol üstte **`[ Ana Ekran | Araç Kutusu | Kod Editörü ]`** sekme grubu, sağda ortak `TUR`/`ENG` ve tema anahtarları. `ui_header.rs` ve `editor_view.rs` içindeki yinelenen geçiş butonları ile artık kullanılmayan `ToolkitShellEvent` ve `EditorShellEvent::{OpenToolkit, OpenLauncher}` varyantları kaldırıldı.
+- **Doğrulama:** `cargo check -p zez-gui` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), `smoke_test.ps1` (`Araç Kutusu`, `Kod Editörü → Ana Ekran → Kod Editörü`) → **`[RESULT] PASS`** (iki ekran görüntüsü de doğrulandı, geçici dosyalar temizlendi).
+
+## [2026-12-25] feat | Klasik üst menü çubuğu (`Dosya`, `Düzen`, `Görünüm`, `Çalıştır`)
+- **Özet:** 3'lü ana sekme grubunun hemen sağına `gpui-component` `DropdownMenu` / `PopupMenuItem` tabanlı klasik menü çubuğu eklendi (`Dosya` her modda, `Düzen` / `Görünüm` / `Çalıştır` Kod Editörü modunda); `editor_view.rs` araç çubuğundaki `Klasör Aç`, `Yeni Dosya`, `Yeni Klasör`, `Formatla`, `Satıra Git` ve sabit `Kaydet` düğmeleri menüye taşınarak sadeleştirildi. `smoke_test.ps1` içine `ExpandCollapsePattern` desteği eklendi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve canlı tıklama + açık `Dosya` menüsü ekran görüntüsü testi (`EXITED=False`, `ERR_LEN=0`, geçici dosyalar temizlendi).
+- **2026-12-25:** [plans/2026-12-25-vscode-file-icons.md](plans/2026-12-25-vscode-file-icons.md) — Kod editörü dosya ağacına `src/tools/editor_icons.rs` (`VsCodeIconTheme`) ile doğrudan VS Code eklentisi (`pkief.material-icon-theme` öncelikli) SVG ikon desteği eklendi; `cargo test -p zez editor_icons` (1/1) ve `cargo check -p zez-gui` geçti. Açık `zez-gui.exe` (PID 18396) nedeniyle `cargo build -p zez-gui` canlı ekran görüntüsü kontrolü bekleniyor.

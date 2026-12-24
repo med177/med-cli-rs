@@ -27,15 +27,6 @@ pub(crate) struct RagChatTurn {
     pub hits: Vec<RagSourceHit>,
 }
 
-/// `MedCliApp` (Araç Kutusu) tarafından üst `AppShell`'e iletilen mod geçiş olayları.
-#[derive(Clone, Debug)]
-pub(crate) enum ToolkitShellEvent {
-    OpenEditor,
-    OpenLauncher,
-}
-
-impl EventEmitter<ToolkitShellEvent> for MedCliApp {}
-
 pub(crate) struct MedCliApp {
     pub(crate) runtime: Arc<tokio::runtime::Runtime>,
     pub(crate) active_page: Page,

@@ -54,6 +54,7 @@ impl CodeEditorView {
         }
         self.root_dir = Some(abs.clone());
         self.terminal_cwd = Some(abs.clone());
+        self.reload_launch_configs();
         self.expanded_dirs.clear();
         self.expanded_dirs.insert(abs.clone());
         self.dir_cache.clear();
@@ -268,6 +269,9 @@ impl CodeEditorView {
                 if let Some(tab) = self.tabs.get_mut(idx) {
                     tab.dirty = false;
                     tab.size = written_bytes;
+                }
+                if name.eq_ignore_ascii_case("launch.json") {
+                    self.reload_launch_configs();
                 }
                 self.status_msg = Some((
                     false,
@@ -731,7 +735,9 @@ impl CodeEditorView {
                     self.status_msg = Some((true, e.to_string().into()));
                 }
             },
-            EditorModal::ConfirmCloseDirty { .. } | EditorModal::EncodingAndEol => {}
+            EditorModal::ConfirmCloseDirty { .. }
+            | EditorModal::EncodingAndEol
+            | EditorModal::LaunchConfigs => {}
         }
         cx.notify();
     }

@@ -40,6 +40,14 @@ pub use tools::editor::{
     EditorEntry, EditorFileContent, LineEnding, DEFAULT_IGNORED_DIRS,
     DEFAULT_MAX_EDITOR_FILE_BYTES,
 };
+pub use tools::editor_icons::{
+    discover_vscode_icon_theme, install_material_icon_theme, parse_vscode_icon_theme,
+    zez_icon_themes_dir, VsCodeIconTheme,
+};
+pub use tools::editor_launch::{
+    detect_default_launch_configs, load_vscode_launch_configs, parse_vscode_launch_json,
+    resolve_launch_plan, strip_jsonc, LaunchAction, LaunchConfig, LaunchPlan,
+};
 pub use tools::editor_terminal::{
     detect_available_shells, open_external_terminal, resolve_cd_command,
     run_terminal_command_streaming, TerminalShell, TerminalStreamEvent,

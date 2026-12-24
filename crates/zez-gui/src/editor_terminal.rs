@@ -66,7 +66,7 @@ impl CodeEditorView {
         }
     }
 
-    fn terminal_output_plain_text(&self) -> String {
+    fn terminal_output_plain_text_for_view(&self) -> String {
         self.terminal_output
             .iter()
             .map(|line| match line.kind {
@@ -80,55 +80,13 @@ impl CodeEditorView {
     /// Salt okunur seçilebilir terminal metnini günceller ve en alta kaydırır
     /// (odak komut girişindeyse odağı geri verir).
     pub(crate) fn sync_terminal_output_view(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.terminal_output_plain_text();
+        let text = self.terminal_output_plain_text_for_view();
         let line_count = self.terminal_output.len();
         let input_focused = self
             .terminal_input
             .read(cx)
             .focus_handle(cx)
             .is_focused(window);
-        let output_state = self.terminal_output_state.clone();
-        let input_state = self.terminal_input.clone();
-
-        output_state.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-            if line_count > 0 {
-                let end_pos = gpui_kit::component::input::Position {
-                    line: line_count.saturating_sub(1) as u32,
-                    character: 0,
-                };
-                s.set_cursor_position(end_pos, window, cx);
-            }
-        });
-
-        if input_focused {
-            input_state.update(cx, |s, cx| {
-                s.focus(window, cx);
-            });
-        }
-    }
-
-    fn terminal_output_plain_text(&self) -> String {
-        self.terminal_output
-            .iter()
-            .map(|line| match line.kind {
-                TerminalLineKind::Stderr => format!("[ERR] {}", line.text),
-                _ => line.text.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// Salt okunur seçilebilir terminal metnini günceller ve en alta kaydırır
-    /// (odak komut girişindeyse odağı geri verir).
-    pub(crate) fn sync_terminal_output_view(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text = self.terminal_output_plain_text();
-        let line_count = self.terminal_output.len();
-        let input_focused = self.terminal_input.read(cx).focus_handle(cx).is_focused(window);
         let output_state = self.terminal_output_state.clone();
         let input_state = self.terminal_input.clone();
 
@@ -177,7 +135,7 @@ impl CodeEditorView {
     }
 
     pub(crate) fn copy_terminal_output(&mut self, cx: &mut Context<Self>) {
-        let text = self.terminal_output_plain_text();
+        let text = self.terminal_output_plain_text_for_view();
         if text.is_empty() {
             return;
         }

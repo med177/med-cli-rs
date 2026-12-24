@@ -40,13 +40,13 @@ pub(crate) use zez::{
     DEFAULT_QDRANT_URL,
 };
 
-pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn, ToolkitShellEvent};
+pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn};
 pub(crate) use crate::theme;
 pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::{
-    app_icon, ClearOutput, CloseEditorTab, ClosePalette, CopyOutput, FormatEditorFile,
-    GoToEditorLine, OpenPalette, OutputViewMode, SaveAllEditorFiles, SaveEditorFile,
-    ToggleEditorTerminal, ToggleHistory, ZoomInEditor, ZoomOutEditor, ZoomResetEditor,
-    COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX, SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX,
-    WIDE_PADDING_BREAKPOINT_PX,
+    app_icon, BuildLaunchConfig, ClearOutput, CloseEditorTab, ClosePalette, CopyOutput,
+    FormatEditorFile, GoToEditorLine, OpenPalette, OutputViewMode, RunLaunchConfig,
+    SaveAllEditorFiles, SaveEditorFile, ToggleEditorTerminal, ToggleHistory, ZoomInEditor,
+    ZoomOutEditor, ZoomResetEditor, COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX,
+    SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX, WIDE_PADDING_BREAKPOINT_PX,
 };

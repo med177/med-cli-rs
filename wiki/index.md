@@ -30,3 +30,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-24-per-page-roadmap-and-presets.md](plans/2026-12-24-per-page-roadmap-and-presets.md) — `[tamamlandı]` Sayfa bazlı `RoadmapState`, tüm formlara `presets` ve `0.2.0` sürüm hazırlığı.
 - [plans/2026-12-24-startup-loader.md](plans/2026-12-24-startup-loader.md) — `[tamamlandı]` İlk açılış yükleme ekranı (`AppShell` loader) ve arka plan başlatma/config yazma.
 - [plans/2026-12-24-code-editor-and-launcher.md](plans/2026-12-24-code-editor-and-launcher.md) — `[tamamlandı]` Yerleşik `tree-sitter` Kod Editörü ve açılış Seçim Splash Ekranı (Araç Kutusu / Editör).
+- [plans/2026-12-25-vscode-file-icons.md](plans/2026-12-25-vscode-file-icons.md) — `[tamamlandı]` Kod editörü dosya ağacında doğrudan VS Code Material Icon Theme (ve diğer `contributes.iconThemes`) SVG desteği.

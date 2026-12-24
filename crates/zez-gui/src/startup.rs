@@ -148,22 +148,6 @@ impl AppShell {
                 data.saved.last_editor_files = self.last_editor_files.clone();
                 data.saved.editor_font_size = self.editor_font_size;
                 let app = cx.new(|cx| MedCliApp::from_startup_data(data, window, cx));
-                cx.subscribe_in(
-                    &app,
-                    window,
-                    |this, _, event: &ToolkitShellEvent, window, cx| match event {
-                        ToolkitShellEvent::OpenEditor => {
-                            this.sync_from_toolkit(cx);
-                            this.open_editor(None, window, cx);
-                        }
-                        ToolkitShellEvent::OpenLauncher => {
-                            this.sync_from_toolkit(cx);
-                            this.mode = ShellMode::Launcher;
-                            cx.notify();
-                        }
-                    },
-                )
-                .detach();
                 self.toolkit = Some(app);
             }
         } else if let Some(app) = &self.toolkit {
@@ -225,14 +209,7 @@ impl AppShell {
             cx.subscribe_in(
                 &editor,
                 window,
-                |this, _, event: &EditorShellEvent, window, cx| match event {
-                    EditorShellEvent::OpenToolkit => {
-                        this.open_toolkit(window, cx);
-                    }
-                    EditorShellEvent::OpenLauncher => {
-                        this.mode = ShellMode::Launcher;
-                        cx.notify();
-                    }
+                |this, _, event: &EditorShellEvent, _window, cx| match event {
                     EditorShellEvent::ConfigChanged {
                         dark_mode,
                         lang,
@@ -422,6 +399,560 @@ impl AppShell {
             .into_any_element()
     }
 
+    fn sync_children_prefs(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let dark_mode = self.dark_mode;
+        let lang = self.lang;
+        if let Some(app) = &self.toolkit {
+            app.update(cx, |a, cx| {
+                a.dark_mode = dark_mode;
+                a.lang = lang;
+                a.apply_language_placeholders(lang, window, cx);
+                cx.notify();
+            });
+        }
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |ed, cx| {
+                ed.sync_prefs(dark_mode, lang, window, cx);
+            });
+        }
+    }
+
+    fn render_classic_menu_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+
+        let lang = self.lang;
+        let is_editor = self.mode == ShellMode::Editor;
+        let shell = cx.entity().clone();
+        let editor_opt = self.editor.clone();
+        let recent_dirs = self.recent_editor_dirs.clone();
+        let has_root = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).root_dir.is_some());
+        let has_tab = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).active_tab.is_some());
+        let word_wrap = editor_opt.as_ref().is_some_and(|e| e.read(cx).word_wrap);
+        let show_ln = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).show_line_numbers);
+        let term_open = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).terminal_open);
+        let icon_theme_name = editor_opt
+            .as_ref()
+            .and_then(|e| e.read(cx).icon_theme.as_ref().map(|t| t.theme_name.clone()));
+        let icon_theme_installing = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).icon_theme_installing);
+
+        // Dosya menüsü (her modda erişilebilir)
+        let shell_file = shell.clone();
+        let ed_file = editor_opt.clone();
+        let recent_for_menu = recent_dirs;
+        let file_menu = Button::new("menu-btn-file")
+            .cursor_pointer()
+            .ghost()
+            .xsmall()
+            .label(lang.pick("Dosya", "File"))
+            .dropdown_menu(move |mut menu, _window, _cx| {
+                let s_open = shell_file.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(lang.pick("Klasör Aç...", "Open Folder..."))
+                        .icon(IconName::FolderOpen)
+                        .on_click(move |_, window, cx| {
+                            s_open.update(cx, |this, cx| {
+                                this.open_editor(None, window, cx);
+                                if let Some(ed) = &this.editor {
+                                    ed.update(cx, |e, cx| {
+                                        e.prompt_open_folder(window, cx);
+                                    });
+                                }
+                            });
+                        }),
+                );
+
+                if let Some(ed) = ed_file.clone() {
+                    let ed_nf = ed.clone();
+                    let ed_nd = ed.clone();
+                    let ed_ref = ed.clone();
+                    let ed_save = ed.clone();
+                    let ed_save_all = ed.clone();
+                    let ed_close = ed;
+
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new(lang.pick("Yeni Dosya", "New File"))
+                                .icon(IconName::FilePlus)
+                                .disabled(!has_root)
+                                .on_click(move |_, window, cx| {
+                                    ed_nf.update(cx, |e, cx| {
+                                        if let Some(root) = e.root_dir.clone() {
+                                            e.open_new_file_modal(root, window, cx);
+                                        }
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(lang.pick("Yeni Klasör", "New Folder"))
+                                .icon(IconName::FolderPlus)
+                                .disabled(!has_root)
+                                .on_click(move |_, window, cx| {
+                                    ed_nd.update(cx, |e, cx| {
+                                        if let Some(root) = e.root_dir.clone() {
+                                            e.open_new_dir_modal(root, window, cx);
+                                        }
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(lang.pick("Ağacı Yenile", "Refresh Explorer"))
+                                .icon(IconName::RefreshCw)
+                                .disabled(!has_root)
+                                .on_click(move |_, _, cx| {
+                                    ed_ref.update(cx, |e, cx| {
+                                        e.refresh_tree(cx);
+                                    });
+                                }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(lang.pick("Kaydet (Ctrl+S)", "Save (Ctrl+S)"))
+                                .icon(IconName::Save)
+                                .disabled(!has_tab)
+                                .on_click(move |_, _, cx| {
+                                    ed_save.update(cx, |e, cx| {
+                                        e.save_active_tab(cx);
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick(
+                                    "Tümünü Kaydet (Ctrl+Shift+S)",
+                                    "Save All (Ctrl+Shift+S)",
+                                ),
+                            )
+                            .disabled(!has_tab)
+                            .on_click(move |_, _, cx| {
+                                ed_save_all.update(cx, |e, cx| {
+                                    e.save_all_tabs(cx);
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Sekmeyi Kapat (Ctrl+W)", "Close Tab (Ctrl+W)"),
+                            )
+                            .disabled(!has_tab)
+                            .on_click(move |_, _, cx| {
+                                ed_close.update(cx, |e, cx| {
+                                    if let Some(idx) = e.active_tab {
+                                        e.request_close_tab(idx, cx);
+                                    }
+                                });
+                            }),
+                        );
+                }
+
+                if !recent_for_menu.is_empty() {
+                    menu = menu.separator();
+                    for dir_str in recent_for_menu.iter().take(5) {
+                        let path = PathBuf::from(dir_str);
+                        let short = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| dir_str.clone());
+                        let s_rec = shell_file.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("{}: {}", lang.pick("Aç", "Open"), short))
+                                .icon(IconName::Folder)
+                                .on_click(move |_, window, cx| {
+                                    let p = path.clone();
+                                    s_rec.update(cx, |this, cx| {
+                                        this.open_editor(Some(p), window, cx);
+                                    });
+                                }),
+                        );
+                    }
+                }
+
+                menu
+            });
+
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .gap_0p5()
+            .child(Separator::vertical())
+            .child(file_menu);
+
+        if is_editor {
+            if let Some(ed) = editor_opt {
+                // Düzen menüsü
+                let ed_edit = ed.clone();
+                let edit_menu = Button::new("menu-btn-edit")
+                    .cursor_pointer()
+                    .ghost()
+                    .xsmall()
+                    .label(lang.pick("Düzen", "Edit"))
+                    .dropdown_menu(move |menu, _, _| {
+                        let ed_fmt = ed_edit.clone();
+                        let ed_goto = ed_edit.clone();
+                        let ed_enc = ed_edit.clone();
+                        menu.item(
+                            PopupMenuItem::new(
+                                lang.pick("Formatla (Alt+Shift+F)", "Format (Alt+Shift+F)"),
+                            )
+                            .icon(IconName::Sparkles)
+                            .disabled(!has_tab)
+                            .on_click(move |_, window, cx| {
+                                ed_fmt.update(cx, |e, cx| {
+                                    e.format_active_tab(window, cx);
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Satıra Git (Ctrl+G)", "Go to Line (Ctrl+G)"),
+                            )
+                            .disabled(!has_tab)
+                            .on_click(move |_, window, cx| {
+                                ed_goto.update(cx, |e, cx| {
+                                    e.open_go_to_line_modal(window, cx);
+                                });
+                            }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Kodlama ve Satır Sonu...", "Encoding & Line Endings..."),
+                            )
+                            .disabled(!has_tab)
+                            .on_click(move |_, _, cx| {
+                                ed_enc.update(cx, |e, cx| {
+                                    e.open_encoding_modal(cx);
+                                });
+                            }),
+                        )
+                    });
+
+                // Görünüm menüsü
+                let ed_view = ed.clone();
+                let icon_name_for_menu = icon_theme_name.clone();
+                let view_menu = Button::new("menu-btn-view")
+                    .cursor_pointer()
+                    .ghost()
+                    .xsmall()
+                    .label(lang.pick("Görünüm", "View"))
+                    .dropdown_menu(move |menu, _, _| {
+                        let ed_wrap = ed_view.clone();
+                        let ed_ln = ed_view.clone();
+                        let ed_zin = ed_view.clone();
+                        let ed_zout = ed_view.clone();
+                        let ed_zrst = ed_view.clone();
+                        let ed_term = ed_view.clone();
+                        let ed_icon_install = ed_view.clone();
+                        let ed_icon_reload = ed_view.clone();
+                        let icon_label = if icon_theme_installing {
+                            lang.pick(
+                                "Material Icon Theme indiriliyor...",
+                                "Downloading Material Icon Theme...",
+                            )
+                            .to_string()
+                        } else if let Some(name) = &icon_name_for_menu {
+                            format!("{}: {}", lang.pick("Dosya İkonları", "File Icons"), name)
+                        } else {
+                            lang.pick(
+                                "Material Icon Theme İndir ve Kur",
+                                "Install Material Icon Theme",
+                            )
+                            .to_string()
+                        };
+                        let has_icon_theme = icon_name_for_menu.is_some();
+                        menu.item(
+                            PopupMenuItem::new(lang.pick("Satır Kaydırma (Sığdır)", "Word Wrap"))
+                                .checked(word_wrap)
+                                .on_click(move |_, window, cx| {
+                                    ed_wrap.update(cx, |e, cx| {
+                                        e.toggle_word_wrap(window, cx);
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(lang.pick("Satır Numaraları", "Line Numbers"))
+                                .checked(show_ln)
+                                .on_click(move |_, window, cx| {
+                                    ed_ln.update(cx, |e, cx| {
+                                        e.toggle_line_numbers(window, cx);
+                                    });
+                                }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Yakınlaştır (Ctrl+=)", "Zoom In (Ctrl+=)"),
+                            )
+                            .on_click(move |_, _, cx| {
+                                ed_zin.update(cx, |e, cx| {
+                                    e.adjust_font_size(1.0, cx);
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Uzaklaştır (Ctrl+-)", "Zoom Out (Ctrl+-)"),
+                            )
+                            .on_click(move |_, _, cx| {
+                                ed_zout.update(cx, |e, cx| {
+                                    e.adjust_font_size(-1.0, cx);
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Boyutu Sıfırla (Ctrl+0)", "Reset Zoom (Ctrl+0)"),
+                            )
+                            .on_click(move |_, _, cx| {
+                                ed_zrst.update(cx, |e, cx| {
+                                    e.reset_font_size(cx);
+                                });
+                            }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(icon_label)
+                                .checked(has_icon_theme)
+                                .disabled(icon_theme_installing)
+                                .on_click(move |_, _, cx| {
+                                    ed_icon_install.update(cx, |e, cx| {
+                                        if e.icon_theme.is_some() {
+                                            e.reload_icon_theme(cx);
+                                        } else {
+                                            e.install_icon_theme(cx);
+                                        }
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("İkon Temasını Yenile", "Reload Icon Theme"),
+                            )
+                            .icon(IconName::RefreshCw)
+                            .disabled(icon_theme_installing)
+                            .on_click(move |_, _, cx| {
+                                ed_icon_reload.update(cx, |e, cx| {
+                                    e.reload_icon_theme(cx);
+                                });
+                            }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Terminal Paneli (Ctrl+`)", "Terminal Panel (Ctrl+`)"),
+                            )
+                            .icon(IconName::SquareTerminal)
+                            .checked(term_open)
+                            .on_click(move |_, window, cx| {
+                                ed_term.update(cx, |e, cx| {
+                                    e.toggle_terminal(window, cx);
+                                });
+                            }),
+                        )
+                    });
+
+                // Çalıştır menüsü
+                let ed_run_m = ed;
+                let run_menu = Button::new("menu-btn-run")
+                    .cursor_pointer()
+                    .ghost()
+                    .xsmall()
+                    .label(lang.pick("Çalıştır", "Run"))
+                    .dropdown_menu(move |menu, _, _| {
+                        let ed_r = ed_run_m.clone();
+                        let ed_b = ed_run_m.clone();
+                        let ed_t = ed_run_m.clone();
+                        let ed_cfg = ed_run_m.clone();
+                        let ed_ext = ed_run_m.clone();
+                        menu.item(
+                            PopupMenuItem::new(lang.pick("Çalıştır (F5)", "Run (F5)"))
+                                .disabled(!has_root)
+                                .on_click(move |_, window, cx| {
+                                    ed_r.update(cx, |e, cx| {
+                                        let action = e.selected_launch_action;
+                                        e.run_launch_config(None, action, window, cx);
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Build (Ctrl+Shift+B)", "Build (Ctrl+Shift+B)"),
+                            )
+                            .disabled(!has_root)
+                            .on_click(move |_, window, cx| {
+                                ed_b.update(cx, |e, cx| {
+                                    e.run_launch_config(None, zez::LaunchAction::Build, window, cx);
+                                });
+                            }),
+                        )
+                        .item(PopupMenuItem::new("Test").disabled(!has_root).on_click(
+                            move |_, window, cx| {
+                                ed_t.update(cx, |e, cx| {
+                                    e.run_launch_config(None, zez::LaunchAction::Test, window, cx);
+                                });
+                            },
+                        ))
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(lang.pick(
+                                "Çalıştırma Seçeneği... (launch.json)",
+                                "Run Configuration... (launch.json)",
+                            ))
+                            .disabled(!has_root)
+                            .on_click(move |_, _, cx| {
+                                ed_cfg.update(cx, |e, cx| {
+                                    e.open_launch_modal(cx);
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(
+                                lang.pick("Dış Terminalde Aç", "Open External Terminal"),
+                            )
+                            .on_click(move |_, window, cx| {
+                                ed_ext.update(cx, |e, cx| {
+                                    e.launch_external_terminal(window, cx);
+                                });
+                            }),
+                        )
+                    });
+
+                bar = bar.child(edit_menu).child(view_menu).child(run_menu);
+            }
+        }
+
+        bar
+    }
+
+    fn render_shell_nav_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let bg = cx.theme().title_bar;
+        let group_bg = cx.theme().background;
+        let lang = self.lang;
+        let mode = self.mode;
+
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .h(px(40.))
+            .px_3()
+            .border_b_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_0p5()
+                            .p_0p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(border)
+                            .bg(group_bg)
+                            .child(
+                                Button::new("shell-tab-launcher")
+                                    .cursor_pointer()
+                                    .when(mode == ShellMode::Launcher, |b| b.primary())
+                                    .when(mode != ShellMode::Launcher, |b| b.ghost())
+                                    .xsmall()
+                                    .icon(IconName::House)
+                                    .label(lang.pick("Ana Ekran", "Home"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.sync_from_toolkit(cx);
+                                        this.mode = ShellMode::Launcher;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("shell-tab-toolkit")
+                                    .cursor_pointer()
+                                    .when(mode == ShellMode::Toolkit, |b| b.primary())
+                                    .when(mode != ShellMode::Toolkit, |b| b.ghost())
+                                    .xsmall()
+                                    .icon(IconName::LayoutGrid)
+                                    .label(lang.pick("Araç Kutusu", "Toolkit"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_toolkit(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("shell-tab-editor")
+                                    .cursor_pointer()
+                                    .when(mode == ShellMode::Editor, |b| b.primary())
+                                    .when(mode != ShellMode::Editor, |b| b.ghost())
+                                    .xsmall()
+                                    .icon(IconName::Code)
+                                    .label(lang.pick("Kod Editörü", "Code Editor"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.sync_from_toolkit(cx);
+                                        this.open_editor(None, window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(self.render_classic_menu_bar(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("shell-toggle-lang")
+                            .cursor_pointer()
+                            .ghost()
+                            .xsmall()
+                            .label(lang.badge())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.lang = this.lang.toggle();
+                                crate::tray::set_tray_language(this.lang);
+                                this.sync_children_prefs(window, cx);
+                                this.persist_shell_config(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("shell-toggle-theme")
+                            .cursor_pointer()
+                            .ghost()
+                            .xsmall()
+                            .icon(if self.dark_mode {
+                                IconName::Sun
+                            } else {
+                                IconName::Moon
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.dark_mode = !this.dark_mode;
+                                let mode = if this.dark_mode {
+                                    ThemeMode::Dark
+                                } else {
+                                    ThemeMode::Light
+                                };
+                                Theme::change(mode, Some(window), cx);
+                                this.sync_children_prefs(window, cx);
+                                this.persist_shell_config(cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+    }
+
     fn render_launcher(&self, cx: &mut Context<Self>) -> AnyElement {
         let bg = cx.theme().background;
         let fg = cx.theme().foreground;
@@ -485,69 +1016,12 @@ impl AppShell {
             .text_color(fg)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_6()
-                    .py_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2p5()
-                            .child(app_icon(32.))
-                            .child(div().text_lg().font_weight(FontWeight::BOLD).child("zez")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                Button::new("launch-lang")
-                                    .cursor_pointer()
-                                    .outline()
-                                    .small()
-                                    .label(lang.badge())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.lang = this.lang.toggle();
-                                        crate::tray::set_tray_language(this.lang);
-                                        this.persist_shell_config(cx);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("launch-theme")
-                                    .cursor_pointer()
-                                    .outline()
-                                    .small()
-                                    .icon(if self.dark_mode {
-                                        IconName::Sun
-                                    } else {
-                                        IconName::Moon
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.dark_mode = !this.dark_mode;
-                                        let mode = if this.dark_mode {
-                                            ThemeMode::Dark
-                                        } else {
-                                            ThemeMode::Light
-                                        };
-                                        Theme::change(mode, Some(window), cx);
-                                        this.persist_shell_config(cx);
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                div()
                     .flex_1()
                     .flex()
                     .items_center()
                     .justify_center()
                     .px_6()
-                    .pb_10()
+                    .pb_6()
                     .child(
                         div()
                             .flex()
@@ -744,8 +1218,12 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match self.mode {
-            ShellMode::Loading => self.render_loading(cx),
+        if self.mode == ShellMode::Loading {
+            return self.render_loading(cx);
+        }
+
+        let body = match self.mode {
+            ShellMode::Loading => unreachable!(),
             ShellMode::Launcher => self.render_launcher(cx),
             ShellMode::Toolkit => self
                 .toolkit
@@ -757,6 +1235,24 @@ impl Render for AppShell {
                 .clone()
                 .map(|e| e.into_any_element())
                 .unwrap_or_else(|| self.render_launcher(cx)),
-        }
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.render_shell_nav_bar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(body),
+            )
+            .into_any_element()
     }
 }

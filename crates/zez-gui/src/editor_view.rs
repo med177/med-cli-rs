@@ -9,8 +9,6 @@ use zez::{detect_editor_language_label, format_bytes, EditorEncoding, EditorEntr
 /// `CodeEditorView` tarafından üst `AppShell`'e iletilen gezinme ve ayar olayları.
 #[derive(Clone, Debug)]
 pub(crate) enum EditorShellEvent {
-    OpenToolkit,
-    OpenLauncher,
     ConfigChanged {
         dark_mode: bool,
         lang: Lang,
@@ -59,6 +57,7 @@ pub(crate) enum EditorModal {
         max_lines: usize,
     },
     EncodingAndEol,
+    LaunchConfigs,
 }
 
 /// Ağaç satırı için düzleştirilmiş görünüm modeli.
@@ -107,6 +106,15 @@ pub(crate) struct CodeEditorView {
     pub(crate) terminal_cancel: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) terminal_last_result: Option<(bool, String)>,
     pub(crate) _terminal_input_sub: Subscription,
+
+    // VS Code `.vscode/launch.json` / otomatik çalıştırma yapılandırmaları
+    pub(crate) launch_configs: Vec<zez::LaunchConfig>,
+    pub(crate) selected_launch_idx: usize,
+    pub(crate) selected_launch_action: zez::LaunchAction,
+
+    // VS Code dosya ikonu teması (ör. Material Icon Theme)
+    pub(crate) icon_theme: Option<zez::VsCodeIconTheme>,
+    pub(crate) icon_theme_installing: bool,
 }
 
 impl EventEmitter<EditorShellEvent> for CodeEditorView {}
@@ -204,6 +212,11 @@ impl CodeEditorView {
             terminal_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             terminal_last_result: None,
             _terminal_input_sub: terminal_input_sub,
+            launch_configs: Vec::new(),
+            selected_launch_idx: 0,
+            selected_launch_action: zez::LaunchAction::Run,
+            icon_theme: zez::discover_vscode_icon_theme(),
+            icon_theme_installing: false,
         };
 
         if let Some(dir) = initial_dir {
@@ -220,6 +233,79 @@ impl CodeEditorView {
 
     pub(crate) fn t(&self, tr: &'static str, en: &'static str) -> &'static str {
         self.lang.pick(tr, en)
+    }
+
+    pub(crate) fn reload_icon_theme(&mut self, cx: &mut Context<Self>) {
+        self.icon_theme = zez::discover_vscode_icon_theme();
+        let msg = if let Some(theme) = &self.icon_theme {
+            format!(
+                "{}: {}",
+                self.t("İkon teması yüklendi", "Icon theme loaded"),
+                theme.theme_name
+            )
+        } else {
+            self.t(
+                "Kurulu VS Code ikon teması bulunamadı. Görünüm menüsünden indirebilirsiniz.",
+                "No installed VS Code icon theme found. You can download it from the View menu.",
+            )
+            .to_string()
+        };
+        self.status_msg = Some((self.icon_theme.is_none(), msg.into()));
+        cx.notify();
+    }
+
+    pub(crate) fn install_icon_theme(&mut self, cx: &mut Context<Self>) {
+        if self.icon_theme_installing {
+            return;
+        }
+        self.icon_theme_installing = true;
+        self.status_msg = Some((
+            false,
+            self.t(
+                "Material Icon Theme indiriliyor ve kuruluyor...",
+                "Downloading and installing Material Icon Theme...",
+            )
+            .into(),
+        ));
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::install_material_icon_theme() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.icon_theme_installing = false;
+                match result {
+                    Ok(theme) => {
+                        let name = theme.theme_name.clone();
+                        this.icon_theme = Some(theme);
+                        this.status_msg = Some((
+                            false,
+                            format!(
+                                "{}: {}",
+                                this.t("İkon teması kuruldu", "Icon theme installed"),
+                                name
+                            )
+                            .into(),
+                        ));
+                    }
+                    Err(err) => {
+                        this.status_msg = Some((
+                            true,
+                            format!(
+                                "{}: {}",
+                                this.t("İkon teması kurulum hatası", "Icon theme install failed"),
+                                err
+                            )
+                            .into(),
+                        ));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn emit_config_changed(&self, cx: &mut Context<Self>) {
@@ -280,63 +366,19 @@ impl CodeEditorView {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(app_icon(22.))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::BOLD)
-                            .child(self.t("zez Kod Editörü", "zez Code Editor")),
-                    )
                     .child(
                         div()
                             .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(muted)
-                            .child(format!("• {}", root_label)),
-                    )
-                    .child(Separator::vertical())
-                    .child(
-                        Button::new("ed-open-folder")
-                            .cursor_pointer()
-                            .outline()
-                            .small()
-                            .icon(IconName::FolderOpen)
-                            .label(self.t("Klasör Aç", "Open Folder"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.prompt_open_folder(window, cx);
-                            })),
+                            .child(root_label),
                     )
                     .when(self.root_dir.is_some(), |el| {
                         el.child(
-                            Button::new("ed-new-file")
-                                .cursor_pointer()
-                                .ghost()
-                                .small()
-                                .icon(IconName::FilePlus)
-                                .label(self.t("Yeni Dosya", "New File"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if let Some(root) = this.root_dir.clone() {
-                                        this.open_new_file_modal(root, window, cx);
-                                    }
-                                })),
-                        )
-                        .child(
-                            Button::new("ed-new-dir")
-                                .cursor_pointer()
-                                .ghost()
-                                .small()
-                                .icon(IconName::FolderPlus)
-                                .label(self.t("Yeni Klasör", "New Folder"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if let Some(root) = this.root_dir.clone() {
-                                        this.open_new_dir_modal(root, window, cx);
-                                    }
-                                })),
-                        )
-                        .child(
                             Button::new("ed-refresh-tree")
                                 .cursor_pointer()
                                 .ghost()
-                                .small()
+                                .xsmall()
                                 .icon(IconName::RefreshCw)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_tree(cx);
@@ -350,37 +392,11 @@ impl CodeEditorView {
                     .flex_wrap()
                     .items_center()
                     .gap_1p5()
-                    .when(self.active_tab.is_some(), |el| {
-                        let is_dirty = self
-                            .active_tab
-                            .and_then(|i| self.tabs.get(i))
-                            .is_some_and(|t| t.dirty);
+                    .when(self.active_tab.is_some() && dirty_count > 0, |el| {
                         el.child(
-                            Button::new("ed-format-btn")
-                                .cursor_pointer()
-                                .ghost()
-                                .small()
-                                .icon(IconName::Sparkles)
-                                .label(self.t("Formatla", "Format"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.format_active_tab(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("ed-goto-btn")
-                                .cursor_pointer()
-                                .ghost()
-                                .small()
-                                .label(self.t("Satıra Git", "Go to Line"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_go_to_line_modal(window, cx);
-                                })),
-                        )
-                        .child(
                             Button::new("ed-save-btn")
                                 .cursor_pointer()
-                                .when(is_dirty, |b| b.primary())
-                                .when(!is_dirty, |b| b.outline())
+                                .primary()
                                 .small()
                                 .icon(IconName::Save)
                                 .label(self.t("Kaydet", "Save"))
@@ -401,6 +417,53 @@ impl CodeEditorView {
                             )
                         })
                     })
+                    .when(self.root_dir.is_some(), |el| {
+                        let active_cfg_name = self
+                            .launch_configs
+                            .get(self.selected_launch_idx)
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| self.t("Yapılandırma", "Config").to_string());
+                        let action_tag = match self.selected_launch_action {
+                            zez::LaunchAction::Run => "Run",
+                            zez::LaunchAction::Build => "Build",
+                            zez::LaunchAction::Test => "Test",
+                        };
+                        let short_cfg: String = if active_cfg_name.chars().count() > 18 {
+                            format!(
+                                "{}… ({}) ▾",
+                                active_cfg_name.chars().take(17).collect::<String>(),
+                                action_tag
+                            )
+                        } else {
+                            format!("{} ({}) ▾", active_cfg_name, action_tag)
+                        };
+                        let run_label = match self.selected_launch_action {
+                            zez::LaunchAction::Run => self.t("▶ Çalıştır", "▶ Run"),
+                            zez::LaunchAction::Build => self.t("▶ Build", "▶ Build"),
+                            zez::LaunchAction::Test => self.t("▶ Test", "▶ Test"),
+                        };
+                        el.child(
+                            Button::new("ed-launch-picker")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .label(short_cfg)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_launch_modal(cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-launch-run")
+                                .cursor_pointer()
+                                .primary()
+                                .small()
+                                .label(run_label)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    let action = this.selected_launch_action;
+                                    this.run_launch_config(None, action, window, cx);
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("ed-toggle-terminal")
                             .cursor_pointer()
@@ -411,66 +474,6 @@ impl CodeEditorView {
                             .label(self.t("Terminal", "Terminal"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_terminal(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-switch-toolkit")
-                            .cursor_pointer()
-                            .outline()
-                            .small()
-                            .icon(IconName::LayoutGrid)
-                            .label(self.t("Araç Kutusu", "Toolkit"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(EditorShellEvent::OpenToolkit);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-switch-launcher")
-                            .cursor_pointer()
-                            .ghost()
-                            .small()
-                            .label(self.t("Ana Ekran", "Home"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(EditorShellEvent::OpenLauncher);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-toggle-lang")
-                            .cursor_pointer()
-                            .ghost()
-                            .small()
-                            .label(self.lang.badge())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.lang = this.lang.toggle();
-                                crate::tray::set_tray_language(this.lang);
-                                let placeholder = this.lang.pick("Dosya ara...", "Search files...");
-                                this.tree_filter.update(cx, |s, cx| {
-                                    s.set_placeholder(placeholder, window, cx);
-                                });
-                                this.emit_config_changed(cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-toggle-theme")
-                            .cursor_pointer()
-                            .ghost()
-                            .small()
-                            .icon(if self.dark_mode {
-                                IconName::Sun
-                            } else {
-                                IconName::Moon
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.dark_mode = !this.dark_mode;
-                                let mode = if this.dark_mode {
-                                    ThemeMode::Dark
-                                } else {
-                                    ThemeMode::Light
-                                };
-                                Theme::change(mode, Some(window), cx);
-                                this.emit_config_changed(cx);
-                                cx.notify();
                             })),
                     ),
             )
@@ -577,12 +580,78 @@ impl CodeEditorView {
                     .min_w_0()
                     .w_full()
                     .overflow_hidden()
-                    .child(
+                    .child({
+                        let state_for_menu = tab.state.clone();
+                        let lang = self.lang;
+                        let is_dirty = tab.dirty;
                         Editor::new(&tab.state)
                             .bordered(false)
                             .text_size(px(self.font_size))
-                            .h(relative(1.0)),
-                    ),
+                            .h(relative(1.0))
+                            .context_menu(move |menu, _, cx| {
+                                use gpui_kit::component::input::{
+                                    Copy as EdCopy, Cut as EdCut, Paste as EdPaste, Redo as EdRedo,
+                                    Search as EdSearch, SelectAll as EdSelectAll, Undo as EdUndo,
+                                };
+                                let caps = state_for_menu.read(cx).context_menu_capabilities();
+                                let enabled = !caps.is_disabled();
+                                let editable = enabled && !caps.is_readonly();
+                                let copyable = caps.is_copyable();
+                                menu.menu_with_disabled(
+                                    lang.pick("Geri Al (Ctrl+Z)", "Undo (Ctrl+Z)"),
+                                    !editable,
+                                    Box::new(EdUndo),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Yinele (Ctrl+Y)", "Redo (Ctrl+Y)"),
+                                    !editable,
+                                    Box::new(EdRedo),
+                                )
+                                .separator()
+                                .menu_with_disabled(
+                                    lang.pick("Kes (Ctrl+X)", "Cut (Ctrl+X)"),
+                                    !(editable && copyable),
+                                    Box::new(EdCut),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Kopyala (Ctrl+C)", "Copy (Ctrl+C)"),
+                                    !copyable,
+                                    Box::new(EdCopy),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Yapıştır (Ctrl+V)", "Paste (Ctrl+V)"),
+                                    !editable,
+                                    Box::new(EdPaste),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Tümünü Seç (Ctrl+A)", "Select All (Ctrl+A)"),
+                                    !enabled,
+                                    Box::new(EdSelectAll),
+                                )
+                                .separator()
+                                .menu_with_disabled(
+                                    lang.pick("Bul... (Ctrl+F)", "Find... (Ctrl+F)"),
+                                    !enabled,
+                                    Box::new(EdSearch),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Satıra Git... (Ctrl+G)", "Go to Line... (Ctrl+G)"),
+                                    !enabled,
+                                    Box::new(GoToEditorLine),
+                                )
+                                .menu_with_disabled(
+                                    lang.pick("Formatla (Alt+Shift+F)", "Format (Alt+Shift+F)"),
+                                    !editable,
+                                    Box::new(FormatEditorFile),
+                                )
+                                .separator()
+                                .menu_with_disabled(
+                                    lang.pick("Kaydet (Ctrl+S)", "Save (Ctrl+S)"),
+                                    !(editable && is_dirty),
+                                    Box::new(SaveEditorFile),
+                                )
+                            })
+                    }),
             )
             .into_any_element()
     }
@@ -1103,6 +1172,7 @@ impl CodeEditorView {
                     )
                     .into_any_element()
             }
+            EditorModal::LaunchConfigs => self.render_launch_modal_body(cx),
             EditorModal::ConfirmDelete { name, is_dir, .. } => div()
                 .flex()
                 .flex_col()
@@ -1316,6 +1386,13 @@ impl Render for CodeEditorView {
             }))
             .on_action(cx.listener(|this, _: &ToggleEditorTerminal, window, cx| {
                 this.toggle_terminal(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RunLaunchConfig, window, cx| {
+                let action = this.selected_launch_action;
+                this.run_launch_config(None, action, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &BuildLaunchConfig, window, cx| {
+                this.run_launch_config(None, zez::LaunchAction::Build, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ClosePalette, _, cx| {
                 if this.modal.is_some() {

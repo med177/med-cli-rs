@@ -217,3 +217,54 @@ fn test_terminal_shells_cd_and_streaming() {
         }
     )));
 }
+
+#[test]
+fn test_vscode_launch_jsonc_and_plans() {
+    use zez::{parse_vscode_launch_json, resolve_launch_plan, strip_jsonc, LaunchAction};
+
+    let go_jsonc = r#"{
+        // Use IntelliSense to learn about possible attributes.
+        /* Block comment with "quote" */
+        "version": "0.2.0",
+        "configurations": [
+            {
+                "name": "Launch Package",
+                "type": "go",
+                "request": "launch",
+                "mode": "auto",
+                "program": "cmd/api/main.go",
+                "args": ["--url", "https://example.com/a//b",],
+            },
+            {
+                "name": "Debug: GUI",
+                "type": "lldb",
+                "request": "launch",
+                "cargo": {
+                    "args": ["build", "-p", "zez-gui"],
+                },
+                "cwd": "${workspaceFolder}",
+            }
+        ],
+    }"#;
+
+    let clean = strip_jsonc(go_jsonc);
+    assert!(!clean.contains("IntelliSense"));
+    assert!(clean.contains("https://example.com/a//b"));
+    let configs = parse_vscode_launch_json(go_jsonc).unwrap();
+    assert_eq!(configs.len(), 2);
+
+    let root = Path::new("D:/demo");
+    let go_run = resolve_launch_plan(&configs[0], LaunchAction::Run, root, None).unwrap();
+    assert_eq!(
+        go_run.command,
+        "go run cmd/api/main.go --url https://example.com/a//b"
+    );
+    let go_build = resolve_launch_plan(&configs[0], LaunchAction::Build, root, None).unwrap();
+    assert_eq!(go_build.command, "go build cmd/api/main.go");
+
+    let cargo_build = resolve_launch_plan(&configs[1], LaunchAction::Build, root, None).unwrap();
+    assert_eq!(cargo_build.command, "cargo build -p zez-gui");
+    let cargo_run = resolve_launch_plan(&configs[1], LaunchAction::Run, root, None).unwrap();
+    assert_eq!(cargo_run.command, "cargo run -p zez-gui");
+    assert_eq!(cargo_run.cwd, root);
+}
