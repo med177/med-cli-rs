@@ -1,5 +1,7 @@
 # med-cli-rs
 
+[English](README.md) | **Türkçe**
+
 **med-cli-rs**, Rust (Edition 2021) ile geliştirilmiş çok amaçlı bir **CLI araç kutusu** ve aynı çekirdek kütüphaneyi paylaşan **`gpui-kit`** tabanlı **masaüstü GUI** uygulamasıdır.
 
 Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en sık kullanılan **59 aracı** tek bir hafif ikili dosyada (`med-cli-rs`) ve modern bir masaüstü arayüzünde (`med-cli-gui`) bir araya getirir.

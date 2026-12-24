@@ -1,6 +1,6 @@
 # med-cli-rs
 
-[Türkçe](README.md) | **English**
+[Türkçe](README.tr.md) | **English**
 
 **med-cli-rs** is a multipurpose **CLI toolkit** written in Rust (Edition 2021) paired with a **`gpui-kit`**-based **desktop GUI** sharing the exact same core library.
 
