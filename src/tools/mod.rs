@@ -10,6 +10,7 @@ pub mod files_more;
 pub mod network;
 pub mod network_extra;
 pub mod network_more;
+pub mod plugins;
 pub mod vector;
 
 use anyhow::Result;

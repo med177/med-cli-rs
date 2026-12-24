@@ -421,3 +421,115 @@ pub fn format_port_proc_report(port: u16, entries: &[PortProcessEntry]) -> Strin
     }
     out
 }
+
+/// Log okuyucu / izleyici (`tail`) ayarları.
+#[derive(Clone, Debug)]
+pub struct TailOptions {
+    pub path: std::path::PathBuf,
+    pub lines: usize,
+    pub filter: Option<String>,
+    pub ignore_case: bool,
+}
+
+fn compile_tail_filter(filter: Option<&str>, ignore_case: bool) -> Result<Option<Regex>> {
+    let Some(pat) = filter.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let final_pat = if ignore_case {
+        format!("(?i){}", pat)
+    } else {
+        pat.to_string()
+    };
+    let re = Regex::new(&final_pat)
+        .map_err(|e| anyhow::anyhow!("Geçersiz log filtresi (regex): {}", e))?;
+    Ok(Some(re))
+}
+
+/// Dosyanın son `lines` satırını okur ve varsa regex/metin filtresini uygular.
+pub fn run_tail_snapshot(opts: &TailOptions) -> Result<String> {
+    if !opts.path.exists() {
+        bail!("Log dosyası bulunamadı: {}", opts.path.display());
+    }
+    let content = fs::read_to_string(&opts.path)
+        .with_context(|| format!("Log dosyası okunamadı: {}", opts.path.display()))?;
+    let re = compile_tail_filter(opts.filter.as_deref(), opts.ignore_case)?;
+    let limit = opts.lines.clamp(1, 5000);
+
+    let all_lines: Vec<(usize, &str)> = content.lines().enumerate().collect();
+    let matched: Vec<(usize, &str)> = all_lines
+        .into_iter()
+        .filter(|(_, line)| re.as_ref().is_none_or(|r| r.is_match(line)))
+        .collect();
+    let start = matched.len().saturating_sub(limit);
+    let slice = &matched[start..];
+
+    if slice.is_empty() {
+        return Ok(format!(
+            "Eşleşen log satırı bulunamadı ({}).",
+            opts.path.display()
+        ));
+    }
+
+    let mut out = format!(
+        "Log: {} (gösterilen: {} / eşleşen: {})\n\n",
+        opts.path.display(),
+        slice.len(),
+        matched.len()
+    );
+    for (idx, line) in slice {
+        out.push_str(&format!("[L{}] {}\n", idx + 1, line));
+    }
+    Ok(out)
+}
+
+/// Dosyaya yeni eklenen satırları yoklayarak canlı izler (`tail -f`).
+/// `max_events == 0` ise Ctrl+C gelene kadar sürer.
+pub fn run_tail_follow<F>(
+    opts: &TailOptions,
+    interval_ms: u64,
+    max_events: usize,
+    mut on_line: F,
+) -> Result<usize>
+where
+    F: FnMut(&str),
+{
+    use std::io::{Read, Seek, SeekFrom};
+    if !opts.path.exists() {
+        bail!("Log dosyası bulunamadı: {}", opts.path.display());
+    }
+    let re = compile_tail_filter(opts.filter.as_deref(), opts.ignore_case)?;
+    let mut offset = fs::metadata(&opts.path)?.len();
+    let mut events = 0usize;
+    let sleep_dur = std::time::Duration::from_millis(interval_ms.clamp(100, 10_000));
+
+    loop {
+        std::thread::sleep(sleep_dur);
+        let Ok(meta) = fs::metadata(&opts.path) else {
+            continue;
+        };
+        let len = meta.len();
+        if len < offset {
+            // Dosya küçüldü / rotate edildi
+            offset = 0;
+        }
+        if len > offset {
+            if let Ok(mut file) = fs::File::open(&opts.path) {
+                if file.seek(SeekFrom::Start(offset)).is_ok() {
+                    let mut buf = String::new();
+                    if file.read_to_string(&mut buf).is_ok() {
+                        offset = len;
+                        for line in buf.lines() {
+                            if re.as_ref().is_none_or(|r| r.is_match(line)) {
+                                on_line(line);
+                                events += 1;
+                                if max_events > 0 && events >= max_events {
+                                    return Ok(events);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

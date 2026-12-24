@@ -383,6 +383,21 @@ impl MedCliApp {
                 q(&self.secrets_path.read(cx).value()),
                 self.secrets_max.read(cx).value().trim()
             ),
+            Page::Tail => {
+                let mut cmd = format!(
+                    "med-cli-rs tail {} -n {}",
+                    q(&self.tail_file.read(cx).value()),
+                    self.tail_lines.read(cx).value().trim()
+                );
+                let f = self.tail_filter.read(cx).value();
+                if !f.trim().is_empty() {
+                    cmd.push_str(&format!(" --filter {}", q(&f)));
+                }
+                if self.tail_ignore_case {
+                    cmd.push_str(" -i");
+                }
+                cmd
+            }
         }
     }
 }

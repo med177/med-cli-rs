@@ -443,6 +443,10 @@ pub(crate) struct MedCliApp {
     pub(crate) pp_kill_pid: Entity<InputState>,
     pub(crate) secrets_path: Entity<InputState>,
     pub(crate) secrets_max: Entity<InputState>,
+    pub(crate) tail_file: Entity<InputState>,
+    pub(crate) tail_lines: Entity<InputState>,
+    pub(crate) tail_filter: Entity<InputState>,
+    pub(crate) tail_ignore_case: bool,
 
     // Çıktı ve çalışma durumu
     pub(crate) is_running: bool,
@@ -754,6 +758,10 @@ impl MedCliApp {
             pp_kill_pid: inp("Opsiyonel PID", "", window, cx),
             secrets_path: inp(".", ".", window, cx),
             secrets_max: inp("100", "100", window, cx),
+            tail_file: inp("app.log", "", window, cx),
+            tail_lines: inp("100", "100", window, cx),
+            tail_filter: inp("ERROR|WARN", "", window, cx),
+            tail_ignore_case: true,
 
             is_running: false,
             last_status: None,
@@ -768,8 +776,8 @@ impl MedCliApp {
         if lang == Lang::En {
             app.apply_language_placeholders(lang, window, cx);
             window.set_window_title(lang.pick(
-                "med-cli-rs — 64 Araçlı Masaüstü Kutusu",
-                "med-cli-rs — 64-Tool Desktop Kit",
+                "med-cli-rs — 65 Araçlı Masaüstü Kutusu",
+                "med-cli-rs — 65-Tool Desktop Kit",
             ));
         }
         if matches!(
@@ -1180,6 +1188,7 @@ impl MedCliApp {
             Page::Cert => set_input(&self.cert_file, path_str.clone(), window, cx),
             Page::Env => set_input(&self.env_file, path_str.clone(), window, cx),
             Page::Secrets => set_input(&self.secrets_path, path_str.clone(), window, cx),
+            Page::Tail => set_input(&self.tail_file, path_str.clone(), window, cx),
             Page::Json => handled = load_text(&self.json_input, first, window, cx),
             Page::Format => handled = load_text(&self.format_input, first, window, cx),
             Page::Jq => handled = load_text(&self.jq_input, first, window, cx),
@@ -1386,8 +1395,8 @@ impl MedCliApp {
         self.lang = lang;
         self.apply_language_placeholders(lang, window, cx);
         let win_title = lang.pick(
-            "med-cli-rs — 64 Araçlı Masaüstü Kutusu",
-            "med-cli-rs — 64-Tool Desktop Kit",
+            "med-cli-rs — 65 Araçlı Masaüstü Kutusu",
+            "med-cli-rs — 65-Tool Desktop Kit",
         );
         window.set_window_title(win_title);
         self.persist_config();
@@ -1660,8 +1669,8 @@ impl MedCliApp {
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
                                             .child(self.t(
-                                                "64 Araçlı Masaüstü Kutusu",
-                                                "64-Tool Desktop Kit",
+                                                "65 Araçlı Masaüstü Kutusu",
+                                                "65-Tool Desktop Kit",
                                             )),
                                     ),
                             )
@@ -2908,6 +2917,7 @@ impl Render for MedCliApp {
             Page::Clean => self.render_clean_form(cx).into_any_element(),
             Page::Clip => self.render_clip_form(cx).into_any_element(),
             Page::Secrets => self.render_secrets_form(cx),
+            Page::Tail => self.render_tail_form(cx),
             Page::Json => self.render_json_form(cx).into_any_element(),
             Page::Encode => self.render_encode_form(cx).into_any_element(),
             Page::Jwt => self.render_jwt_form(cx).into_any_element(),
@@ -3105,7 +3115,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(480.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("med-cli-rs — 64 Araçlı Masaüstü Kutusu".into()),
+                    title: Some("med-cli-rs — 65 Araçlı Masaüstü Kutusu".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

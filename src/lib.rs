@@ -55,7 +55,13 @@ pub use tools::network_more::{
 };
 pub use tools::extras::{
     format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,
-    run_secrets_scan, PortProcessEntry, SecretFinding, SecretScanReport,
+    run_secrets_scan, run_tail_follow, run_tail_snapshot, PortProcessEntry, SecretFinding,
+    SecretScanReport, TailOptions,
+};
+pub use tools::plugins::{
+    create_sample_plugin, default_plugins_dir, discover_plugins, discover_plugins_in_dir,
+    find_plugin, format_plugins_list, load_plugin_manifest, plugin_search_dirs, run_plugin,
+    LoadedPlugin, PluginManifest, PluginParam, PluginRunResult,
 };
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
@@ -852,6 +858,46 @@ mod tests {
         assert!(report.findings.iter().all(|x| !x.masked_match.contains("super_secret_prod_987654")));
         let formatted = format_secrets_report(&report);
         assert!(formatted.contains("AWS Access Key"));
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn tail_snapshot_reads_last_lines_and_filters() -> Result<()> {
+        let temp_root = unique_temp_dir("tail");
+        fs::create_dir_all(&temp_root)?;
+        let log_file = temp_root.join("app.log");
+        fs::write(
+            &log_file,
+            "INFO start\nWARN slow query\nERROR disk full\nINFO ok\nerror timeout\n",
+        )?;
+        let out = run_tail_snapshot(&TailOptions {
+            path: log_file,
+            lines: 10,
+            filter: Some("error".to_string()),
+            ignore_case: true,
+        })?;
+        assert!(out.contains("[L3] ERROR disk full"));
+        assert!(out.contains("[L5] error timeout"));
+        assert!(!out.contains("INFO start"));
+        fs::remove_dir_all(&temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn plugin_manifest_discovery_and_sample() -> Result<()> {
+        let temp_root = unique_temp_dir("plugins");
+        fs::create_dir_all(&temp_root)?;
+        let sample_dir = create_sample_plugin(&temp_root)?;
+        assert!(sample_dir.join("plugin.json").is_file());
+
+        let mut map = std::collections::BTreeMap::new();
+        discover_plugins_in_dir(&temp_root, &mut map);
+        assert!(map.contains_key("hello-plugin"));
+        let p = &map["hello-plugin"];
+        assert_eq!(p.manifest.version, "1.0.0");
+        assert!(!p.manifest.params.is_empty());
+
         fs::remove_dir_all(&temp_root)?;
         Ok(())
     }

@@ -18,7 +18,9 @@ use med_cli_rs::{
     run_pbkdf2_sha256_hex, run_ping_with_callback, run_port_check, run_port_proc_find, run_probe,
     run_ps, run_qr,
     run_regex_test, run_request, run_search, run_secrets_scan, run_semver_compare, run_serve,
-    run_split_file,
+    run_split_file, run_tail_follow, run_tail_snapshot,
+    create_sample_plugin, default_plugins_dir, discover_plugins, find_plugin,
+    format_plugins_list, run_plugin,
     run_sql_format, run_subnet, run_sysinfo, run_text_tool, run_time_from_datetime,
     run_time_from_timestamp, run_time_now, run_tls_check, run_unit_convert, run_url_parse,
     run_watch_polling, run_whois, run_ws_send, chunk_text_structured, embed_texts,
@@ -30,7 +32,7 @@ use med_cli_rs::{
     qdrant_search_text, qdrant_upsert_points, rag_ask, ArchiveAction, ChatConfig, DataFormat,
     DnsRecordType, EmbeddingConfig, EncodeAction, EncodeKind, EolMode, EscapeKind, HashAlgorithm,
     HttpMethod, JsonAction, MockKind, PasswordOptions, QdrantConfig, RenameOptions, SearchOptions,
-    TextAction, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
+    TailOptions, TextAction, VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
     DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 use std::path::PathBuf;
@@ -429,6 +431,25 @@ enum Commands {
         apply: bool,
         #[clap(long)]
         json: bool,
+    },
+    Tail {
+        file: String,
+        #[clap(short = 'n', long, default_value = "50")]
+        lines: usize,
+        #[clap(short, long)]
+        filter: Option<String>,
+        #[clap(short = 'i', long)]
+        ignore_case: bool,
+        #[clap(short = 'f', long)]
+        follow: bool,
+        #[clap(long, default_value = "500")]
+        interval_ms: u64,
+        #[clap(long, default_value = "0")]
+        max_events: usize,
+    },
+    Plugin {
+        #[command(subcommand)]
+        action: PluginAction,
     },
     Completions {
         shell: Shell,
@@ -1067,6 +1088,62 @@ async fn dispatch_cli(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Commands::Tail {
+            file,
+            lines,
+            filter,
+            ignore_case,
+            follow,
+            interval_ms,
+            max_events,
+        } => {
+            let opts = TailOptions {
+                path: PathBuf::from(file),
+                lines,
+                filter,
+                ignore_case,
+            };
+            print!("{}", run_tail_snapshot(&opts)?);
+            if follow {
+                run_tail_follow(&opts, interval_ms, max_events, |line| {
+                    println!("{}", line);
+                })?;
+            }
+        }
+        Commands::Plugin { action } => match action {
+            PluginAction::List => {
+                let plugins = discover_plugins();
+                println!("{}", format_plugins_list(&plugins));
+            }
+            PluginAction::Dir => {
+                println!("{}", default_plugins_dir().display());
+            }
+            PluginAction::Info { id } => {
+                let plugin = find_plugin(&id)?;
+                println!("{}", format_vector_pretty(&plugin.manifest)?);
+            }
+            PluginAction::InitSample => {
+                let dir = create_sample_plugin(&default_plugins_dir())?;
+                println!("Örnek eklenti oluşturuldu: {}", dir.display());
+            }
+            PluginAction::Run { id, args } => {
+                let plugin = find_plugin(&id)?;
+                let res = run_plugin(&plugin, &args)?;
+                if !res.stdout.is_empty() {
+                    print!("{}", res.stdout);
+                }
+                if !res.stderr.is_empty() {
+                    eprint!("{}", res.stderr);
+                }
+                if res.exit_code != 0 {
+                    anyhow::bail!(
+                        "Eklenti hata koduyla sonlandı: {} ({} ms)",
+                        res.exit_code,
+                        res.elapsed_ms
+                    );
+                }
+            }
+        },
         Commands::Completions { shell } => {
             let mut cmd = Cli::command();
             generate(shell, &mut cmd, "med-cli-rs", &mut std::io::stdout());

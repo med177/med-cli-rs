@@ -41,6 +41,7 @@ pub enum Page {
     Clean,
     Clip,
     Secrets,
+    Tail,
     // Geliştirici Araçları (26)
     Json,
     Encode,
@@ -96,7 +97,7 @@ impl Page {
         Page::PortProc,
     ];
 
-    pub const FILE_PAGES: [Page; 17] = [
+    pub const FILE_PAGES: [Page; 18] = [
         Page::Copy,
         Page::Hash,
         Page::Search,
@@ -114,6 +115,7 @@ impl Page {
         Page::Clean,
         Page::Clip,
         Page::Secrets,
+        Page::Tail,
     ];
 
     pub const DEVTOOLS_PAGES: [Page; 26] = [
@@ -202,6 +204,7 @@ impl Page {
             Page::Clean => "clean",
             Page::Clip => "clip",
             Page::Secrets => "secrets",
+            Page::Tail => "tail",
             Page::Json => "json",
             Page::Encode => "encode",
             Page::Jwt => "jwt",
@@ -294,6 +297,7 @@ impl Page {
             Page::Clean => "Artifact Cleaner",
             Page::Clip => "Clipboard",
             Page::Secrets => "Secret Scanner",
+            Page::Tail => "Log Tail & Filter",
             Page::Json => "JSON Tools",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Decoder",
@@ -366,6 +370,7 @@ impl Page {
             Page::Clean => "Clean Artifacts",
             Page::Clip => "Clipboard",
             Page::Secrets => "Secret Scanner",
+            Page::Tail => "Log Tail",
             Page::Json => "JSON",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Decoder",
@@ -438,6 +443,7 @@ impl Page {
             Page::Clean => "Scan or remove project artifacts like node_modules, target, and dist.",
             Page::Clip => "Read from or write text to the system clipboard.",
             Page::Secrets => "Scan files or folders for leaked API keys, tokens, private keys, or hardcoded secrets (masked output).",
+            Page::Tail => "Read the last N lines of a log file with optional regex/level filtering (ERROR, WARN).",
             Page::Json => "Format, minify, or validate JSON data.",
             Page::Encode => "Encode or decode Base64, Base64URL, or URL text.",
             Page::Jwt => "Decode JWT header, payload, and timestamps locally.",
@@ -510,6 +516,7 @@ impl Page {
             Page::Clean => "Clean Report",
             Page::Clip => "Clipboard Content",
             Page::Secrets => "Secret Scan Report",
+            Page::Tail => "Log Output",
             Page::Json => "JSON Output",
             Page::Encode => "Converted Text",
             Page::Jwt => "Decoded JWT",
@@ -600,6 +607,7 @@ impl Page {
             Page::Clean => "Proje Artık Temizleyici",
             Page::Clip => "Pano (Clipboard)",
             Page::Secrets => "Gizli Bilgi Tarayıcı",
+            Page::Tail => "Log İzleyici (tail)",
             Page::Json => "JSON Araçları",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Çözücü",
@@ -669,6 +677,7 @@ impl Page {
             Page::Clean => "Artık Temizle",
             Page::Clip => "Pano",
             Page::Secrets => "Secret Tarayıcı",
+            Page::Tail => "Log İzleyici",
             Page::Json => "JSON",
             Page::Encode => "Encode / Decode",
             Page::Jwt => "JWT Çözücü",
@@ -739,6 +748,7 @@ impl Page {
             Page::Clean => IconName::Archive,
             Page::Clip => IconName::ClipboardCopy,
             Page::Secrets => IconName::ShieldAlert,
+            Page::Tail => IconName::ScrollText,
             Page::Json => IconName::Braces,
             Page::Encode => IconName::Binary,
             Page::Jwt => IconName::KeyRound,
@@ -808,6 +818,7 @@ impl Page {
             Page::Clean => "Projelerdeki node_modules, target, dist gibi artık klasörleri tarayın veya temizleyin.",
             Page::Clip => "Sistem panosundaki metni okuyun veya yeni metin yazın.",
             Page::Secrets => "Dosya veya klasörlerde unutulmuş API anahtarı, token, private key veya parolaları maskeli olarak tarayın.",
+            Page::Tail => "Log dosyasının son N satırını okuyun ve isteğe bağlı regex/seviye filtresi (ERROR, WARN) uygulayın.",
             Page::Json => "JSON verisini formatlayın, küçültün (minify) veya doğrulayın.",
             Page::Encode => "Metinleri Base64, Base64URL veya URL biçiminde kodlayın/çözün.",
             Page::Jwt => "JWT token'ın header, payload ve zaman bilgilerini yerel olarak inceleyin.",
@@ -877,6 +888,7 @@ impl Page {
             Page::Clean => "Temizlik Raporu",
             Page::Clip => "Pano İçeriği",
             Page::Secrets => "Secret Tarama Raporu",
+            Page::Tail => "Log Çıktısı",
             Page::Json => "JSON Çıktısı",
             Page::Encode => "Dönüştürülmüş Metin",
             Page::Jwt => "Çözümlenmiş JWT",
