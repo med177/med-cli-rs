@@ -1,6 +1,6 @@
 # Vektör DB & RAG
 
-**Kaynaklar:** `src/tools/{vector,vector_roadmap}.rs` | **CLI:** `src/cli/vector.rs` | **GUI:** `forms_vector.rs`, `forms_roadmap.rs` (4 sayfa: Chat, Ingest, Manage, Local RAG).
+**Kaynaklar:** `src/tools/{vector,vector_roadmap}.rs` | **CLI:** `src/cli/vector.rs` | **GUI:** `forms_vector.rs`, `forms_vector_chat.rs`, `forms_vector_ingest.rs`, `forms_roadmap.rs` (4 sayfa: Chat, Ingest, Manage, Local RAG).
 
 ## Qdrant Backend
 - Koleksiyon & nokta yönetimi: `collections`, `info`, `create`, `delete-collection`, `upsert`, `get`, `scroll`, `delete-points`.

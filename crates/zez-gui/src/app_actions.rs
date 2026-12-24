@@ -713,10 +713,11 @@ impl MedCliApp {
         self.lang = lang;
         self.apply_language_placeholders(lang, window, cx);
         let win_title = lang.pick(
-            "zez — 65 Araçlı Masaüstü Kutusu",
-            "zez — 65-Tool Desktop Kit",
+            "zez — 87 Araçlı Masaüstü Kutusu",
+            "zez — 87-Tool Desktop Kit",
         );
         window.set_window_title(win_title);
+        crate::tray::set_tray_language(lang);
         self.persist_config();
         cx.notify();
     }

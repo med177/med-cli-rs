@@ -30,5 +30,9 @@ jobs:
       - name: Birim ve entegrasyon testleri
         run: cargo test -p zez
 
+      - name: Wiki kırık link kontrolü
+        run: |
+          python3 -c "import pathlib, re; root=pathlib.Path('.'); files=list((root/'wiki').rglob('*.md'))+[root/'AGENTS.md']; broken=[(str(f),t) for f in files for t in re.findall(r'\]\(([^)#]+\.md)\)', f.read_text(encoding='utf-8')) if not t.startswith('http') and not (f.parent/t).exists()]; print('Checked', len(files), 'files, broken:', len(broken), broken); assert not broken"
+
       - name: Workspace kontrolü
         run: cargo check --workspace

@@ -1,3 +1,6 @@
+//! Vektör DB ortak yardımcıları, yönetim sekmesi ve sayfa giriş noktaları.
+
+#[allow(unused_imports)]
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -13,6 +16,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
+#[allow(unused_imports)]
 use zez::{
     chunk_text_structured, embed_texts, estimate_chunk_stats, format_chunks_jsonl,
     format_vector_json, format_vector_pretty, list_openai_models, normalize_markdown_display,
@@ -24,10 +28,11 @@ use zez::{
     ChatMessage, EmbeddingConfig, QdrantConfig, VectorDistance,
 };
 
+#[allow(unused_imports)]
 use crate::{page::Page, MedCliApp, RagChatTurn};
 
 impl MedCliApp {
-    fn qdrant_config_from_ui(&self, cx: &App) -> QdrantConfig {
+    pub(crate) fn qdrant_config_from_ui(&self, cx: &App) -> QdrantConfig {
         let url = self.vec_qdrant_url.read(cx).value().to_string();
         let key = self.vec_qdrant_key.read(cx).value().to_string();
         let key_opt = if key.trim().is_empty() {
@@ -38,7 +43,7 @@ impl MedCliApp {
         QdrantConfig::new(url, key_opt)
     }
 
-    fn embedding_config_from_ui(&self, cx: &App) -> anyhow::Result<EmbeddingConfig> {
+    pub(crate) fn embedding_config_from_ui(&self, cx: &App) -> anyhow::Result<EmbeddingConfig> {
         let url = self.vec_embed_url.read(cx).value().to_string();
         let model = self.vec_embed_model.read(cx).value().to_string();
         let key = self.vec_embed_key.read(cx).value().to_string();
@@ -50,7 +55,7 @@ impl MedCliApp {
         EmbeddingConfig::new(url, model, key_opt)
     }
 
-    fn chat_config_from_ui(&self, cx: &App) -> anyhow::Result<ChatConfig> {
+    pub(crate) fn chat_config_from_ui(&self, cx: &App) -> anyhow::Result<ChatConfig> {
         let url = self.vec_chat_url.read(cx).value().to_string();
         let model = self.vec_chat_model.read(cx).value().to_string();
         let key = self.vec_chat_key.read(cx).value().to_string();
@@ -62,7 +67,7 @@ impl MedCliApp {
         ChatConfig::new(url, model, key_opt)
     }
 
-    fn run_async_vector_task<F>(
+    pub(crate) fn run_async_vector_task<F>(
         &mut self,
         running_label: &'static str,
         ok_label: &'static str,
@@ -105,7 +110,7 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    fn vec_btn(
+    pub(crate) fn vec_btn(
         &self,
         id: impl Into<SharedString>,
         label: impl Into<SharedString>,
@@ -133,7 +138,7 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    fn render_vector_guide_card(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_vector_guide_card(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.vec_show_guide {
             return div()
                 .flex()
@@ -399,7 +404,7 @@ impl MedCliApp {
 
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn render_string_dropdown(
+    pub(crate) fn render_string_dropdown(
         &self,
         id: &'static str,
         label: &'static str,
@@ -471,7 +476,7 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    fn render_vector_source_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn render_vector_source_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.vec_sources.is_empty() {
             return None;
         }
@@ -524,569 +529,8 @@ impl MedCliApp {
     }
 
     #[inline(never)]
-    fn render_chat_bubble(
-        &self,
-        turn_idx: usize,
-        turn: &RagChatTurn,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let is_dark = self.dark_mode;
-        let bg = if turn.is_user {
-            if is_dark {
-                hsla(0.58, 0.45, 0.22, 1.0)
-            } else {
-                hsla(0.58, 0.65, 0.92, 1.0)
-            }
-        } else if is_dark {
-            hsla(0.0, 0.0, 0.16, 1.0)
-        } else {
-            hsla(0.0, 0.0, 0.96, 1.0)
-        };
 
-        let header_text = if turn.is_user {
-            "Sen".to_string()
-        } else {
-            let mut h = "AI".to_string();
-            if let Some(ref m) = turn.model {
-                h.push_str(&format!(" ({})", m));
-            }
-            if let Some(ms) = turn.elapsed_ms {
-                h.push_str(&format!(" • {} ms", ms));
-            }
-            if !turn.hits.is_empty() {
-                h.push_str(&format!(" • {} kaynak", turn.hits.len()));
-            }
-            h
-        };
-
-        let mut source_cards: Vec<AnyElement> = Vec::with_capacity(turn.hits.len());
-        for hit in &turn.hits {
-            let heading = hit
-                .heading
-                .as_deref()
-                .map(|s| format!(" | {}", s))
-                .unwrap_or_default();
-            let preview: String = hit.text.chars().take(120).collect();
-            let suffix = if hit.text.chars().count() > 120 {
-                "..."
-            } else {
-                ""
-            };
-            source_cards.push(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!(
-                        "[Kaynak {}] {} • skor: {:.3}{}\n{}{}",
-                        hit.rank, hit.source, hit.score, heading, preview, suffix
-                    ))
-                    .into_any_element(),
-            );
-        }
-
-        div()
-            .flex_none()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .p_3()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(bg)
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(header_text),
-            )
-            .child(if turn.is_user {
-                div()
-                    .w_full()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(turn.text.clone())
-                    .into_any_element()
-            } else {
-                div()
-                    .w_full()
-                    .text_sm()
-                    .child(
-                        TextView::markdown(
-                            SharedString::from(format!("vec-chat-md-{}", turn_idx)),
-                            normalize_markdown_display(&turn.text),
-                        )
-                        .selectable(true),
-                    )
-                    .into_any_element()
-            })
-            .when(!source_cards.is_empty(), |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .pt_1()
-                        .children(source_cards),
-                )
-            })
-            .into_any_element()
-    }
-
-    #[inline(never)]
-    fn render_vector_chat_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let cur_col = self.vec_collection.read(cx).value().trim().to_string();
-        let cur_model = self.vec_chat_model.read(cx).value().trim().to_string();
-        let cols = self.vec_available_collections.clone();
-        let models = self.vec_available_models.clone();
-
-        let col_dd = self.render_string_dropdown(
-            "vec-col-dd",
-            self.t("Koleksiyon", "Collection"),
-            cur_col,
-            cols,
-            self.t(
-                "Önce 'Koleksiyonları Yenile' tıklayın",
-                "Click 'Refresh Collections' first",
-            ),
-            |this, val, window, cx| {
-                this.vec_collection.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
-                this.vec_source_filter = None;
-            },
-            cx,
-        );
-        let model_dd = self.render_string_dropdown(
-            "vec-chat-model-dd",
-            self.t("Sohbet Modeli", "Chat Model"),
-            cur_model,
-            models,
-            self.t(
-                "Önce 'Modelleri Yenile' tıklayın",
-                "Click 'Refresh Models' first",
-            ),
-            |this, val, window, cx| {
-                this.vec_chat_model.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
-            },
-            cx,
-        );
-
-        let top_row = div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap_3()
-            .child(div().w(px(150.)).child(col_dd))
-            .child(div().w(px(210.)).child(model_dd))
-            .child(div().w(px(72.)).child(self.form_field(
-                "Top-K",
-                Input::new(&self.vec_limit),
-                cx,
-            )))
-            .child(div().w(px(86.)).child(self.form_field(
-                self.t("Min Skor", "Min Score"),
-                Input::new(&self.vec_min_score),
-                cx,
-            )));
-
-        let refresh_row = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .child(self.vec_btn(
-                "vec-refresh-cols",
-                self.t("Koleksiyonları Yenile", "Refresh Collections"),
-                false,
-                Self::action_vec_refresh_collections,
-                cx,
-            ))
-            .child(self.vec_btn(
-                "vec-refresh-models",
-                self.t("Modelleri Yenile (Ollama)", "Refresh Models (Ollama)"),
-                false,
-                Self::action_vec_refresh_models,
-                cx,
-            ))
-            .child(self.vec_btn(
-                "vec-refresh-sources",
-                self.t("Kaynakları Yenile", "Refresh Sources"),
-                false,
-                Self::action_vec_refresh_sources,
-                cx,
-            ));
-
-        let bubbles: Vec<AnyElement> = if self.vec_chat_history.is_empty() {
-            vec![div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .p_3()
-                .child(self.t(
-                    "Henüz sohbet mesajı yok. Bir soru yazıp 'Gönder (RAG Sor)' ile seçili Qdrant koleksiyonundaki kaynakları kullanarak yerel/uzak AI modelden kaynak atıflı yanıt alabilirsiniz.",
-                    "No chat messages yet. Type a question and click 'Send (RAG Ask)' to query your selected Qdrant collection and get cited answers from your local/remote AI model.",
-                ))
-                .into_any_element()]
-        } else {
-            self.vec_chat_history
-                .iter()
-                .enumerate()
-                .map(|(i, t)| self.render_chat_bubble(i, t, cx))
-                .collect()
-        };
-
-        let chat_box = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2()
-            .h(px(320.))
-            .overflow_y_scrollbar()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .children(bubbles);
-
-        let action_row = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .child(self.vec_btn(
-                "vec-rag-send",
-                if self.is_running {
-                    self.t("Yanıt bekleniyor...", "Waiting for reply...")
-                } else {
-                    self.t("Gönder (RAG Sor)", "Send (RAG Ask)")
-                },
-                true,
-                Self::action_vec_rag_ask,
-                cx,
-            ))
-            .child(self.vec_btn(
-                "vec-rag-context",
-                self.t("Bağlamı Hazırla (Prompt)", "Build Context (Prompt)"),
-                false,
-                Self::action_vec_rag_context_only,
-                cx,
-            ))
-            .child(self.vec_btn(
-                "vec-copy-context",
-                self.t("Son Bağlamı Kopyala", "Copy Last Context"),
-                false,
-                Self::action_vec_copy_last_context,
-                cx,
-            ))
-            .child(self.vec_btn(
-                "vec-clear-chat",
-                self.t("Sohbeti Temizle", "Clear Chat"),
-                false,
-                Self::action_vec_clear_chat,
-                cx,
-            ));
-
-        let mut rows: Vec<AnyElement> =
-            vec![top_row.into_any_element(), refresh_row.into_any_element()];
-        if let Some(s) = self.render_vector_source_chips(cx) {
-            rows.push(s);
-        }
-        rows.push(chat_box.into_any_element());
-        rows.push(
-            self.form_field(
-                self.t(
-                    "Soru (seçili kaynaklarla AI'ye sor)",
-                    "Question (ask AI using selected sources)",
-                ),
-                Textarea::new(&self.vec_question).h(px(76.)),
-                cx,
-            )
-            .into_any_element(),
-        );
-        rows.push(action_row.into_any_element());
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .children(rows)
-            .into_any_element()
-    }
-
-    #[inline(never)]
-    fn render_vector_distance_btn(
-        &self,
-        dist: VectorDistance,
-        id: &'static str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let active = self.vec_distance == dist;
-        let btn = Button::new(id)
-            .cursor_pointer()
-            .small()
-            .label(dist.as_str())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.vec_distance = dist;
-                cx.notify();
-            }));
-        if active {
-            btn.primary().into_any_element()
-        } else {
-            btn.outline().into_any_element()
-        }
-    }
-
-    #[inline(never)]
-    fn render_vector_ingest_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let cur_embed = self.vec_embed_model.read(cx).value().trim().to_string();
-        let embed_models = self.vec_available_models.clone();
-        let embed_dd = self.render_string_dropdown(
-            "vec-embed-model-dd",
-            "Embedding Model",
-            cur_embed,
-            embed_models,
-            "Modelleri Yenile (Ollama)",
-            |this, val, window, cx| {
-                this.vec_embed_model.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
-            },
-            cx,
-        );
-        let conn_row = div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(220.))
-                    .max_w(px(340.))
-                    .child(self.form_field("Qdrant URL", Input::new(&self.vec_qdrant_url), cx)),
-            )
-            .child(div().w(px(140.)).child(self.form_field(
-                self.t("Koleksiyon", "Collection"),
-                Input::new(&self.vec_collection),
-                cx,
-            )))
-            .child(div().w(px(185.)).child(embed_dd))
-            .child(self.vec_btn(
-                "vec-ingest-refresh-models",
-                self.t("Modelleri Yenile", "Refresh Models"),
-                false,
-                Self::action_vec_refresh_models,
-                cx,
-            ));
-
-        let url_row = div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap_3()
-            .child(div().flex_1().min_w(px(280.)).child(self.form_field(
-                "Embedding URL",
-                Input::new(&self.vec_embed_url),
-                cx,
-            )))
-            .child(div().flex_1().min_w(px(280.)).child(self.form_field(
-                "Chat URL",
-                Input::new(&self.vec_chat_url),
-                cx,
-            )));
-
-        let key_row = div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(260.))
-                    .child(self.form_field("Qdrant API Key", Input::new(&self.vec_qdrant_key), cx)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(260.))
-                    .child(self.form_field("Embedding Key", Input::new(&self.vec_embed_key), cx)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(260.))
-                    .child(self.form_field("Chat API Key", Input::new(&self.vec_chat_key), cx)),
-            );
-
-        let dist_buttons = vec![
-            self.render_vector_distance_btn(VectorDistance::Cosine, "vec-dist-cosine", cx),
-            self.render_vector_distance_btn(VectorDistance::Dot, "vec-dist-dot", cx),
-            self.render_vector_distance_btn(VectorDistance::Euclid, "vec-dist-euclid", cx),
-        ];
-        let params_row = div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap_3()
-            .child(div().w(px(96.)).child(self.form_field(
-                "Chunk Size",
-                Input::new(&self.vec_chunk_size),
-                cx,
-            )))
-            .child(div().w(px(86.)).child(self.form_field(
-                "Overlap",
-                Input::new(&self.vec_overlap),
-                cx,
-            )))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(Label::new(self.t("Mesafe", "Distance")).text_sm())
-                    .child(div().flex().gap_1().children(dist_buttons)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pb_1()
-                    .child(
-                        Switch::new("vec-replace-src")
-                            .cursor_pointer()
-                            .checked(self.vec_replace_source)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.vec_replace_source = *checked;
-                                this.snapshot_and_persist_vector_settings(cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Label::new(self.t("Eski kaynağı güncelle", "Replace existing source"))
-                            .text_xs(),
-                    ),
-            );
-
-        let dir_row = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(
-                Label::new(self.t(
-                    "Toplu Klasör İndeksleme (target, node_modules, .git atlanır)",
-                    "Batch Folder Indexing (skips target, node_modules, .git)",
-                ))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(self.path_field(
-                "pick-vec-ingest-dir",
-                self.t("Klasör Yolu", "Folder Path"),
-                &self.vec_ingest_dir,
-                true,
-                cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap_2()
-                    .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                        self.t("Uzantılar (virgülle)", "Extensions (comma-separated)"),
-                        Input::new(&self.vec_extensions),
-                        cx,
-                    )))
-                    .child(self.vec_btn(
-                        "vec-ingest-dir",
-                        self.t("Klasörü İndeksle", "Index Folder"),
-                        true,
-                        Self::action_vec_ingest_dir,
-                        cx,
-                    )),
-            );
-
-        let single_row = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.form_field(
-                self.t(
-                    "Kaynak Adı (ör. mimari.md — güncelleme/filtre için)",
-                    "Source Name (e.g. architecture.md — for updates/filtering)",
-                ),
-                Input::new(&self.vec_ids),
-                cx,
-            ))
-            .child(self.textarea_with_file(
-                "load-vec-input",
-                self.t("Metin (veya dosya yükle)", "Text (or load from file)"),
-                &self.vec_input,
-                px(130.),
-                cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(self.vec_btn(
-                        "vec-chunk",
-                        self.t("Chunk Önizle (Çevrimdışı)", "Preview Chunks (Offline)"),
-                        false,
-                        Self::action_vec_chunk,
-                        cx,
-                    ))
-                    .child(self.vec_btn(
-                        "vec-ingest",
-                        self.t("Metni Yükle (Ingest)", "Ingest Text"),
-                        true,
-                        Self::action_vec_ingest,
-                        cx,
-                    ))
-                    .child(self.vec_btn(
-                        "vec-embed",
-                        self.t("Sadece Embedding Üret", "Generate Embeddings Only"),
-                        false,
-                        Self::action_vec_embed,
-                        cx,
-                    )),
-            );
-
-        let rows: Vec<AnyElement> = vec![
-            conn_row.into_any_element(),
-            url_row.into_any_element(),
-            key_row.into_any_element(),
-            params_row.into_any_element(),
-            dir_row.into_any_element(),
-            single_row.into_any_element(),
-        ];
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .children(rows)
-            .into_any_element()
-    }
-
-    #[inline(never)]
-    fn render_vector_manage_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_vector_manage_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let col_row = div()
             .flex()
             .flex_wrap()
@@ -1349,7 +793,11 @@ impl MedCliApp {
 
     // --- Aksiyonlar ---
 
-    fn action_vec_refresh_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_refresh_collections(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_running {
             return;
         }
@@ -1387,7 +835,11 @@ impl MedCliApp {
         .detach();
     }
 
-    fn action_vec_refresh_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_refresh_models(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_running {
             return;
         }
@@ -1433,7 +885,11 @@ impl MedCliApp {
         .detach();
     }
 
-    fn action_vec_refresh_sources(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_refresh_sources(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_running {
             return;
         }
@@ -1476,7 +932,7 @@ impl MedCliApp {
         .detach();
     }
 
-    fn action_vec_delete_source_named(
+    pub(crate) fn action_vec_delete_source_named(
         &mut self,
         source: String,
         window: &mut Window,
@@ -1522,356 +978,11 @@ impl MedCliApp {
         .detach();
     }
 
-    fn action_vec_rag_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_rag_impl(true, window, cx);
-    }
-
-    fn action_vec_rag_context_only(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_rag_impl(false, window, cx);
-    }
-
-    fn run_rag_impl(&mut self, call_llm: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_running {
-            return;
-        }
-        let question = self.vec_question.read(cx).value().trim().to_string();
-        if question.is_empty() {
-            self.set_output(true, "Eksik Soru", "Lütfen bir soru yazın.", window, cx);
-            return;
-        }
-        let qcfg = self.qdrant_config_from_ui(cx);
-        let ecfg = match self.embedding_config_from_ui(cx) {
-            Ok(c) => c,
-            Err(err) => {
-                self.set_output(true, "Embedding Ayar Hatası", err.to_string(), window, cx);
-                return;
-            }
-        };
-        let ccfg = if call_llm {
-            match self.chat_config_from_ui(cx) {
-                Ok(c) => Some(c),
-                Err(err) => {
-                    self.set_output(true, "Chat Ayar Hatası", err.to_string(), window, cx);
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-
-        let col = self.vec_collection.read(cx).value().to_string();
-        let limit = self
-            .vec_limit
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(5);
-        let min_score = self
-            .vec_min_score
-            .read(cx)
-            .value()
-            .trim()
-            .replace(',', ".")
-            .parse::<f32>()
-            .unwrap_or(0.0);
-        let src_filter = self.vec_source_filter.clone();
-        let history: Vec<ChatMessage> = self
-            .vec_chat_history
-            .iter()
-            .map(|t| ChatMessage {
-                role: if t.is_user { "user" } else { "assistant" }.to_string(),
-                content: t.text.clone(),
-            })
-            .collect();
-
-        self.snapshot_and_persist_vector_settings(cx);
-        self.vec_chat_history.push(RagChatTurn {
-            is_user: true,
-            text: question.clone(),
-            model: None,
-            elapsed_ms: None,
-            hits: Vec::new(),
-        });
-        self.vec_question.update(cx, |st, cx| {
-            st.set_value("", window, cx);
-        });
-
-        let target_page = self.active_page;
-        self.is_running = true;
-        self.last_status = Some((
-            false,
-            if call_llm {
-                "Kaynaklar aranıyor ve AI yanıtı üretiliyor...".into()
-            } else {
-                "Bağlam hazırlanıyor...".into()
-            },
-        ));
-        cx.notify();
-
-        let runtime = self.runtime.clone();
-        if call_llm {
-            let model_name = ccfg.as_ref().map(|c| c.model.clone());
-            self.vec_chat_history.push(RagChatTurn {
-                is_user: false,
-                text: String::new(),
-                model: model_name,
-                elapsed_ms: None,
-                hits: Vec::new(),
-            });
-            let assistant_idx = self.vec_chat_history.len() - 1;
-            cx.notify();
-
-            enum StreamEvt {
-                Context {
-                    hits: Vec<zez::RagSourceHit>,
-                    context_markdown: String,
-                },
-                Delta(String),
-                Done(anyhow::Result<zez::RagAnswer>),
-            }
-
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<StreamEvt>();
-            let bg_runtime = runtime.clone();
-            std::thread::spawn(move || {
-                let tx_ctx = tx.clone();
-                let tx_delta = tx.clone();
-                let res = bg_runtime.block_on(rag_ask_stream(
-                    &qcfg,
-                    &ecfg,
-                    ccfg.as_ref(),
-                    &col,
-                    &question,
-                    limit,
-                    min_score,
-                    src_filter.as_deref(),
-                    &history,
-                    move |hits, ctx_md| {
-                        let _ = tx_ctx.send(StreamEvt::Context {
-                            hits: hits.to_vec(),
-                            context_markdown: ctx_md.to_string(),
-                        });
-                    },
-                    move |delta| {
-                        let _ = tx_delta.send(StreamEvt::Delta(delta.to_string()));
-                    },
-                ));
-                let _ = tx.send(StreamEvt::Done(res));
-            });
-
-            cx.spawn_in(window, async move |this, cx| {
-                let mut streamed_text = String::new();
-                while let Some(evt) = rx.recv().await {
-                    let keep_going = match evt {
-                        StreamEvt::Context {
-                            hits,
-                            context_markdown,
-                        } => {
-                            let _ = this.update_in(cx, |this, _, cx| {
-                                this.vec_last_context = context_markdown;
-                                if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx) {
-                                    turn.hits = hits;
-                                }
-                                this.last_status = Some((
-                                    false,
-                                    this.t("Yanıt akıyor...", "Streaming answer...").into(),
-                                ));
-                                cx.notify();
-                            });
-                            true
-                        }
-                        StreamEvt::Delta(delta) => {
-                            streamed_text.push_str(&delta);
-                            let snap = streamed_text.clone();
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx) {
-                                    turn.text = snap.clone();
-                                }
-                                if this.active_page == target_page {
-                                    this.output_state.update(cx, |st, cx| {
-                                        st.set_value(snap, window, cx);
-                                    });
-                                }
-                                cx.notify();
-                            });
-                            true
-                        }
-                        StreamEvt::Done(res) => {
-                            let _ = this.update_in(cx, |this, window, cx| match res {
-                                Ok(ans) => {
-                                    this.vec_last_context = ans.context_markdown.clone();
-                                    if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx)
-                                    {
-                                        turn.text = ans.answer.clone();
-                                        turn.model = ans.model.clone();
-                                        turn.elapsed_ms = Some(ans.elapsed_ms);
-                                        turn.hits = ans.hits.clone();
-                                    }
-                                    let out = format!(
-                                        "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
-                                        ans.answer,
-                                        ans.hits.len(),
-                                        ans.elapsed_ms,
-                                        ans.context_markdown
-                                    );
-                                    this.set_output_for_page(
-                                        target_page,
-                                        false,
-                                        "RAG Yanıtı",
-                                        out,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                                Err(err) => {
-                                    if let Some(turn) = this.vec_chat_history.get_mut(assistant_idx)
-                                    {
-                                        if turn.text.is_empty() {
-                                            turn.text = format!("Hata: {}", err);
-                                        }
-                                    }
-                                    this.set_output_for_page(
-                                        target_page,
-                                        true,
-                                        "RAG Hatası",
-                                        err.to_string(),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            });
-                            false
-                        }
-                    };
-                    if !keep_going {
-                        break;
-                    }
-                }
-            })
-            .detach();
-        } else {
-            cx.spawn_in(window, async move |this, cx| {
-                let res = cx
-                    .background_executor()
-                    .spawn(async move {
-                        runtime.block_on(rag_ask_stream(
-                            &qcfg,
-                            &ecfg,
-                            None,
-                            &col,
-                            &question,
-                            limit,
-                            min_score,
-                            src_filter.as_deref(),
-                            &history,
-                            |_, _| {},
-                            |_| {},
-                        ))
-                    })
-                    .await;
-                let _ = this.update_in(cx, |this, window, cx| match res {
-                    Ok(ans) => {
-                        this.vec_last_context = ans.context_markdown.clone();
-                        this.vec_chat_history.push(RagChatTurn {
-                            is_user: false,
-                            text: ans.answer.clone(),
-                            model: ans.model.clone(),
-                            elapsed_ms: Some(ans.elapsed_ms),
-                            hits: ans.hits.clone(),
-                        });
-                        let out = format!(
-                            "{}\n\n---\n\n### Kullanılan Bağlam ({} kaynak, {} ms)\n\n{}",
-                            ans.answer,
-                            ans.hits.len(),
-                            ans.elapsed_ms,
-                            ans.context_markdown
-                        );
-                        this.set_output_for_page(
-                            target_page,
-                            false,
-                            "Prompt Hazır",
-                            out,
-                            window,
-                            cx,
-                        );
-                    }
-                    Err(err) => this.set_output_for_page(
-                        target_page,
-                        true,
-                        "RAG Hatası",
-                        err.to_string(),
-                        window,
-                        cx,
-                    ),
-                });
-            })
-            .detach();
-        }
-    }
-
-    fn action_vec_copy_last_context(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.vec_last_context.is_empty() {
-            self.last_status = Some((true, "Henüz kopyalanacak bağlam yok".into()));
-            cx.notify();
-            return;
-        }
-        cx.write_to_clipboard(ClipboardItem::new_string(self.vec_last_context.clone()));
-        self.last_status = Some((false, "Son kaynak bağlamı panoya kopyalandı".into()));
-        cx.notify();
-    }
-
-    fn action_vec_clear_chat(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.vec_chat_history.clear();
-        self.vec_last_context.clear();
-        self.last_status = Some((false, "Sohbet geçmişi temizlendi".into()));
-        cx.notify();
-    }
-
-    fn action_vec_ingest_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let qcfg = self.qdrant_config_from_ui(cx);
-        let ecfg = match self.embedding_config_from_ui(cx) {
-            Ok(c) => c,
-            Err(err) => {
-                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
-                return;
-            }
-        };
-        let col = self.vec_collection.read(cx).value().to_string();
-        let dir = self.vec_ingest_dir.read(cx).value().to_string();
-        let exts = self.vec_extensions.read(cx).value().to_string();
-        let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(800);
-        let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(100);
-        let dist = self.vec_distance;
-        let replace = self.vec_replace_source;
-        self.run_async_vector_task(
-            "Klasör taranıp indeksleniyor...",
-            "Klasör İndekslendi",
-            "İndeksleme Hatası",
-            async move {
-                let rep = qdrant_ingest_dir(
-                    &qcfg, &ecfg, &col, &dir, &exts, chunk_size, overlap, 32, true, dist, replace,
-                )
-                .await?;
-                format_vector_pretty(&rep)
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn action_vec_list_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_list_collections(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let qcfg = self.qdrant_config_from_ui(cx);
         self.run_async_vector_task(
             "Koleksiyonlar alınıyor...",
@@ -1883,7 +994,11 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_collection_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_collection_info(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         self.run_async_vector_task(
@@ -1896,7 +1011,11 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_create_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_create_collection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let size = self
@@ -1919,7 +1038,11 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_delete_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_delete_collection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         self.run_async_vector_task(
@@ -1932,7 +1055,7 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_upsert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_upsert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let raw = self.vec_input.read(cx).value().to_string();
@@ -1950,7 +1073,7 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_get(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_get(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let ids_raw = self.vec_ids.read(cx).value().to_string();
@@ -1967,7 +1090,7 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let limit = self
@@ -1997,7 +1120,7 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_delete_points(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_delete_points(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let ids_raw = self.vec_ids.read(cx).value().to_string();
@@ -2014,122 +1137,7 @@ impl MedCliApp {
         );
     }
 
-    fn action_vec_chunk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw = self.vec_input.read(cx).value().to_string();
-        let src = self.vec_ids.read(cx).value().to_string();
-        let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(800);
-        let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(100);
-        let src_opt = if src.trim().is_empty() {
-            None
-        } else {
-            Some(src.as_str())
-        };
-        match chunk_text_structured(&raw, chunk_size, overlap, src_opt) {
-            Ok(chunks) => {
-                let stats = estimate_chunk_stats(&chunks);
-                match format_chunks_jsonl(&chunks) {
-                    Ok(jsonl) => {
-                        let out = format!(
-                            "# Önizleme: {} parça | {} karakter | ort. {} kar/parça | ~{} token\n{}",
-                            stats.chunk_count,
-                            stats.total_chars,
-                            stats.avg_chars,
-                            stats.estimated_tokens,
-                            jsonl
-                        );
-                        self.set_output(false, "Chunk Önizleme", out, window, cx);
-                    }
-                    Err(err) => self.set_output(true, "Chunk Hatası", err.to_string(), window, cx),
-                }
-            }
-            Err(err) => self.set_output(true, "Chunk Hatası", err.to_string(), window, cx),
-        }
-    }
-
-    fn action_vec_embed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ecfg = match self.embedding_config_from_ui(cx) {
-            Ok(c) => c,
-            Err(err) => {
-                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
-                return;
-            }
-        };
-        let raw = self.vec_input.read(cx).value().to_string();
-        self.run_async_vector_task(
-            "Embedding üretiliyor...",
-            "Embedding",
-            "Embedding Hatası",
-            async move {
-                let vecs = embed_texts(&ecfg, &[raw]).await?;
-                format_vector_pretty(&vecs)
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn action_vec_ingest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let qcfg = self.qdrant_config_from_ui(cx);
-        let ecfg = match self.embedding_config_from_ui(cx) {
-            Ok(c) => c,
-            Err(err) => {
-                self.set_output(true, "Ayar Hatası", err.to_string(), window, cx);
-                return;
-            }
-        };
-        let col = self.vec_collection.read(cx).value().to_string();
-        let raw = self.vec_input.read(cx).value().to_string();
-        let src = self.vec_ids.read(cx).value().to_string();
-        let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(800);
-        let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<usize>()
-            .unwrap_or(100);
-        let dist = self.vec_distance;
-        let replace = self.vec_replace_source;
-        self.run_async_vector_task(
-            "Parçalanıp yükleniyor...",
-            "Yüklendi",
-            "Ingest Hatası",
-            async move {
-                let src_opt = if src.trim().is_empty() {
-                    None
-                } else {
-                    Some(src.as_str())
-                };
-                let rep = qdrant_ingest_text_ex(
-                    &qcfg, &ecfg, &col, &raw, src_opt, chunk_size, overlap, 32, true, dist, replace,
-                )
-                .await?;
-                format_vector_pretty(&rep)
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn action_vec_search_vector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn action_vec_search_vector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
         let col = self.vec_collection.read(cx).value().to_string();
         let vec_raw = self.vec_input.read(cx).value().to_string();

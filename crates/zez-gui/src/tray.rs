@@ -1,5 +1,6 @@
 //! Sistem tepsisi (system tray) ve global kısayol (`Ctrl+Alt+Z`) desteği.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use global_hotkey::{
@@ -12,15 +13,53 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 
-use crate::{app::MedCliApp, APP_ICON_PNG};
+use crate::{app::MedCliApp, i18n::Lang, APP_ICON_PNG};
 
 const MENU_SHOW_ID: &str = "zez-tray-show";
 const MENU_PALETTE_ID: &str = "zez-tray-palette";
 const MENU_QUIT_ID: &str = "zez-tray-quit";
 
+struct TrayUiHandles {
+    tray: Option<TrayIcon>,
+    show_item: Option<MenuItem>,
+    palette_item: Option<MenuItem>,
+    quit_item: Option<MenuItem>,
+}
+
+thread_local! {
+    static TRAY_UI: RefCell<Option<TrayUiHandles>> = const { RefCell::new(None) };
+}
+
+/// Sistem tepsisi menü ve tooltip metinlerini seçilen dile (`TUR` / `ENG`) göre günceller.
+pub(crate) fn set_tray_language(lang: Lang) {
+    let tooltip = lang.pick(
+        "zez — Masaüstü Araç Kutusu (Ctrl+Alt+Z)",
+        "zez — Desktop Toolkit (Ctrl+Alt+Z)",
+    );
+    let show_label = lang.pick("Göster / Öne Getir", "Show / Bring to Front");
+    let palette_label = lang.pick("Komut Paleti (Ctrl+Alt+Z)", "Command Palette (Ctrl+Alt+Z)");
+    let quit_label = lang.pick("Çıkış", "Quit");
+
+    TRAY_UI.with(|cell| {
+        if let Some(handles) = cell.borrow().as_ref() {
+            if let Some(tray) = &handles.tray {
+                let _ = tray.set_tooltip(Some(tooltip));
+            }
+            if let Some(item) = &handles.show_item {
+                item.set_text(show_label);
+            }
+            if let Some(item) = &handles.palette_item {
+                item.set_text(palette_label);
+            }
+            if let Some(item) = &handles.quit_item {
+                item.set_text(quit_label);
+            }
+        }
+    });
+}
+
 /// Uygulama ömrü boyunca sistem tepsisi ve global kısayol tutucusunu canlı tutar.
 pub(crate) struct TrayHandle {
-    _tray: Option<TrayIcon>,
     _hotkey_manager: Option<GlobalHotKeyManager>,
     _hotkey_id: Option<u32>,
 }
@@ -33,17 +72,27 @@ fn build_tray_icon() -> Option<Icon> {
     Icon::from_rgba(rgba.into_raw(), w, h).ok()
 }
 
-fn build_tray_menu() -> Option<Menu> {
+fn build_tray_menu(lang: Lang) -> (Menu, MenuItem, MenuItem, MenuItem) {
     let menu = Menu::new();
-    let show = MenuItem::with_id(MENU_SHOW_ID, "Göster / Öne Getir", true, None);
-    let palette = MenuItem::with_id(MENU_PALETTE_ID, "Komut Paleti (Ctrl+Alt+Z)", true, None);
+    let show = MenuItem::with_id(
+        MENU_SHOW_ID,
+        lang.pick("Göster / Öne Getir", "Show / Bring to Front"),
+        true,
+        None,
+    );
+    let palette = MenuItem::with_id(
+        MENU_PALETTE_ID,
+        lang.pick("Komut Paleti (Ctrl+Alt+Z)", "Command Palette (Ctrl+Alt+Z)"),
+        true,
+        None,
+    );
     let sep = PredefinedMenuItem::separator();
-    let quit = MenuItem::with_id(MENU_QUIT_ID, "Çıkış", true, None);
+    let quit = MenuItem::with_id(MENU_QUIT_ID, lang.pick("Çıkış", "Quit"), true, None);
     let _ = menu.append(&show);
     let _ = menu.append(&palette);
     let _ = menu.append(&sep);
     let _ = menu.append(&quit);
-    Some(menu)
+    (menu, show, palette, quit)
 }
 
 /// Sistem tepsisini ve global kısayolu (`Ctrl+Alt+Z`) başlatır; herhangi biri
@@ -53,15 +102,28 @@ pub(crate) fn init_tray_and_hotkey(
     app_entity: Entity<MedCliApp>,
     cx: &mut App,
 ) -> TrayHandle {
+    let initial_lang = app_entity.read(cx).lang;
+    let (menu, show_item, palette_item, quit_item) = build_tray_menu(initial_lang);
     let tray = build_tray_icon().and_then(|icon| {
-        let mut builder = TrayIconBuilder::new()
-            .with_tooltip("zez — Masaüstü Araç Kutusu (Ctrl+Alt+Z)")
+        TrayIconBuilder::new()
+            .with_tooltip(initial_lang.pick(
+                "zez — Masaüstü Araç Kutusu (Ctrl+Alt+Z)",
+                "zez — Desktop Toolkit (Ctrl+Alt+Z)",
+            ))
             .with_icon(icon)
-            .with_menu_on_left_click(false);
-        if let Some(menu) = build_tray_menu() {
-            builder = builder.with_menu(Box::new(menu));
-        }
-        builder.build().ok()
+            .with_menu_on_left_click(false)
+            .with_menu(Box::new(menu))
+            .build()
+            .ok()
+    });
+
+    TRAY_UI.with(|cell| {
+        *cell.borrow_mut() = Some(TrayUiHandles {
+            tray,
+            show_item: Some(show_item),
+            palette_item: Some(palette_item),
+            quit_item: Some(quit_item),
+        });
     });
 
     let (hotkey_manager, hotkey_id) = match GlobalHotKeyManager::new() {
@@ -152,7 +214,6 @@ pub(crate) fn init_tray_and_hotkey(
     .detach();
 
     TrayHandle {
-        _tray: tray,
         _hotkey_manager: hotkey_manager,
         _hotkey_id: hotkey_id,
     }

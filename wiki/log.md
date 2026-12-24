@@ -18,3 +18,8 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 - **Özet:** `local_rag_ingest_dir` / `LocalDirIngestSummary` çekirdeği, `zez vector local-ingest-dir` CLI alt komutu, GUI `LocalRag` "Klasör İndeksle" butonu ve testler eklendi; tüm workspace `cargo fmt --all` ile biçimlendirildi.
 - **Doğrulama:** `cargo fmt --check` (0 fark), `cargo test -p zez` (48/48), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo check --workspace` (0 uyarı).
 - **İlgili:** [plans/2026-12-24-local-ingest-dir-and-fmt.md](plans/2026-12-24-local-ingest-dir-and-fmt.md), [tools/rag.md](tools/rag.md), [backlog.md](backlog.md)
+
+## [2026-12-24] chore | İngilizce `AGENTS.md`, `forms_vector.rs` bölme, tray i18n ve wiki link CI kontrolü
+- **Özet:** `AGENTS.md` AI agent'lar için İngilizceye çevrildi; `forms_vector.rs` 3 modüle (`forms_vector`, `forms_vector_chat`, `forms_vector_ingest`) bölündü; `tray.rs` canlı `TUR`/`ENG` dil güncellemesine bağlandı ve `ci.yml`'ye wiki kırık link kontrolü eklendi; `app_actions.rs` içindeki eski pencere başlığı `65` → `87` düzeltildi.
+- **Doğrulama:** `cargo fmt --check` (0 fark), `cargo check --workspace` (0 uyarı), `cargo build -p zez-gui` (0 uyarı), wiki link kontrolü (0 kırık link).
+- **İlgili:** [plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md](plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md), [backlog.md](backlog.md)

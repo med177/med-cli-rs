@@ -25,3 +25,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/_template.md](plans/_template.md) — Yeni geliştirme istekleri için standart plan şablonu.
 - [plans/2026-12-24-roadmap-completion.md](plans/2026-12-24-roadmap-completion.md) — `[tamamlandı]` Modüler CLI/GUI, 21 yeni araç sayfası, yerel RAG, WASM eklentileri, tray/kısayol, CI ve testler (`92b0b25`).
 - [plans/2026-12-24-local-ingest-dir-and-fmt.md](plans/2026-12-24-local-ingest-dir-and-fmt.md) — `[tamamlandı]` Yerel SQLite RAG `local-ingest-dir` ve workspace `cargo fmt` uyumu.
+- [plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md](plans/2026-12-24-vector-split-tray-i18n-wiki-ci.md) — `[tamamlandı]` İngilizce `AGENTS.md`, `forms_vector.rs` 3'lü bölme, tray i18n ve wiki link CI kontrolü.

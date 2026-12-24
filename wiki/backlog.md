@@ -4,11 +4,11 @@ Henüz aktif plana alınmamış fikirler ve bilinen iyileştirme alanları burad
 
 ## Teknik Borçlar
 - [x] `cargo fmt` tüm eski dosyalarda kontrol edilip CI'ın `cargo fmt --check` adımının yeşil olduğundan emin olunmalı. (`2026-12-24`)
-- [ ] `crates/zez-gui/src/forms_vector.rs` (~2.100 satır) gerekirse sohbet / ingest / yönetim olarak 3 dosyaya bölünebilir.
+- [x] `crates/zez-gui/src/forms_vector.rs` (~2.100 satır) gerekirse sohbet / ingest / yönetim olarak 3 dosyaya bölünebilir. (`2026-12-24`)
 - [ ] `crates/zez-gui/src/forms_roadmap.rs` içindeki 21 sayfa şu an ortak `RoadmapState` alanlarını paylaşıyor; sayfa bazlı bağımsız girdi durumuna geçirilebilir.
 - [ ] `crates/zez-gui/src/ui_header.rs` içindeki ön ayar (`presets`) kaydetme/yükleme özelliği eski formların (`Request`, `Hash`, `VectorChat` vb.) alanlarını da kapsayacak şekilde genişletilebilir.
-- [ ] `crates/zez-gui/src/tray.rs` menü metinleri `Lang` (`TUR`/`ENG`) ayarına göre güncellenebilir.
-- [ ] CI içinde `wiki/` içi kırık göreli Markdown linklerini kontrol eden küçük bir adım eklenebilir.
+- [x] `crates/zez-gui/src/tray.rs` menü metinleri `Lang` (`TUR`/`ENG`) ayarına göre güncellenebilir. (`2026-12-24`)
+- [x] CI içinde `wiki/` içi kırık göreli Markdown linklerini kontrol eden küçük bir adım eklenebilir. (`2026-12-24`)
 
 ## Yeni Özellik Fikirleri
 - [ ] `zez` eklenti deposu / dizini için örnek bir `.wasm` eklenti şablonu (`plugin init-wasm`).

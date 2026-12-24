@@ -12,6 +12,8 @@ mod forms_plugins;
 mod forms_plus;
 mod forms_roadmap;
 mod forms_vector;
+mod forms_vector_chat;
+mod forms_vector_ingest;
 mod i18n;
 mod page;
 mod prelude;
