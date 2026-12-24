@@ -101,6 +101,7 @@ pub(crate) struct CodeEditorView {
     pub(crate) terminal_cwd: Option<PathBuf>,
     pub(crate) terminal_input: Entity<InputState>,
     pub(crate) terminal_output: Vec<crate::editor_terminal::TerminalLine>,
+    pub(crate) terminal_output_state: Entity<TextareaState>,
     pub(crate) terminal_history: Vec<String>,
     pub(crate) terminal_running: bool,
     pub(crate) terminal_cancel: Arc<std::sync::atomic::AtomicBool>,
@@ -129,6 +130,12 @@ impl CodeEditorView {
             InputState::new(window, cx).placeholder(lang.pick(
                 "Komut yazıp Enter'a basın (ör. git status, cargo check)...",
                 "Type a command and press Enter (e.g. git status, cargo check)...",
+            ))
+        });
+        let terminal_output_state = cx.new(|cx| {
+            TextareaState::new(window, cx).placeholder(lang.pick(
+                "Aktif proje dizininde komut çalıştırmak için aşağıya yazıp Enter'a basın (ör. git status, cargo check, npm run dev).",
+                "Type a command below and press Enter to run it in the current project folder (e.g. git status, cargo check, npm run dev).",
             ))
         });
 
@@ -191,6 +198,7 @@ impl CodeEditorView {
             terminal_cwd: None,
             terminal_input,
             terminal_output: Vec::new(),
+            terminal_output_state,
             terminal_history: Vec::new(),
             terminal_running: false,
             terminal_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),

@@ -2,7 +2,8 @@
 //!
 //! Aktif proje dizininde (`root_dir` / seçili `cwd`) sistemdeki mevcut kabukları
 //! (`PowerShell`, `PS 7`, `CMD`, `Git Bash`, `WSL`, `Bash`/`Zsh`/`sh`) çalıştırır,
-//! canlı `stdout`/`stderr` akışı gösterir, iptal/durdurma ve harici terminal açma sunar.
+//! canlı `stdout`/`stderr` akışını fareyle seçilebilir/kopyalanabilir olarak gösterir,
+//! otomatik en alta kaydırır, durdurma ve harici terminal açma sunar.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -65,12 +66,97 @@ impl CodeEditorView {
         }
     }
 
+    fn terminal_output_plain_text(&self) -> String {
+        self.terminal_output
+            .iter()
+            .map(|line| match line.kind {
+                TerminalLineKind::Stderr => format!("[ERR] {}", line.text),
+                _ => line.text.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Salt okunur seçilebilir terminal metnini günceller ve en alta kaydırır
+    /// (odak komut girişindeyse odağı geri verir).
+    pub(crate) fn sync_terminal_output_view(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.terminal_output_plain_text();
+        let line_count = self.terminal_output.len();
+        let input_focused = self
+            .terminal_input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let output_state = self.terminal_output_state.clone();
+        let input_state = self.terminal_input.clone();
+
+        output_state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            if line_count > 0 {
+                let end_pos = gpui_kit::component::input::Position {
+                    line: line_count.saturating_sub(1) as u32,
+                    character: 0,
+                };
+                s.set_cursor_position(end_pos, window, cx);
+            }
+        });
+
+        if input_focused {
+            input_state.update(cx, |s, cx| {
+                s.focus(window, cx);
+            });
+        }
+    }
+
+    fn terminal_output_plain_text(&self) -> String {
+        self.terminal_output
+            .iter()
+            .map(|line| match line.kind {
+                TerminalLineKind::Stderr => format!("[ERR] {}", line.text),
+                _ => line.text.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Salt okunur seçilebilir terminal metnini günceller ve en alta kaydırır
+    /// (odak komut girişindeyse odağı geri verir).
+    pub(crate) fn sync_terminal_output_view(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = self.terminal_output_plain_text();
+        let line_count = self.terminal_output.len();
+        let input_focused = self.terminal_input.read(cx).focus_handle(cx).is_focused(window);
+        let output_state = self.terminal_output_state.clone();
+        let input_state = self.terminal_input.clone();
+
+        output_state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            if line_count > 0 {
+                let end_pos = gpui_kit::component::input::Position {
+                    line: line_count.saturating_sub(1) as u32,
+                    character: 0,
+                };
+                s.set_cursor_position(end_pos, window, cx);
+            }
+        });
+
+        if input_focused {
+            input_state.update(cx, |s, cx| {
+                s.focus(window, cx);
+            });
+        }
+    }
+
     pub(crate) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_open = !self.terminal_open;
         if self.terminal_open {
             if self.terminal_cwd.is_none() {
                 self.terminal_cwd = Some(self.effective_terminal_cwd());
             }
+            self.sync_terminal_output_view(window, cx);
             self.terminal_input.update(cx, |s, cx| {
                 s.focus(window, cx);
             });
@@ -78,24 +164,40 @@ impl CodeEditorView {
         cx.notify();
     }
 
-    pub(crate) fn stop_terminal_command(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn stop_terminal_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal_running {
             self.terminal_cancel.store(true, Ordering::SeqCst);
             self.push_terminal_line(
                 TerminalLineKind::Meta,
                 self.t("Durdurma istendi...", "Stop requested..."),
             );
+            self.sync_terminal_output_view(window, cx);
             cx.notify();
         }
     }
 
-    pub(crate) fn clear_terminal_output(&mut self, cx: &mut Context<Self>) {
-        self.terminal_output.clear();
-        self.terminal_last_result = None;
+    pub(crate) fn copy_terminal_output(&mut self, cx: &mut Context<Self>) {
+        let text = self.terminal_output_plain_text();
+        if text.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.status_msg = Some((
+            false,
+            self.t("Terminal çıktısı kopyalandı", "Terminal output copied")
+                .into(),
+        ));
         cx.notify();
     }
 
-    pub(crate) fn launch_external_terminal(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn clear_terminal_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminal_output.clear();
+        self.terminal_last_result = None;
+        self.sync_terminal_output_view(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn launch_external_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shell) = self
             .terminal_shells
             .get(self.terminal_selected_shell)
@@ -120,6 +222,7 @@ impl CodeEditorView {
                 self.push_terminal_line(TerminalLineKind::Stderr, err.to_string());
             }
         }
+        self.sync_terminal_output_view(window, cx);
         cx.notify();
     }
 
@@ -132,10 +235,15 @@ impl CodeEditorView {
         self.terminal_input.update(cx, |s, cx| {
             s.set_value("", window, cx);
         });
-        self.run_terminal_command(command, cx);
+        self.run_terminal_command(command, window, cx);
     }
 
-    pub(crate) fn run_terminal_command(&mut self, command: String, cx: &mut Context<Self>) {
+    pub(crate) fn run_terminal_command(
+        &mut self,
+        command: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.terminal_running {
             self.push_terminal_line(
                 TerminalLineKind::Meta,
@@ -144,6 +252,7 @@ impl CodeEditorView {
                     "A command is already running. Click 'Stop' to cancel it.",
                 ),
             );
+            self.sync_terminal_output_view(window, cx);
             cx.notify();
             return;
         }
@@ -187,6 +296,7 @@ impl CodeEditorView {
                     self.terminal_last_result = Some((true, "cd err".to_string()));
                 }
             }
+            self.sync_terminal_output_view(window, cx);
             cx.notify();
             return;
         }
@@ -195,6 +305,7 @@ impl CodeEditorView {
         self.terminal_cancel = cancel.clone();
         self.terminal_running = true;
         self.terminal_last_result = None;
+        self.sync_terminal_output_view(window, cx);
         cx.notify();
 
         let (tx, rx) = mpsc::channel::<TerminalStreamEvent>();
@@ -221,7 +332,7 @@ impl CodeEditorView {
             }
         });
 
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let mut finished = false;
             while !finished {
                 cx.background_executor()
@@ -249,7 +360,7 @@ impl CodeEditorView {
                     continue;
                 }
 
-                let updated = this.update(cx, |view, cx| {
+                let updated = this.update_in(cx, |view, window, cx| {
                     for ev in batch {
                         match ev {
                             TerminalStreamEvent::Stdout(line) => {
@@ -296,6 +407,7 @@ impl CodeEditorView {
                             ),
                         );
                     }
+                    view.sync_terminal_output_view(window, cx);
                     cx.notify();
                 });
 
@@ -307,10 +419,9 @@ impl CodeEditorView {
         .detach();
     }
 
-    pub(crate) fn render_terminal_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_terminal_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
-        let fg = cx.theme().foreground;
         let danger = cx.theme().danger;
         let primary = cx.theme().primary;
         let cwd_label = self.effective_terminal_cwd().display().to_string();
@@ -382,43 +493,6 @@ impl CodeEditorView {
             )
         };
 
-        let output_body: AnyElement = if self.terminal_output.is_empty() {
-            div()
-                .p_3()
-                .text_xs()
-                .text_color(muted)
-                .child(self.t(
-                    "Aktif proje dizininde komut çalıştırmak için aşağıya yazıp Enter'a basın (ör. git status, cargo check, npm run dev).",
-                    "Type a command below and press Enter to run it in the current project folder (e.g. git status, cargo check, npm run dev).",
-                ))
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .p_2()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
-                .children(self.terminal_output.iter().map(|line| {
-                    let color = match line.kind {
-                        TerminalLineKind::Command => primary,
-                        TerminalLineKind::Stdout => fg,
-                        TerminalLineKind::Stderr => danger,
-                        TerminalLineKind::Meta => muted,
-                    };
-                    div()
-                        .w_full()
-                        .text_color(color)
-                        .child(if line.text.is_empty() {
-                            " ".to_string()
-                        } else {
-                            line.text.clone()
-                        })
-                }))
-                .into_any_element()
-        };
-
         div()
             .flex()
             .flex_col()
@@ -473,13 +547,23 @@ impl CodeEditorView {
                             .gap_1()
                             .children(status_badge)
                             .child(
+                                Button::new("ed-term-copy")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .xsmall()
+                                    .label(self.t("Kopyala", "Copy"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.copy_terminal_output(cx);
+                                    })),
+                            )
+                            .child(
                                 Button::new("ed-term-external")
                                     .cursor_pointer()
                                     .outline()
                                     .xsmall()
                                     .label(self.t("Dışarıda Aç", "Open External"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.launch_external_terminal(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.launch_external_terminal(window, cx);
                                     })),
                             )
                             .when(self.terminal_running, |el| {
@@ -489,8 +573,8 @@ impl CodeEditorView {
                                         .danger()
                                         .xsmall()
                                         .label(self.t("Durdur", "Stop"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.stop_terminal_command(cx);
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.stop_terminal_command(window, cx);
                                         })),
                                 )
                             })
@@ -500,8 +584,8 @@ impl CodeEditorView {
                                     .ghost()
                                     .xsmall()
                                     .label(self.t("Temizle", "Clear"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.clear_terminal_output(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_terminal_output(window, cx);
                                     })),
                             )
                             .child(
@@ -510,9 +594,8 @@ impl CodeEditorView {
                                     .ghost()
                                     .xsmall()
                                     .label("×")
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         this.terminal_open = false;
-                                        let _ = window;
                                         cx.notify();
                                     })),
                             ),
@@ -527,11 +610,12 @@ impl CodeEditorView {
                     .overflow_hidden()
                     .bg(cx.theme().background)
                     .child(
-                        div()
-                            .size_full()
-                            .overflow_y_scrollbar()
-                            .id("ed-term-output-scroll")
-                            .child(output_body),
+                        Textarea::new(&self.terminal_output_state)
+                            .readonly(true)
+                            .bordered(false)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_xs()
+                            .h(relative(1.0)),
                     ),
             )
             .child(

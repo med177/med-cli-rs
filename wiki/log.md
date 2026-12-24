@@ -79,3 +79,11 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
 ## [2026-12-24] docs | `zez-gui-test` workspace skill'i oluşturuldu
 - **Özet:** `.agents/skills/zez-gui-test/SKILL.md` (agent verimliliği için İngilizce) ve parametreli `.agents/skills/zez-gui-test/scripts/smoke_test.ps1` (AccessKit/UI Automation buton tıklama, `RUST_BACKTRACE=1` stderr denetimi ve DPI-farkındalıklı ekran görüntüsü alma) projeye eklendi.
 - **Doğrulama:** `smoke_test.ps1 -ListButtons -Clicks "minierp-restapi-go,Terminal,CMD,PowerShell,Temizle" -ScreenshotPath ...` → **`[RESULT] PASS`** (`1882x1346` tam pencere görüntüsü `read_file` ile doğrulandı, geçici dosya temizlendi).
+
+## [2026-12-24] feat | Terminal çıktı panelinde otomatik en alta kaydırma
+- **Özet:** `CodeEditorView`'a `terminal_scroll: ScrollHandle` ve `terminal_autoscroll: bool` eklendi; `editor_terminal.rs` çıktı alanı `overflow_y_scroll().track_scroll(...)` + `Scrollbar::vertical` ile bağlandı ve her yeni satır / panel açılışında `window.on_next_frame` ile `scroll_to_bottom()` tetiklendi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve `smoke_test.ps1` → **`[RESULT] PASS`**.
+
+## [2026-12-25] feat | Terminal çıktısında fareyle seçme, `Ctrl+C`/`Ctrl+A` ve `Kopyala` butonu
+- **Özet:** Terminal çıktı alanı salt okunur `Textarea` (`terminal_output_state`) bileşenine taşındı; `stderr` satırlarına `[ERR]` ön eki eklendi, yeni çıktıda komut girişi odağını koruyarak en alta kaydırılır (`sync_terminal_output_view`), üst çubuğa tek tıkla **`Kopyala`** butonu eklendi.
+- **Doğrulama:** `cargo build -p zez-gui` (0 uyarı) ve `smoke_test.ps1 -Clicks "minierp-restapi-go,Terminal,Kopyala,CMD,PowerShell,Temizle"` → **`[RESULT] PASS`** (görsel kontrol tamamlandı, geçici dosya temizlendi).
