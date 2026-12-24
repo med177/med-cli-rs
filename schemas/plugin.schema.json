@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zez.local/schemas/plugin.schema.json",
+  "title": "zez Eklenti Manifest Şeması",
+  "description": "zez harici eklentileri için plugin.json manifest doğrulama şeması.",
+  "type": "object",
+  "required": ["id", "name", "command"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Eklentinin benzersiz tanımlayıcısı."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Türkçe görünen ad."
+    },
+    "name_en": {
+      "type": "string",
+      "description": "İngilizce görünen ad."
+    },
+    "description": {
+      "type": "string",
+      "description": "Türkçe açıklama."
+    },
+    "description_en": {
+      "type": "string",
+      "description": "İngilizce açıklama."
+    },
+    "version": {
+      "type": "string",
+      "default": "0.1.0"
+    },
+    "runtime": {
+      "type": "string",
+      "enum": ["exec", "wasm"],
+      "default": "exec",
+      "description": "exec: harici komut çalıştırır; wasm: wasmi sandbox içinde çalıştırır."
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Çalıştırılacak komut veya .wasm dosyası."
+    },
+    "args": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["network", "fs_read", "fs_write", "exec"]
+      },
+      "description": "Eklentinin talep ettiği izinler."
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["windows", "linux", "macos", "all", "any"]
+      }
+    },
+    "requires": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "install_hint": { "type": "string" },
+    "install_hint_en": { "type": "string" },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "label": { "type": "string" },
+          "label_en": { "type": "string" },
+          "flag": { "type": "string" },
+          "default": { "type": "string" },
+          "required": { "type": "boolean" },
+          "placeholder": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["text", "file", "dir", "save_file", ""]
+          }
+        }
+      }
+    }
+  }
+}

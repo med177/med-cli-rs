@@ -4,7 +4,7 @@
 
 **zez**, Rust (Edition 2021) ile geliştirilmiş çok amaçlı bir **CLI araç kutusu** ve aynı çekirdek kütüphaneyi paylaşan **`gpui-kit`** tabanlı **masaüstü GUI** uygulamasıdır.
 
-Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en sık kullanılan **60 CLI aracını** (GUI'de özel **Vektör DB (RAG)** bölümüyle birlikte **62 sayfa**) tek bir hafif ikili dosyada (`zez`) ve modern bir masaüstü arayüzünde (`zez-gui`) bir araya getirir.
+Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en sık kullanılan **80+ CLI aracını** (GUI'de **Qdrant + Yerel SQLite Vektör DB (RAG)**, **İş Akışı Zinciri**, **Sekmeli Çalışma**, **Ön Ayarlar** ve **WASM sandbox eklenti sistemi** ile **87 sayfa**) tek bir hafif ikili dosyada (`zez`) ve modern bir masaüstü arayüzünde (`zez-gui`) bir araya getirir.
 
 > Windows x64 `release` CLI ikili ayarları (`strip = true`, `lto = true`, `opt-level = "z"`).
 
@@ -25,7 +25,8 @@ Günlük yazılım geliştirme, ağ tanılama ve dosya/sistem işlemlerinde en s
   - **Markdown desteği** (`TextView::markdown`): RAG sohbet balonlarında ve `Markdown` / `Ham Metin` geçişli çıktı panelinde
   - Çıktıyı panoya kopyalama, dosyaya kaydetme ve arayüzü bloklamadan arka plan Tokio yürütme
 - **Shell otomatik tamamlama:** `powershell`, `bash`, `zsh`, `fish` ve `elvish` desteği (`clap_complete`).
-- **Otomatik sürüm derlemesi:** `.github/workflows/release.yml` ile Windows, Linux (`musl`) ve macOS (`arm64`) CLI ve Windows GUI artifact üretimi.
+- **Global `--json` çıktı modu:** Tüm CLI komutları betikler ve `jq` için `--json` zarfı (uzun akışlarda NDJSON) üretir.
+- **Otomatik CI ve sürüm derlemesi:** `.github/workflows/ci.yml` ile `fmt`/`clippy`/`test`, `.github/workflows/release.yml` ile Windows, Linux ve macOS CLI ve GUI artifact üretimi.
 
 ---
 
@@ -270,3 +271,14 @@ Depoda bulunan [`.github/workflows/release.yml`](.github/workflows/release.yml),
 - `rename` ve `clean` komutları varsayılan olarak yalnızca önizleme (**dry-run**) üretir; dosya değişikliği/silme için açıkça `--apply` verilmelidir.
 - `request`, `download`, `headers`, `tls`, `whois`, `bench`, `probe`, `ws`, `vector` (çevrimdışı `chunk` hariç), `--public` ile `ip` ve harici sunuculu `dns` dış ağa bağlanır.
 - `vector` tarafından desteklenen ortam değişkenleri: `QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_URL`, `EMBEDDING_MODEL`, `EMBEDDING_API_KEY`, `CHAT_URL`, `CHAT_MODEL`, `CHAT_API_KEY`, `OPENAI_API_KEY`.
+
+---
+
+## Yeni Eklenen Araçlar ve Yetenekler
+
+- **Ağ & Güvenlik:** `traceroute`, `scan` (CIDR host+port), `speedtest`, `mail-check` (MX/SPF/DMARC/DKIM), `proxy` (yerel loglayıcı HTTP proxy), `graphql`, `port-proc`
+- **Dosya & Sistem:** `sync` (dry-run SHA-256 senkronizasyon), `encrypt` / `decrypt` (AES-256-GCM + Argon2id), `image` (EXIF/boyutlandırma/dönüştürme/temizleme), `pdf` (bilgi/metin/birleştirme/bölme), `tree` (`.gitignore` uyumlu), `replace` (regex toplu değiştirme), `secrets`, `tail`
+- **Geliştirici Araçları & Otomasyon:** `csv`, `bits`, `fake` (Türkçe sahte veri), `snippet` (cURL -> Rust/Python/JS/Go), `git`, `env-diff`, `docker`, `pipe` (iş akışı zinciri)
+- **RAG & Vektör DB:** Sunucusuz yerel SQLite backend (`LocalVectorDb`), BM25 + vektör hibrit arama (RRF), reranker, PDF/DOCX/HTML metin çıkarma, sohbet geçmişi ve streaming (`local-ingest`, `local-ask`, `local-sources`, `local-delete-source`)
+- **Eklenti Ekosistemi:** `plugin install <git-url>`, `plugin validate` (`schemas/plugin.schema.json`), izin bildirimi/onayı (`--allow-perms`) ve yakıt sınırlı `wasmi` WASM sandbox (`plugin run-wasm`)
+- **GUI UX:** Sekmeli çalışma, kayıtlı ön ayarlar, çalışan görev için iptal/durum çubuğu, genişletilmiş sürükle-bırak, tablo görünümü ve Linux/macOS GUI release derlemeleri

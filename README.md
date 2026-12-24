@@ -4,7 +4,7 @@
 
 **zez** is a multipurpose **CLI toolkit** written in Rust (Edition 2021) paired with a **`gpui-kit`**-based **desktop GUI** sharing the exact same core library.
 
-It brings together **60 CLI tools** (organized into **62 GUI pages**, including a dedicated **Vector DB (RAG)** section) in a single lightweight binary (`zez`) and a modern desktop interface (`zez-gui`).
+It brings together **80+ CLI tools** (organized into **87 GUI pages**, including **Qdrant + Local SQLite Vector DB (RAG)**, **Workflow Pipelines**, and **Plugin Ecosystem with WASM sandbox**) in a single lightweight binary (`zez`) and a modern desktop interface (`zez-gui`).
 
 > Windows x64 `release` CLI binary settings (`strip = true`, `lto = true`, `opt-level = "z"`).
 
@@ -25,7 +25,8 @@ It brings together **60 CLI tools** (organized into **62 GUI pages**, including 
   - **Markdown rendering** (`TextView::markdown`) in the RAG chat bubbles and toggleable `Markdown` / `Raw Text` output panel
   - Background Tokio execution so network and file operations never block the UI thread
 - **Shell autocompletion:** `powershell`, `bash`, `zsh`, `fish`, and `elvish` via `clap_complete`.
-- **Automated release builds:** `.github/workflows/release.yml` produces Windows, Linux (`musl`), and macOS (`arm64`) CLI artifacts.
+- **Global `--json` output mode:** Every CLI command supports `--json` for a machine-readable JSON envelope (plus NDJSON streaming for long-running commands).
+- **Automated CI & cross-platform releases:** `.github/workflows/ci.yml` validates formatting, clippy, and tests; `.github/workflows/release.yml` builds Windows, Linux, and macOS CLI and GUI artifacts.
 
 ---
 
@@ -268,3 +269,14 @@ See [**DEPLOY.md**](DEPLOY.md) for detailed local build, `cross` / `musl` cross-
 - `rename` and `clean` run in **dry-run** preview mode by default; pass `--apply` to modify or delete files.
 - `request`, `download`, `headers`, `tls`, `whois`, `bench`, `probe`, `ws`, `vector` (except offline `chunk`), `ip --public`, and `dns` with external servers make outbound network calls.
 - Environment variables supported by `vector`: `QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_URL`, `EMBEDDING_MODEL`, `EMBEDDING_API_KEY`, `CHAT_URL`, `CHAT_MODEL`, `CHAT_API_KEY`, `OPENAI_API_KEY`.
+
+---
+
+## Newly Added Tools & Capabilities
+
+- **Network & Security:** `traceroute`, `scan` (CIDR host+port), `speedtest`, `mail-check` (MX/SPF/DMARC/DKIM), `proxy` (local logging HTTP proxy), `graphql`, `port-proc`
+- **Files & System:** `sync` (dry-run SHA-256 sync), `encrypt` / `decrypt` (AES-256-GCM + Argon2id), `image` (EXIF/resize/convert/strip), `pdf` (info/text/merge/split), `tree` (`.gitignore`-aware), `replace` (regex bulk replace), `secrets`, `tail`
+- **Developer Tools & Automation:** `csv`, `bits`, `fake` (Turkish test data), `snippet` (cURL to Rust/Python/JS/Go), `git`, `env-diff`, `docker`, `pipe` (workflow chaining)
+- **RAG & Vector DB:** Local serverless SQLite backend (`LocalVectorDb`), hybrid BM25 + vector search (RRF fusion), reranker, PDF/DOCX/HTML text extraction, conversation history, streaming (`local-ingest`, `local-ask`, `local-sources`, `local-delete-source`)
+- **Plugin Ecosystem:** `plugin install <git-url>`, `plugin validate` (`schemas/plugin.schema.json`), permission declarations & approval (`--allow-perms`), and fuel-limited `wasmi` WASM sandbox (`plugin run-wasm`)
+- **GUI UX:** Tabbed workspace, saved presets, running task cancel/status bar, extended drag-and-drop, table view, and Linux/macOS GUI release builds

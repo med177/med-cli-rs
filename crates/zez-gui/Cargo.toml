@@ -9,6 +9,9 @@ anyhow = "1"
 gpui-kit = "1.1.0"
 zez = { path = "../.." }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+tray-icon = "0.29.0"
+global-hotkey = "0.11.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0"

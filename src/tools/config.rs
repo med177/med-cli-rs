@@ -31,6 +31,15 @@ pub struct SavedVectorSettings {
     pub replace_source: bool,
 }
 
+/// Bir form için kaydedilmiş adlandırılmış parametre ön ayarı.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedPreset {
+    pub name: String,
+    pub tool_id: String,
+    pub fields: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GuiConfig {
@@ -39,6 +48,8 @@ pub struct GuiConfig {
     pub favorites: Vec<String>,
     pub history: Vec<SavedHistoryEntry>,
     pub vector: SavedVectorSettings,
+    pub presets: Vec<SavedPreset>,
+    pub open_tabs: Vec<String>,
 }
 
 pub fn gui_config_path() -> PathBuf {

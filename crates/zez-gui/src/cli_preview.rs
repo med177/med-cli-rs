@@ -407,6 +407,7 @@ impl MedCliApp {
                     "zez plugin list".to_string()
                 }
             }
+            p => format!("zez {}", p.id()),
         }
     }
 }

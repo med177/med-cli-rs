@@ -137,12 +137,22 @@ pub struct PluginManifest {
     /// Boş bırakılırsa `command` yerel dosya değilse otomatik kontrol edilir.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Çalıştırma ortamı: `"exec"` (varsayılan) veya `"wasm"` (sandboxed wasmi).
+    #[serde(default = "default_runtime")]
+    pub runtime: String,
+    /// İstenen izinler (`"network"`, `"fs_read"`, `"fs_write"`, `"exec"`).
+    #[serde(default)]
+    pub permissions: Vec<String>,
     /// Eksik gereksinim olduğunda gösterilecek kurulum ipucu (Türkçe).
     #[serde(default)]
     pub install_hint: String,
     /// Eksik gereksinim olduğunda gösterilecek kurulum ipucu (İngilizce).
     #[serde(default)]
     pub install_hint_en: String,
+}
+
+fn default_runtime() -> String {
+    "exec".to_string()
 }
 
 fn default_version() -> String {
@@ -493,6 +503,8 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
         }],
         platforms: vec!["windows".to_string(), "linux".to_string(), "macos".to_string()],
         requires: vec![command.to_string()],
+        runtime: "exec".to_string(),
+        permissions: vec!["exec".to_string()],
         install_hint: String::new(),
         install_hint_en: String::new(),
     };

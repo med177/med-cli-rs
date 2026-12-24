@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust kurulumu
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Linux GUI bağımlılıkları
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libfontconfig1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev libxtst-dev pkg-config
+
+      - name: Biçimlendirme kontrolü (cargo fmt)
+        run: cargo fmt --check
+
+      - name: Lint kontrolü (cargo clippy)
+        run: cargo clippy -p zez --all-targets -- -D warnings
+
+      - name: Birim ve entegrasyon testleri
+        run: cargo test -p zez
+
+      - name: Workspace kontrolü
+        run: cargo check --workspace

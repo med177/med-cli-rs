@@ -4,7 +4,37 @@ pub use tools::{resolve_absolute_path, resolve_text_or_file};
 
 pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
-    GuiConfig, SavedHistoryEntry, SavedVectorSettings,
+    GuiConfig, SavedHistoryEntry, SavedPreset, SavedVectorSettings,
+};
+pub use tools::devtools_roadmap::{
+    csv_to_json, diff_env_contents, format_bits_report, format_csv_table, format_env_diff,
+    format_git_stats, parse_curl_structured, run_bits, run_csv_parse, run_docker_logs,
+    run_docker_ps, run_env_diff, run_fake, run_git_stats, run_http_snippet, BitsReport, CsvReport,
+    EnvDiffReport, FakeKind, GitAuthorStat, GitStatsReport, ParsedCurl, SnippetLang,
+};
+pub use tools::files_roadmap::{
+    format_bulk_replace_report, format_image_info, format_sync_report, format_tree_report,
+    run_bulk_replace, run_decrypt_file, run_encrypt_file, run_image_info, run_image_transform,
+    run_pdf_extract_text, run_pdf_info, run_pdf_merge, run_pdf_split, run_sync, run_tree,
+    BulkReplaceReport, ImageInfoReport, ReplaceFileChange, SyncAction, SyncReport, TreeReport,
+    ValueInfo,
+};
+pub use tools::network_roadmap::{
+    evaluate_mail_issues, format_mail_check_report, format_scan_report, format_speedtest_report,
+    format_traceroute_report, parse_traceroute_output, run_cidr_scan, run_graphql, run_http_proxy,
+    run_mail_check, run_speedtest, run_traceroute, GraphqlResponse, MailCheckReport, ProxyLogEntry,
+    ScanHostResult, ScanReport, SpeedtestReport, TracerouteHop, TracerouteReport,
+    GRAPHQL_INTROSPECTION_QUERY,
+};
+pub use tools::pipeline::{run_pipeline, PipelineReport, PipelineStepTrace};
+pub use tools::plugins_extra::{
+    check_plugin_permissions, install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest,
+    ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
+};
+pub use tools::vector_roadmap::{
+    bm25_scores, extract_document_text, extract_docx_text, hybrid_rrf_fuse, local_rag_ask,
+    local_rag_ingest_file, parse_chat_history, rerank_hits, strip_html_to_text,
+    LocalIngestSummary, LocalVectorDb,
 };
 pub use tools::devtools::{
     base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
@@ -584,6 +614,8 @@ mod tests {
                 output: "{}".to_string(),
             }],
             vector: SavedVectorSettings::default(),
+            presets: Vec::new(),
+            open_tabs: Vec::new(),
         };
         save_gui_config_to(&cfg_path, &cfg)?;
         let loaded = load_gui_config_from(&cfg_path)?;

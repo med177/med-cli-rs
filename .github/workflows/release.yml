@@ -55,24 +55,47 @@ jobs:
           path: ${{ matrix.artifact }}
 
   build-gui:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: zez-gui.exe
+            artifact: zez-gui-windows-x64.exe
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: zez-gui
+            artifact: zez-gui-linux-x64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bin: zez-gui
+            artifact: zez-gui-macos-arm64
+
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Rust kurulumu
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: ${{ matrix.target }}
+
+      - name: Linux GUI bağımlılıkları
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libfontconfig1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev libxtst-dev pkg-config
 
       - name: GUI Release derlemesi
-        run: cargo build -p zez-gui --release --target x86_64-pc-windows-msvc
+        run: cargo build -p zez-gui --release --target ${{ matrix.target }}
 
       - name: Çıktıyı yeniden adlandır
         shell: bash
-        run: cp "target/x86_64-pc-windows-msvc/release/zez-gui.exe" "zez-gui-windows-x64.exe"
+        run: cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${{ matrix.artifact }}"
 
       - name: Artifact yükle
         uses: actions/upload-artifact@v4
         with:
-          name: zez-gui-windows-x64.exe
-          path: zez-gui-windows-x64.exe
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
