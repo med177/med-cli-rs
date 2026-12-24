@@ -5,11 +5,12 @@ use gpui_kit::{
         label::Label,
         ActiveTheme as _, Sizable as _,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 use med_cli_rs::{
-    create_sample_plugin, default_plugins_dir, discover_plugins, format_plugins_list,
-    plugin_search_dirs, run_plugin,
+    check_plugin_requirements, create_sample_plugin, default_plugins_dir, discover_plugins,
+    format_plugins_list, plugin_search_dirs, run_plugin,
 };
 
 use crate::i18n::Lang;
@@ -277,6 +278,105 @@ impl MedCliApp {
         let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
         let selected = &self.plugins_list[self.selected_plugin_idx];
+        let env_status = check_plugin_requirements(selected);
+        let status_label = if env_status.ready {
+            self.t("Kullanıma Hazır", "Ready to Use")
+        } else if !env_status.platform_ok {
+            self.t("Bu Platformda Desteklenmiyor", "Unsupported Platform")
+        } else {
+            self.t("Eksik Gereksinim", "Missing Requirement")
+        };
+        let status_color = if env_status.ready {
+            cx.theme().foreground
+        } else {
+            cx.theme().danger
+        };
+        let status_border = if env_status.ready {
+            border
+        } else {
+            cx.theme().danger
+        };
+
+        let mut dep_items: Vec<String> = env_status
+            .present_deps
+            .iter()
+            .map(|d| format!("✓ {}", d))
+            .collect();
+        for d in &env_status.missing_deps {
+            dep_items.push(format!("✗ {}", d));
+        }
+        let deps_text = if dep_items.is_empty() {
+            self.t("Ek araç gerekmez (yerel binary)", "No external runtime needed (local binary)")
+                .to_string()
+        } else {
+            dep_items.join("   ")
+        };
+        let hint_text = selected.manifest.display_install_hint(is_en);
+
+        let compat_card = div()
+            .p_2p5()
+            .rounded_md()
+            .border_1()
+            .border_color(status_border)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(status_color)
+                            .child(format!(
+                                "{}  •  {}: {}",
+                                status_label,
+                                self.t("Mevcut sistem", "Current OS"),
+                                env_status.current_platform
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!(
+                                "{}: {}",
+                                self.t("Platform", "Platforms"),
+                                env_status.supported_platforms.join(", ")
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(if env_status.missing_deps.is_empty() {
+                        muted
+                    } else {
+                        cx.theme().danger
+                    })
+                    .child(format!(
+                        "{}: {}",
+                        self.t("Gereksinimler", "Requirements"),
+                        deps_text
+                    )),
+            )
+            .when(!env_status.ready && !hint_text.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!(
+                            "{}: {}",
+                            self.t("Kurulum", "Install"),
+                            hint_text
+                        )),
+                )
+            });
 
         let meta_bar = div()
             .flex()
@@ -486,6 +586,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_3()
+            .child(compat_card)
             .child(meta_bar)
             .children(param_rows)
             .child(extra_row)

@@ -5,6 +5,10 @@
   "description": "İki git tag veya aralık arasındaki commit'lerden Markdown CHANGELOG üretir",
   "description_en": "Generate Markdown CHANGELOG entries between two git tags or refs",
   "version": "1.0.0",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": ["node", "git"],
+  "install_hint": "Node.js ve Git kurulu olmalıdır.",
+  "install_hint_en": "Requires Node.js and Git installed.",
   "command": "node",
   "args": ["main.mjs"],
   "params": [

@@ -1,0 +1,35 @@
+{
+  "id": "json-schema-check",
+  "name": "JSON Alan Doğrulayıcı (PY)",
+  "name_en": "JSON Field Validator (PY)",
+  "description": "Python eklentisi: JSON dosyasının zorunlu üst seviye anahtarlarını ve tiplerini doğrular",
+  "description_en": "Python plugin: verify required top-level keys and types in a JSON file",
+  "version": "1.0.0",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": ["python3"],
+  "install_hint": "Python 3 kurun (https://www.python.org/downloads/ veya winget install Python.Python.3.12).",
+  "install_hint_en": "Install Python 3 (https://www.python.org/downloads/ or winget install Python.Python.3.12).",
+  "command": "python3",
+  "args": ["main.py"],
+  "params": [
+    {
+      "name": "file",
+      "kind": "file",
+      "label": "JSON Dosyası",
+      "label_en": "JSON File",
+      "flag": "--file",
+      "default": "",
+      "required": true,
+      "placeholder": "veri.json"
+    },
+    {
+      "name": "required",
+      "kind": "text",
+      "label": "Zorunlu Anahtarlar (virgülle)",
+      "label_en": "Required Keys (comma-separated)",
+      "flag": "--required",
+      "default": "id,name",
+      "placeholder": "id,name,version"
+    }
+  ]
+}

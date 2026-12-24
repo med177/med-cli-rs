@@ -1,0 +1,25 @@
+{
+  "id": "disk-free",
+  "name": "Disk Kullanımı (SH)",
+  "name_en": "Disk Free (SH)",
+  "description": "Linux/macOS Shell eklentisi: df -h ile dosya sistemi doluluk oranlarını gösterir",
+  "description_en": "Linux/macOS Shell plugin: show filesystem usage with df -h",
+  "version": "1.0.0",
+  "platforms": ["linux", "macos"],
+  "requires": ["sh", "df"],
+  "install_hint": "Linux / macOS kabuk aracıdır (Windows'ta WSL içinde çalışır).",
+  "install_hint_en": "Linux / macOS shell tool (requires WSL on Windows).",
+  "command": "sh",
+  "args": ["main.sh"],
+  "params": [
+    {
+      "name": "path",
+      "kind": "dir",
+      "label": "Dizin / Bağlama Noktası",
+      "label_en": "Directory / Mount Point",
+      "flag": "",
+      "default": ".",
+      "placeholder": "/"
+    }
+  ]
+}

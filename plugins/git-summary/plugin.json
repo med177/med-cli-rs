@@ -5,6 +5,10 @@
   "description": "Bir repoda son N günün commit özeti, yazarlar ve en çok değişen dosyaları raporlar",
   "description_en": "Summarize recent commits, top authors, and most changed files for the last N days",
   "version": "1.0.0",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": ["node", "git"],
+  "install_hint": "Node.js ve Git kurulu olmalıdır.",
+  "install_hint_en": "Requires Node.js and Git installed.",
   "command": "node",
   "args": ["main.mjs"],
   "params": [

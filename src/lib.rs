@@ -59,9 +59,10 @@ pub use tools::extras::{
     SecretScanReport, TailOptions,
 };
 pub use tools::plugins::{
-    create_sample_plugin, default_plugins_dir, discover_plugins, discover_plugins_in_dir,
-    find_plugin, format_plugins_list, load_plugin_manifest, plugin_search_dirs, run_plugin,
-    LoadedPlugin, PluginManifest, PluginParam, PluginRunResult,
+    check_plugin_requirements, create_sample_plugin, default_plugins_dir, discover_plugins,
+    discover_plugins_in_dir, find_plugin, format_plugins_list, load_plugin_manifest,
+    plugin_search_dirs, run_plugin, LoadedPlugin, PluginEnvStatus, PluginManifest, PluginParam,
+    PluginRunResult,
 };
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
@@ -946,6 +947,18 @@ mod tests {
             kind: "text".to_string(),
         };
         assert_eq!(explicit_text.effective_kind(), "text");
+
+        let env_status = check_plugin_requirements(p);
+        assert!(env_status.platform_ok);
+        assert!(!env_status.supported_platforms.is_empty());
+
+        let mut missing_plugin = p.clone();
+        missing_plugin.manifest.requires = vec!["__med_cli_nonexistent_tool__".to_string()];
+        let missing_status = check_plugin_requirements(&missing_plugin);
+        assert!(!missing_status.ready);
+        assert!(missing_status
+            .missing_deps
+            .contains(&"__med_cli_nonexistent_tool__".to_string()));
 
         fs::remove_dir_all(&temp_root)?;
         Ok(())

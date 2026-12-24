@@ -5,6 +5,10 @@
   "description": "ImageMagick veya FFmpeg ile görsel boyutlandırma ve format dönüştürme (varsayılan dry-run)",
   "description_en": "Resize and convert images via ImageMagick or FFmpeg (dry-run by default)",
   "version": "1.0.0",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": ["node"],
+  "install_hint": "Node.js ve dönüştürme için ImageMagick (magick) veya FFmpeg (ffmpeg) gereklidir.",
+  "install_hint_en": "Requires Node.js plus ImageMagick (magick) or FFmpeg (ffmpeg) for resizing.",
   "command": "node",
   "args": ["main.mjs"],
   "params": [

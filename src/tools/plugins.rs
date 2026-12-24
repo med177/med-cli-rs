@@ -130,6 +130,19 @@ pub struct PluginManifest {
     pub args: Vec<String>,
     #[serde(default)]
     pub params: Vec<PluginParam>,
+    /// Desteklenen platformlar (`"windows"`, `"linux"`, `"macos"`). Boşsa tüm platformlar.
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    /// Çalışması için gereken dış komutlar/araçlar (ör. `["node", "docker"]`).
+    /// Boş bırakılırsa `command` yerel dosya değilse otomatik kontrol edilir.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// Eksik gereksinim olduğunda gösterilecek kurulum ipucu (Türkçe).
+    #[serde(default)]
+    pub install_hint: String,
+    /// Eksik gereksinim olduğunda gösterilecek kurulum ipucu (İngilizce).
+    #[serde(default)]
+    pub install_hint_en: String,
 }
 
 fn default_version() -> String {
@@ -151,6 +164,113 @@ impl PluginManifest {
         } else {
             &self.description
         }
+    }
+
+    pub fn display_install_hint(&self, english: bool) -> &str {
+        if english && !self.install_hint_en.trim().is_empty() {
+            &self.install_hint_en
+        } else {
+            &self.install_hint
+        }
+    }
+}
+
+/// Bir eklentinin mevcut cihazda çalışabilirlik durumu.
+#[derive(Clone, Debug, Serialize)]
+pub struct PluginEnvStatus {
+    pub current_platform: String,
+    pub supported_platforms: Vec<String>,
+    pub platform_ok: bool,
+    pub present_deps: Vec<String>,
+    pub missing_deps: Vec<String>,
+    pub ready: bool,
+}
+
+fn command_exists_in_path(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let direct = Path::new(trimmed);
+    if direct.is_absolute() && direct.is_file() {
+        return true;
+    }
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    #[cfg(target_os = "windows")]
+    let exts: &[&str] = &["", ".exe", ".cmd", ".bat", ".com"];
+    #[cfg(not(target_os = "windows"))]
+    let exts: &[&str] = &[""];
+
+    for dir in std::env::split_paths(&path_var) {
+        for ext in exts {
+            let candidate = if ext.is_empty() {
+                dir.join(trimmed)
+            } else {
+                dir.join(format!("{}{}", trimmed, ext))
+            };
+            if candidate.is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Eklentinin platform uyumluluğunu ve gereken dış araçların kurulu olup olmadığını denetler.
+pub fn check_plugin_requirements(plugin: &LoadedPlugin) -> PluginEnvStatus {
+    let current = std::env::consts::OS.to_string();
+    let supported_platforms: Vec<String> = if plugin.manifest.platforms.is_empty() {
+        vec!["windows".to_string(), "linux".to_string(), "macos".to_string()]
+    } else {
+        plugin
+            .manifest
+            .platforms
+            .iter()
+            .map(|p| p.trim().to_ascii_lowercase())
+            .filter(|p| !p.is_empty())
+            .collect()
+    };
+
+    let platform_ok = plugin.manifest.platforms.is_empty()
+        || supported_platforms
+            .iter()
+            .any(|p| p == "all" || p == "any" || p == &current);
+
+    let deps_to_check: Vec<String> = if !plugin.manifest.requires.is_empty() {
+        plugin.manifest.requires.clone()
+    } else {
+        let local = plugin.dir.join(&plugin.manifest.command);
+        if local.is_file() {
+            Vec::new()
+        } else {
+            vec![plugin.manifest.command.clone()]
+        }
+    };
+
+    let mut present_deps = Vec::new();
+    let mut missing_deps = Vec::new();
+    for dep in deps_to_check {
+        let clean = dep.trim().to_string();
+        if clean.is_empty() {
+            continue;
+        }
+        if plugin.dir.join(&clean).is_file() || command_exists_in_path(&clean) {
+            present_deps.push(clean);
+        } else {
+            missing_deps.push(clean);
+        }
+    }
+
+    let ready = platform_ok && missing_deps.is_empty();
+    PluginEnvStatus {
+        current_platform: current,
+        supported_platforms,
+        platform_ok,
+        present_deps,
+        missing_deps,
+        ready,
     }
 }
 
@@ -371,6 +491,10 @@ pub fn create_sample_plugin(plugins_root: &Path) -> Result<PathBuf> {
             placeholder: "İsim girin...".to_string(),
             kind: "text".to_string(),
         }],
+        platforms: vec!["windows".to_string(), "linux".to_string(), "macos".to_string()],
+        requires: vec![command.to_string()],
+        install_hint: String::new(),
+        install_hint_en: String::new(),
     };
     let json = serde_json::to_string_pretty(&manifest)?;
     fs::write(dir.join("plugin.json"), json)?;

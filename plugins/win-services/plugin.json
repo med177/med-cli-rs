@@ -1,0 +1,43 @@
+{
+  "id": "win-services",
+  "name": "Windows Servisleri (PS1)",
+  "name_en": "Windows Services (PS1)",
+  "description": "PowerShell eklentisi: Windows servislerini filtreleyip durumlarını listeler",
+  "description_en": "PowerShell plugin: filter and list Windows services and their statuses",
+  "version": "1.0.0",
+  "platforms": ["windows"],
+  "requires": ["powershell"],
+  "install_hint": "Yalnızca Windows üzerinde PowerShell ile çalışır.",
+  "install_hint_en": "Runs on Windows only with PowerShell.",
+  "command": "powershell",
+  "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "main.ps1"],
+  "params": [
+    {
+      "name": "filter",
+      "kind": "text",
+      "label": "Servis Adı Filtresi (opsiyonel)",
+      "label_en": "Service Name Filter (optional)",
+      "flag": "-Filter",
+      "default": "",
+      "placeholder": "docker veya sql"
+    },
+    {
+      "name": "status",
+      "kind": "text",
+      "label": "Durum (All / Running / Stopped)",
+      "label_en": "Status (All / Running / Stopped)",
+      "flag": "-Status",
+      "default": "Running",
+      "placeholder": "Running"
+    },
+    {
+      "name": "limit",
+      "kind": "text",
+      "label": "Maks. Satır",
+      "label_en": "Max Rows",
+      "flag": "-Limit",
+      "default": "25",
+      "placeholder": "25"
+    }
+  ]
+}

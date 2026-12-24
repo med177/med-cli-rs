@@ -1,0 +1,26 @@
+{
+  "id": "text-entropy",
+  "name": "Metin & Token Analizörü (Rust)",
+  "name_en": "Text & Token Analyzer (Rust)",
+  "description": "Derlenmiş yerel Rust eklentisi: harici runtime olmadan yaklaşık token sayısı, okuma süresi ve Shannon entropisi hesaplar",
+  "description_en": "Compiled native Rust plugin: computes approx token count, reading time, and Shannon entropy with zero runtime deps",
+  "version": "1.0.0",
+  "platforms": ["windows"],
+  "requires": [],
+  "install_hint": "Diğer platformlar için: rustc -O main.rs -o text-entropy",
+  "install_hint_en": "On other platforms compile with: rustc -O main.rs -o text-entropy",
+  "command": "text-entropy.exe",
+  "args": [],
+  "params": [
+    {
+      "name": "file",
+      "kind": "file",
+      "label": "Analiz Edilecek Dosya",
+      "label_en": "File to Analyze",
+      "flag": "--file",
+      "default": "../../README.md",
+      "required": true,
+      "placeholder": "metin.md"
+    }
+  ]
+}

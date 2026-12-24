@@ -5,6 +5,10 @@
   "description": "Çalışan/tüm container'ları listele, son logları gör veya yeniden başlat",
   "description_en": "List running/all Docker containers, view recent logs, or restart a container",
   "version": "1.0.0",
+  "platforms": ["windows", "linux", "macos"],
+  "requires": ["node", "docker"],
+  "install_hint": "Node.js ve Docker Desktop/Engine kurulu ve çalışıyor olmalıdır.",
+  "install_hint_en": "Requires Node.js and Docker Desktop/Engine installed and running.",
   "command": "node",
   "args": ["main.mjs"],
   "params": [
