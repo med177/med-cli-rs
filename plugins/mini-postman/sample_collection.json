@@ -1,0 +1,29 @@
+{
+  "environments": {
+    "dev": {
+      "base_url": "https://httpbin.org"
+    },
+    "prod": {
+      "base_url": "https://httpbin.org"
+    }
+  },
+  "requests": [
+    {
+      "name": "get-ip",
+      "method": "GET",
+      "url": "{{base_url}}/ip",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "name": "post-echo",
+      "method": "POST",
+      "url": "{{base_url}}/post",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"source\":\"med-cli-rs\",\"plugin\":\"mini-postman\"}"
+    }
+  ]
+}

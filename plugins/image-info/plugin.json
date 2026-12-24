@@ -1,0 +1,21 @@
+{
+  "id": "image-info",
+  "name": "Görsel Bilgi (PNG/JPG/GIF)",
+  "name_en": "Image Info (PNG/JPG/GIF)",
+  "description": "Görsel dosyasının formatını, boyutunu (px) ve dosya büyüklüğünü okur",
+  "description_en": "Inspects image format, dimensions (px), and file size",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "file",
+      "label": "Görsel Dosya Yolu",
+      "label_en": "Image File Path",
+      "flag": "--file",
+      "default": "../../assets/gui_screenshot.png",
+      "required": true,
+      "placeholder": "resim.png"
+    }
+  ]
+}

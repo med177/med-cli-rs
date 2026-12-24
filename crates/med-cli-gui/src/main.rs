@@ -7,6 +7,7 @@ mod forms_files;
 mod forms_files_more;
 mod forms_network;
 mod forms_network_more;
+mod forms_plugins;
 mod forms_plus;
 mod forms_vector;
 mod page;
@@ -448,6 +449,12 @@ pub(crate) struct MedCliApp {
     pub(crate) tail_filter: Entity<InputState>,
     pub(crate) tail_ignore_case: bool,
 
+    // Harici Eklenti Sistemi (plugin.json)
+    pub(crate) plugins_list: Vec<med_cli_rs::LoadedPlugin>,
+    pub(crate) selected_plugin_idx: usize,
+    pub(crate) plugin_param_inputs: Vec<(String, Entity<InputState>)>,
+    pub(crate) plugin_extra_args: Entity<InputState>,
+
     // Çıktı ve çalışma durumu
     pub(crate) is_running: bool,
     pub(crate) last_status: Option<(bool, SharedString)>,
@@ -568,7 +575,7 @@ impl MedCliApp {
 
         let initial_page = favorites.first().copied().unwrap_or(Page::Request);
         let mut initial_collapsed: HashSet<&'static str> =
-            ["net", "files", "dev", "vec"].into_iter().collect();
+            ["net", "files", "dev", "vec", "plugins"].into_iter().collect();
         // Favori yoksa Ağ & Güvenlik açık gelsin ki başlangıç ekranı boş kalmasın
         if favorites.is_empty() {
             initial_collapsed.remove("net");
@@ -763,6 +770,11 @@ impl MedCliApp {
             tail_filter: inp("ERROR|WARN", "", window, cx),
             tail_ignore_case: true,
 
+            plugins_list: med_cli_rs::discover_plugins(),
+            selected_plugin_idx: 0,
+            plugin_param_inputs: Vec::new(),
+            plugin_extra_args: inp("--flag value", "", window, cx),
+
             is_running: false,
             last_status: None,
             last_output_path: None,
@@ -786,6 +798,7 @@ impl MedCliApp {
         ) {
             app.auto_fetch_vector_metadata(window, cx);
         }
+        app.rebuild_plugin_param_inputs(window, cx);
         app
     }
 
@@ -1636,6 +1649,10 @@ impl MedCliApp {
             .into_iter()
             .filter(|p| p.matches_filter(&filter))
             .collect();
+        let plugin_items: Vec<Page> = Page::PLUGIN_PAGES
+            .into_iter()
+            .filter(|p| p.matches_filter(&filter))
+            .collect();
 
         let mut sidebar = Sidebar::new("main-sidebar")
             .collapsible(SidebarCollapsible::Offcanvas)
@@ -1768,6 +1785,14 @@ impl MedCliApp {
             IconName::Bot,
             self.t("Vektör DB (RAG)", "Vector DB (RAG)"),
             vector_items,
+            cx,
+        );
+        sidebar = add_group(
+            sidebar,
+            "plugins",
+            IconName::Puzzle,
+            self.t("Eklentiler", "Plugins"),
+            plugin_items,
             cx,
         );
 
@@ -2947,6 +2972,7 @@ impl Render for MedCliApp {
             Page::VectorChat => self.render_vector_chat_page(cx),
             Page::VectorIngest => self.render_vector_ingest_page(cx),
             Page::VectorManage => self.render_vector_manage_page(cx),
+            Page::Plugins => self.render_plugins_form(cx),
         };
 
         let palette_overlay = if self.palette_open {

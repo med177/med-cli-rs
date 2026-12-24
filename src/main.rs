@@ -527,6 +527,21 @@ enum JwtSignTarget {
 }
 
 #[derive(Subcommand)]
+enum PluginAction {
+    List,
+    Dir,
+    Info {
+        id: String,
+    },
+    InitSample,
+    Run {
+        id: String,
+        #[clap(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum VectorTarget {
     /// Qdrant'taki koleksiyonları listeler
     Collections,

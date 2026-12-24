@@ -73,6 +73,8 @@ pub enum Page {
     VectorChat,
     VectorIngest,
     VectorManage,
+    // Eklentiler (1)
+    Plugins,
 }
 
 impl Page {
@@ -153,17 +155,21 @@ impl Page {
         Page::VectorManage,
     ];
 
+    pub const PLUGIN_PAGES: [Page; 1] = [Page::Plugins];
+
     pub fn all_pages() -> Vec<Page> {
         let mut all = Vec::with_capacity(
             Self::NETWORK_PAGES.len()
                 + Self::FILE_PAGES.len()
                 + Self::DEVTOOLS_PAGES.len()
-                + Self::VECTOR_PAGES.len(),
+                + Self::VECTOR_PAGES.len()
+                + Self::PLUGIN_PAGES.len(),
         );
         all.extend(Self::NETWORK_PAGES);
         all.extend(Self::FILE_PAGES);
         all.extend(Self::DEVTOOLS_PAGES);
         all.extend(Self::VECTOR_PAGES);
+        all.extend(Self::PLUGIN_PAGES);
         all
     }
 
@@ -234,6 +240,7 @@ impl Page {
             Page::VectorChat => "vector-chat",
             Page::VectorIngest => "vector-ingest",
             Page::VectorManage => "vector-manage",
+            Page::Plugins => "plugins",
         }
     }
 
@@ -327,6 +334,7 @@ impl Page {
             Page::VectorChat => "Vector DB — RAG Chat",
             Page::VectorIngest => "Vector DB — Ingest",
             Page::VectorManage => "Vector DB — Collections & Sources",
+            Page::Plugins => "External Plugins (plugin.json)",
         }
     }
 
@@ -400,6 +408,7 @@ impl Page {
             Page::VectorChat => "RAG Chat",
             Page::VectorIngest => "Ingest",
             Page::VectorManage => "Collections & Sources",
+            Page::Plugins => "Plugins",
         }
     }
 
@@ -473,6 +482,7 @@ impl Page {
             Page::VectorChat => "Connect Qdrant sources to an Ollama / OpenAI model for cited RAG chat.",
             Page::VectorIngest => "Chunk files, folders, or text and ingest embeddings into Qdrant.",
             Page::VectorManage => "Manage Qdrant collections, indexed sources, and raw vector points.",
+            Page::Plugins => "Discover and run external executable plugins defined via plugin.json manifests.",
         }
     }
 
@@ -546,6 +556,7 @@ impl Page {
             Page::VectorChat => "RAG Answer & Context",
             Page::VectorIngest => "Ingest / Preview Output",
             Page::VectorManage => "Collections / Sources / CRUD Output",
+            Page::Plugins => "Plugin Output",
         }
     }
 
@@ -563,6 +574,7 @@ impl Page {
             Page::VectorChat => "AI answer and cited source chunks will appear here as Markdown...",
             Page::VectorIngest => "Chunk preview, embeddings, or ingest report will appear here...",
             Page::VectorManage => "Qdrant collections, sources, and CRUD responses will appear here...",
+            Page::Plugins => "Plugin stdout, stderr, and status will appear here...",
             Page::Hexdump => "Offset, HEX, and ASCII dump will appear here...",
             Page::Md => "Generated HTML will appear here...",
             Page::Ps | Page::Loc | Page::Du => "Report table will appear here...",
@@ -637,6 +649,7 @@ impl Page {
             Page::VectorChat => "Vektör DB — RAG Sohbet",
             Page::VectorIngest => "Vektör DB — İndeksle",
             Page::VectorManage => "Vektör DB — Koleksiyon & Kaynaklar",
+            Page::Plugins => "Harici Eklentiler (plugin.json)",
         }
     }
 
@@ -707,6 +720,7 @@ impl Page {
             Page::VectorChat => "RAG Sohbet",
             Page::VectorIngest => "İndeksle",
             Page::VectorManage => "Koleksiyon & Kaynaklar",
+            Page::Plugins => "Eklentiler",
         }
     }
 
@@ -778,6 +792,7 @@ impl Page {
             Page::VectorChat => IconName::MessageSquare,
             Page::VectorIngest => IconName::FileUp,
             Page::VectorManage => IconName::Database,
+            Page::Plugins => IconName::Puzzle,
         }
     }
 
@@ -848,6 +863,7 @@ impl Page {
             Page::VectorChat => "Qdrant kaynaklarını seçili Ollama / OpenAI modeline bağlayıp kaynak atıflı sohbet edin.",
             Page::VectorIngest => "Dosya, klasör veya metni parçalayıp embedding API ile Qdrant koleksiyonuna yükleyin.",
             Page::VectorManage => "Qdrant koleksiyonlarını, yüklü kaynakları ve ham vektör kayıtlarını yönetin.",
+            Page::Plugins => "plugin.json manifestli harici eklentileri keşfedin, formdan parametre verip çalıştırın.",
         }
     }
 
@@ -918,6 +934,7 @@ impl Page {
             Page::VectorChat => "RAG Yanıtı & Kullanılan Bağlam",
             Page::VectorIngest => "İndeksleme / Önizleme Çıktısı",
             Page::VectorManage => "Koleksiyon / Kaynak / CRUD Çıktısı",
+            Page::Plugins => "Eklenti Çıktısı",
         }
     }
 
@@ -932,6 +949,7 @@ impl Page {
             Page::VectorChat => "AI yanıtı ve kullanılan kaynak parçaları burada Markdown olarak görünecek...",
             Page::VectorIngest => "Chunk önizleme, embedding veya indeksleme raporu burada görünecek...",
             Page::VectorManage => "Qdrant koleksiyon, kaynak listesi ve CRUD yanıtları burada görünecek...",
+            Page::Plugins => "Eklenti çıktısı (stdout / stderr) burada görünecek...",
             Page::Hexdump => "Dosyanın offset, HEX ve ASCII dökümü burada görünecek...",
             Page::Md => "Üretilen HTML kodu burada görünecek...",
             Page::Ps | Page::Loc | Page::Du => "Tablo raporu burada görünecek...",

@@ -1,0 +1,36 @@
+{
+  "id": "mini-postman",
+  "name": "Mini Postman",
+  "name_en": "Mini Postman",
+  "description": "Ortam değişkenli ({{var}}) kayıtlı HTTP istek koleksiyonu çalıştırıcı",
+  "description_en": "Saved HTTP request collection runner with {{var}} environment templates",
+  "version": "1.0.0",
+  "command": "node",
+  "args": ["main.mjs"],
+  "params": [
+    {
+      "name": "collection",
+      "label": "Koleksiyon JSON Dosyası",
+      "label_en": "Collection JSON File",
+      "flag": "--collection",
+      "default": "sample_collection.json",
+      "placeholder": "sample_collection.json"
+    },
+    {
+      "name": "env",
+      "label": "Ortam (dev / prod)",
+      "label_en": "Environment (dev / prod)",
+      "flag": "--env",
+      "default": "dev",
+      "placeholder": "dev"
+    },
+    {
+      "name": "request",
+      "label": "İstek Adı (boş = listele)",
+      "label_en": "Request Name (empty = list)",
+      "flag": "--request",
+      "default": "",
+      "placeholder": "get-ip"
+    }
+  ]
+}
