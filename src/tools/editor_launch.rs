@@ -385,7 +385,7 @@ pub fn resolve_launch_plan(
     let cwd = if let Some(raw_cwd) = &config.cwd {
         let expanded = expand_vars(raw_cwd, project_root, active_file);
         let p = PathBuf::from(&expanded);
-        if p.is_absolute() {
+        if p.is_absolute() || p.starts_with(project_root) {
             p
         } else {
             project_root.join(p)

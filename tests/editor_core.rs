@@ -253,7 +253,11 @@ fn test_vscode_launch_jsonc_and_plans() {
     let configs = parse_vscode_launch_json(go_jsonc).unwrap();
     assert_eq!(configs.len(), 2);
 
-    let root = Path::new("D:/demo");
+    let root = if cfg!(windows) {
+        Path::new("D:/demo")
+    } else {
+        Path::new("/demo")
+    };
     let go_run = resolve_launch_plan(&configs[0], LaunchAction::Run, root, None).unwrap();
     assert_eq!(
         go_run.command,
@@ -267,4 +271,9 @@ fn test_vscode_launch_jsonc_and_plans() {
     let cargo_run = resolve_launch_plan(&configs[1], LaunchAction::Run, root, None).unwrap();
     assert_eq!(cargo_run.command, "cargo run -p zez-gui");
     assert_eq!(cargo_run.cwd, root);
+
+    // Göreli proje kökünde `${workspaceFolder}` iki kez birleştirilmemeli (Linux/Windows uyumu).
+    let rel_root = Path::new("demo");
+    let rel_run = resolve_launch_plan(&configs[1], LaunchAction::Run, rel_root, None).unwrap();
+    assert_eq!(rel_run.cwd, rel_root);
 }

@@ -116,3 +116,8 @@ Yeni kayıtlar her zaman dosyanın **en altına** `## [YYYY-MM-DD] <tür> | <ba�
   - **Paket 3:** Hafif Git entegrasyonu (`src/tools/editor_git.rs` — branch rozeti, ağaçta `M`/`A`/`D`/`R`/`U` rozeti, `Git Diff` modalı), yan yana Split Editor (`h_resizable("editor-code-split")`), seçili metin sağ tık `zez` araç kısayolları (`JSON`, `Base64`, `JWT`, `SHA-256`).
   - **Paket 4:** Kademeli LSP istemci yardımcıları (`src/tools/editor_lsp.rs` — `F12` Tanıma Git, Hover Bilgi, Sunucu Durumu) ve çevrimdışı yerel SQLite RAG `Projeme Sor` paneli (`LocalVectorDb` BM25 hibrit).
 - **Doğrulama:** Her paket sonrasında `cargo fmt`, `cargo test -p zez` (63/63), `cargo clippy -p zez --all-targets -- -D warnings` (0 uyarı), `cargo build -p zez-gui` (0 uyarı) ve izole `smoke_test.ps1` + ekran görüntüsü kontrolleri → **`[RESULT] PASS`**. Plan: [plans/2026-12-25-editor-productivity-roadmap.md](plans/2026-12-25-editor-productivity-roadmap.md).
+
+## [2026-12-25] fix | Linux CI `test_vscode_launch_jsonc_and_plans` hatası
+- **Kök neden:** `tests/editor_core.rs` içindeki sabit `Path::new("D:/demo")` yolu Linux (`ubuntu-latest`) CI runner'ında `is_absolute() == false` döndüğü için `resolve_launch_plan` `cwd` değerini `D:/demo/D:/demo` olarak iki kez birleştiriyordu (ayrıca önceki bir koşuda `editor_terminal.rs` içinde `cargo fmt` farkı vardı).
+- **Çözüm:** `src/tools/editor_launch.rs` içinde `p.is_absolute() || p.starts_with(project_root)` kontrolü eklendi; `tests/editor_core.rs` içinde platforma uygun `root` ve göreli `${workspaceFolder}` doğrulaması eklendi.
+- **Doğrulama:** `cargo fmt --check`, `cargo clippy -p zez --all-targets -- -D warnings`, `cargo test -p zez` (63/63), wiki kırık link kontrolü (24 dosya, 0 kırık) ve `cargo check --workspace` geçti.
