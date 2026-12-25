@@ -8,6 +8,7 @@ mod editor_actions;
 mod editor_git_ui;
 mod editor_github_ui;
 mod editor_launch;
+mod editor_preview_ui;
 mod editor_search_ui;
 mod editor_terminal;
 mod editor_tree;

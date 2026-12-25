@@ -60,5 +60,15 @@ predicates = "3.1.4"
 tempfile = "3.27.0"
 wat = "1.264.0"
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Data_Pdf",
+    "Foundation",
+    "Storage",
+    "Storage_Streams",
+    "UI",
+    "Win32_System_Com",
+] }
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0"

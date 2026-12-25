@@ -2172,6 +2172,51 @@ pub const ENTRIES: &[(&str, [&str; LANG_COUNT])] = &[
     ("gh_save", ["Save", "Kaydet"]),
     ("gh_delete", ["Delete", "Sil"]),
     ("gh_tip_open_env", ["Open environment in GitHub", "Ortamı GitHub'da aç"]),
+    ("preview_open", ["Preview", "Önizle"]),
+    ("preview_edit", ["Edit", "Düzenle"]),
+    ("preview_split", ["Side by Side", "Yan Yana"]),
+    ("preview_open_browser", ["Open in Browser", "Tarayıcıda Aç"]),
+    ("preview_open_external", ["Open Externally", "Dışarıda Aç"]),
+    (
+        "preview_html_note",
+        [
+            "Embedded HTML preview shows formatted structure; use 'Open in Browser' for full CSS/JS.",
+            "Gömülü HTML önizlemesi temel biçimlendirmeyi gösterir; tam CSS/JS için 'Tarayıcıda Aç' kullanın.",
+        ],
+    ),
+    ("preview_fit", ["Fit", "Sığdır"]),
+    ("preview_zoom_in", ["Zoom In", "Yakınlaştır"]),
+    ("preview_zoom_out", ["Zoom Out", "Uzaklaştır"]),
+    ("preview_zoom_reset", ["Reset Zoom (100%)", "Yakınlaştırmayı Sıfırla (%100)"]),
+    ("preview_prev_page", ["Previous Page", "Önceki Sayfa"]),
+    ("preview_next_page", ["Next Page", "Sonraki Sayfa"]),
+    ("preview_page", ["Page", "Sayfa"]),
+    ("preview_page_view", ["Page View", "Sayfa"]),
+    ("preview_text_view", ["Text", "Metin"]),
+    ("preview_image", ["Image", "Görsel"]),
+    ("preview_loading", ["Loading preview…", "Önizleme yükleniyor…"]),
+    (
+        "preview_pdf_password",
+        [
+            "This PDF is password-protected and cannot be rendered inline.",
+            "Bu PDF şifre korumalı olduğu için doğrudan görüntülenemiyor.",
+        ],
+    ),
+    ("preview_pdf_empty", ["This PDF has no pages.", "Bu PDF dosyasında sayfa bulunamadı."]),
+    (
+        "preview_pdf_no_text",
+        [
+            "No selectable text layer found on this page (it may be scanned).",
+            "Bu sayfada seçilebilir metin katmanı bulunamadı (taranmış belge olabilir).",
+        ],
+    ),
+    (
+        "preview_pdf_render_error",
+        [
+            "Could not render PDF page inline",
+            "PDF sayfası doğrudan görüntülenemedi",
+        ],
+    ),
 ];
 
 static ENTRY_MAP: OnceLock<HashMap<&'static str, &'static [&'static str; LANG_COUNT]>> =

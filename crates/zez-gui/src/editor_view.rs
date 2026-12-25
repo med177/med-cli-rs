@@ -68,8 +68,20 @@ pub(crate) struct EditorTab {
     pub(crate) dirty: bool,
     pub(crate) last_disk_mtime: Option<std::time::SystemTime>,
     pub(crate) disk_changed: bool,
+    pub(crate) preview_kind: Option<zez::EditorPreviewKind>,
+    pub(crate) preview_mode: crate::editor_preview_ui::EditorPreviewMode,
+    pub(crate) image_meta: Option<zez::ImageInfoReport>,
+    pub(crate) image_zoom: Option<f32>,
+    pub(crate) image_show_exif: bool,
+    pub(crate) pdf_state: Option<crate::editor_preview_ui::PdfTabState>,
     pub(crate) state: Entity<EditorState>,
     pub(crate) _subscription: Subscription,
+}
+
+impl EditorTab {
+    pub(crate) fn is_binary_preview(&self) -> bool {
+        self.preview_kind.is_some_and(|k| k.is_binary_viewer())
+    }
 }
 
 /// Editör içi modal diyalog türleri.
@@ -1176,7 +1188,10 @@ impl CodeEditorView {
             )
     }
 
-    fn render_breadcrumb_bar(&self, tab: &EditorTab, cx: &Context<Self>) -> impl IntoElement {
+    fn render_breadcrumb_bar(&self, idx: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(tab) = self.tabs.get(idx) else {
+            return div().into_any_element();
+        };
         let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
         let fg = cx.theme().foreground;
@@ -1210,42 +1225,57 @@ impl CodeEditorView {
                 .into_any_element()
         };
 
+        let preview_controls = self.render_preview_toolbar_controls(idx, tab, cx);
+
         div()
             .flex_none()
             .flex()
             .items_center()
-            .gap_1()
-            .h(px(26.))
+            .justify_between()
+            .gap_2()
+            .h(px(30.))
             .px_3()
             .border_b_1()
             .border_color(border)
             .bg(cx.theme().background)
             .overflow_hidden()
-            .child(icon_el)
-            .children(parts.into_iter().enumerate().flat_map(|(i, part)| {
-                let is_last = i == last_idx;
-                let mut els: Vec<AnyElement> = Vec::new();
-                if i > 0 {
-                    els.push(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child("›")
-                            .into_any_element(),
-                    );
-                }
-                els.push(
-                    div()
-                        .text_xs()
-                        .when(is_last, |d| {
-                            d.font_weight(FontWeight::MEDIUM).text_color(fg)
-                        })
-                        .when(!is_last, |d| d.text_color(muted))
-                        .child(part)
-                        .into_any_element(),
-                );
-                els
-            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(icon_el)
+                    .children(parts.into_iter().enumerate().flat_map(|(i, part)| {
+                        let is_last = i == last_idx;
+                        let mut els: Vec<AnyElement> = Vec::new();
+                        if i > 0 {
+                            els.push(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child("›")
+                                    .into_any_element(),
+                            );
+                        }
+                        els.push(
+                            div()
+                                .text_xs()
+                                .when(is_last, |d| {
+                                    d.font_weight(FontWeight::MEDIUM).text_color(fg)
+                                })
+                                .when(!is_last, |d| d.text_color(muted))
+                                .truncate()
+                                .child(part)
+                                .into_any_element(),
+                        );
+                        els
+                    })),
+            )
+            .children(preview_controls)
+            .into_any_element()
     }
 
     fn render_editor_body(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1426,81 +1456,128 @@ impl CodeEditorView {
                     })
             });
 
-        let editor_area: AnyElement =
-            if let Some(split_tab) = self.split_tab.and_then(|si| self.tabs.get(si)) {
-                let border = cx.theme().border;
-                let muted = cx.theme().muted_foreground;
-                let split_header = div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .h(px(28.))
-                    .px_2p5()
-                    .border_b_1()
-                    .border_color(border)
-                    .bg(cx.theme().tab_bar)
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(muted)
-                            .truncate()
-                            .child(split_tab.name.clone()),
-                    )
-                    .child(
-                        Button::new("ed-split-close")
-                            .cursor_pointer()
-                            .ghost()
-                            .xsmall()
-                            .label("×")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.split_tab = None;
-                                cx.notify();
-                            })),
-                    );
-                let right_pane = div()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .min_h_0()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .border_l_1()
-                    .border_color(border)
-                    .child(split_header)
-                    .child(
-                        div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
-                            Editor::new(&split_tab.state)
-                                .bordered(false)
-                                .text_size(px(self.font_size))
-                                .h(relative(1.0)),
-                        ),
-                    );
+        let preview_mode = tab.preview_mode;
+        let is_binary_preview = tab.is_binary_preview();
+        let supports_source_toggle = tab.preview_kind.is_some_and(|k| k.supports_source_toggle());
 
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(
-                        h_resizable("editor-code-split")
-                            .with_state(&self.code_split_state)
-                            .child(
-                                resizable_panel()
-                                    .size_range(px(220.)..px(2400.))
-                                    .child(primary_editor),
-                            )
-                            .child(
-                                resizable_panel()
-                                    .size_range(px(220.)..px(2400.))
-                                    .child(right_pane),
-                            ),
-                    )
-                    .into_any_element()
-            } else {
-                primary_editor.into_any_element()
-            };
+        let editor_area: AnyElement = if is_binary_preview
+            || (supports_source_toggle
+                && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Preview)
+        {
+            self.render_preview_pane(idx, tab, cx)
+        } else if supports_source_toggle
+            && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Split
+        {
+            let border = cx.theme().border;
+            let preview_pane = self.render_preview_pane(idx, tab, cx);
+            let right_pane = div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .border_l_1()
+                .border_color(border)
+                .child(preview_pane);
+
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .child(
+                    h_resizable("editor-preview-split")
+                        .with_state(&self.code_split_state)
+                        .child(
+                            resizable_panel()
+                                .size_range(px(220.)..px(2400.))
+                                .child(primary_editor),
+                        )
+                        .child(
+                            resizable_panel()
+                                .size_range(px(220.)..px(2400.))
+                                .child(right_pane),
+                        ),
+                )
+                .into_any_element()
+        } else if let Some(split_tab) = self.split_tab.and_then(|si| self.tabs.get(si)) {
+            let border = cx.theme().border;
+            let muted = cx.theme().muted_foreground;
+            let split_header = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(28.))
+                .px_2p5()
+                .border_b_1()
+                .border_color(border)
+                .bg(cx.theme().tab_bar)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(muted)
+                        .truncate()
+                        .child(split_tab.name.clone()),
+                )
+                .child(
+                    Button::new("ed-split-close")
+                        .cursor_pointer()
+                        .ghost()
+                        .xsmall()
+                        .label("×")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.split_tab = None;
+                            cx.notify();
+                        })),
+                );
+            let right_pane = div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .border_l_1()
+                .border_color(border)
+                .child(split_header)
+                .child(
+                    div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
+                        Editor::new(&split_tab.state)
+                            .bordered(false)
+                            .text_size(px(self.font_size))
+                            .h(relative(1.0)),
+                    ),
+                );
+
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .child(
+                    h_resizable("editor-code-split")
+                        .with_state(&self.code_split_state)
+                        .child(
+                            resizable_panel()
+                                .size_range(px(220.)..px(2400.))
+                                .child(primary_editor),
+                        )
+                        .child(
+                            resizable_panel()
+                                .size_range(px(220.)..px(2400.))
+                                .child(right_pane),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            primary_editor.into_any_element()
+        };
+
+        let tabs_bar = self.render_tabs_bar(cx);
+        let breadcrumb_bar = self.render_breadcrumb_bar(idx, cx);
 
         div()
             .flex()
@@ -1509,8 +1586,8 @@ impl CodeEditorView {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .child(self.render_tabs_bar(cx))
-            .child(self.render_breadcrumb_bar(tab, cx))
+            .child(tabs_bar)
+            .child(breadcrumb_bar)
             .children(disk_banner)
             .child(editor_area)
             .into_any_element()
@@ -1579,131 +1656,182 @@ impl CodeEditorView {
 
         let right_controls: AnyElement =
             if let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) {
-                let pos = tab.state.read(cx).cursor_position();
-                let line = pos.line + 1;
-                let col = pos.character + 1;
-                let lang_label = detect_editor_language_label(tab.language);
-                let size_label = format_bytes(tab.size);
-                let eol_label = tab.line_ending.label();
-                let enc_label = tab.encoding.label();
+                if tab.is_binary_preview() {
+                    let size_label = format_bytes(tab.size);
+                    let detail = match tab.preview_kind {
+                        Some(zez::EditorPreviewKind::Image) => tab
+                            .image_meta
+                            .as_ref()
+                            .map(|m| {
+                                format!("{}×{} • {} • {}", m.width, m.height, m.format, size_label)
+                            })
+                            .unwrap_or_else(|| {
+                                format!("{} • {}", crate::locales::tr("preview_image"), size_label)
+                            }),
+                        Some(zez::EditorPreviewKind::Pdf) => tab
+                            .pdf_state
+                            .as_ref()
+                            .map(|p| {
+                                if p.page_count > 0 {
+                                    format!(
+                                        "{} {} / {} • {} • {}",
+                                        crate::locales::tr("preview_page"),
+                                        p.current_page + 1,
+                                        p.page_count,
+                                        p.version,
+                                        size_label
+                                    )
+                                } else {
+                                    format!("PDF • {}", size_label)
+                                }
+                            })
+                            .unwrap_or_else(|| format!("PDF • {}", size_label)),
+                        _ => size_label,
+                    };
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            Button::new("ed-sb-term")
+                                .cursor_pointer()
+                                .when(self.terminal_open, |b| b.primary())
+                                .when(!self.terminal_open, |b| b.ghost())
+                                .xsmall()
+                                .label(crate::locales::tr("terminal_2"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_terminal(window, cx);
+                                })),
+                        )
+                        .child(div().px_1p5().text_xs().text_color(muted).child(detail))
+                        .into_any_element()
+                } else {
+                    let pos = tab.state.read(cx).cursor_position();
+                    let line = pos.line + 1;
+                    let col = pos.character + 1;
+                    let lang_label = detect_editor_language_label(tab.language);
+                    let size_label = format_bytes(tab.size);
+                    let eol_label = tab.line_ending.label();
+                    let enc_label = tab.encoding.label();
 
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("ed-sb-goto")
-                            .cursor_pointer()
-                            .ghost()
-                            .xsmall()
-                            .label(format!(
-                                "{}: {}, {}: {}",
-                                crate::locales::tr("ln"),
-                                line,
-                                crate::locales::tr("col"),
-                                col
-                            ))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_go_to_line_modal(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-sb-wrap")
-                            .cursor_pointer()
-                            .when(self.word_wrap, |b| b.primary())
-                            .when(!self.word_wrap, |b| b.ghost())
-                            .xsmall()
-                            .label(crate::locales::tr("wrap"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_word_wrap(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-sb-ln")
-                            .cursor_pointer()
-                            .when(self.show_line_numbers, |b| b.outline())
-                            .when(!self.show_line_numbers, |b| b.ghost())
-                            .xsmall()
-                            .label("#")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_line_numbers(window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_0p5()
-                            .child(
-                                Button::new("ed-sb-zoom-out")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .label("A-")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.adjust_font_size(-1.0, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("ed-sb-zoom-reset")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .label(format!("{:.0}px", self.font_size))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reset_font_size(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("ed-sb-zoom-in")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .label("A+")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.adjust_font_size(1.0, cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        Button::new("ed-sb-eol")
-                            .cursor_pointer()
-                            .ghost()
-                            .xsmall()
-                            .label(eol_label)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_active_line_ending(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-sb-enc")
-                            .cursor_pointer()
-                            .ghost()
-                            .xsmall()
-                            .label(enc_label)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_encoding_modal(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("ed-sb-term")
-                            .cursor_pointer()
-                            .when(self.terminal_open, |b| b.primary())
-                            .when(!self.terminal_open, |b| b.ghost())
-                            .xsmall()
-                            .label(crate::locales::tr("terminal_2"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_terminal(window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_1p5()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!("{} • {}", size_label, lang_label)),
-                    )
-                    .into_any_element()
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("ed-sb-goto")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .label(format!(
+                                    "{}: {}, {}: {}",
+                                    crate::locales::tr("ln"),
+                                    line,
+                                    crate::locales::tr("col"),
+                                    col
+                                ))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_go_to_line_modal(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-sb-wrap")
+                                .cursor_pointer()
+                                .when(self.word_wrap, |b| b.primary())
+                                .when(!self.word_wrap, |b| b.ghost())
+                                .xsmall()
+                                .label(crate::locales::tr("wrap"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_word_wrap(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-sb-ln")
+                                .cursor_pointer()
+                                .when(self.show_line_numbers, |b| b.outline())
+                                .when(!self.show_line_numbers, |b| b.ghost())
+                                .xsmall()
+                                .label("#")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_line_numbers(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_0p5()
+                                .child(
+                                    Button::new("ed-sb-zoom-out")
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .xsmall()
+                                        .label("A-")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.adjust_font_size(-1.0, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("ed-sb-zoom-reset")
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .xsmall()
+                                        .label(format!("{:.0}px", self.font_size))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.reset_font_size(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("ed-sb-zoom-in")
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .xsmall()
+                                        .label("A+")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.adjust_font_size(1.0, cx);
+                                        })),
+                                ),
+                        )
+                        .child(
+                            Button::new("ed-sb-eol")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .label(eol_label)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_active_line_ending(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-sb-enc")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .label(enc_label)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_encoding_modal(cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-sb-term")
+                                .cursor_pointer()
+                                .when(self.terminal_open, |b| b.primary())
+                                .when(!self.terminal_open, |b| b.ghost())
+                                .xsmall()
+                                .label(crate::locales::tr("terminal_2"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_terminal(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(format!("{} • {}", size_label, lang_label)),
+                        )
+                        .into_any_element()
+                }
             } else {
                 div()
                     .text_xs()

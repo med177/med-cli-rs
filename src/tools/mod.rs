@@ -10,6 +10,7 @@ pub mod editor_github;
 pub mod editor_icons;
 pub mod editor_launch;
 pub mod editor_lsp;
+pub mod editor_preview;
 pub mod editor_terminal;
 pub mod extras;
 pub mod files;

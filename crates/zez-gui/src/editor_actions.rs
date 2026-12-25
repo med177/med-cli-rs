@@ -335,6 +335,9 @@ impl CodeEditorView {
         let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
             return;
         };
+        if tab.is_binary_preview() {
+            return;
+        }
         let file = tab.path.clone();
         let lang = tab.language;
         let content = tab.state.read(cx).value().to_string();
@@ -589,9 +592,41 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.tabs.get(idx).map(|t| t.path.clone()) else {
-            return;
+        let (path, preview_kind) = {
+            let Some(tab) = self.tabs.get(idx) else {
+                return;
+            };
+            (tab.path.clone(), tab.preview_kind)
         };
+        if preview_kind.is_some_and(|k| k.is_binary_viewer()) {
+            let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let tab_name = if let Some(tab) = self.tabs.get_mut(idx) {
+                tab.size = size;
+                tab.dirty = false;
+                tab.disk_changed = false;
+                tab.last_disk_mtime = mtime;
+                if preview_kind == Some(zez::EditorPreviewKind::Pdf) {
+                    tab.pdf_state = Some(crate::editor_preview_ui::PdfTabState::default());
+                } else {
+                    tab.image_meta = None;
+                }
+                tab.name.clone()
+            } else {
+                return;
+            };
+            if preview_kind == Some(zez::EditorPreviewKind::Pdf) {
+                self.start_pdf_load(path, cx);
+            } else {
+                self.start_image_meta_load(path, cx);
+            }
+            self.status_msg = Some((
+                false,
+                format!("{}: {}", crate::locales::tr("reloaded_from_disk"), tab_name).into(),
+            ));
+            cx.notify();
+            return;
+        }
         let Ok(loaded) = read_editor_file(&path, DEFAULT_MAX_EDITOR_FILE_BYTES) else {
             return;
         };
@@ -774,6 +809,71 @@ impl CodeEditorView {
             return;
         }
 
+        let preview_kind = zez::detect_editor_preview_kind(&path);
+        if preview_kind.is_some_and(|k| k.is_binary_viewer()) {
+            if !path.exists() {
+                self.status_msg = Some((
+                    true,
+                    format!(
+                        "{}: {}",
+                        crate::locales::tr("folder_not_found"),
+                        path.display()
+                    )
+                    .into(),
+                ));
+                cx.notify();
+                return;
+            }
+            if path.is_dir() {
+                return;
+            }
+            let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            let last_disk_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let state = cx.new(|cx| EditorState::new(window, cx).default_value(""));
+            let sub = cx.subscribe_in(&state, window, |_, _, _: &InputEvent, _, _| {});
+            let is_pdf = preview_kind == Some(zez::EditorPreviewKind::Pdf);
+            let lang_id = if is_pdf { "pdf" } else { "image" };
+            let load_path = path.clone();
+
+            self.tabs.push(EditorTab {
+                path,
+                name,
+                language: lang_id,
+                encoding: EditorEncoding::Utf8,
+                line_ending: LineEnding::Lf,
+                size,
+                dirty: false,
+                last_disk_mtime,
+                disk_changed: false,
+                preview_kind,
+                preview_mode: crate::editor_preview_ui::EditorPreviewMode::Preview,
+                image_meta: None,
+                image_zoom: None,
+                image_show_exif: false,
+                pdf_state: is_pdf.then(crate::editor_preview_ui::PdfTabState::default),
+                state,
+                _subscription: sub,
+            });
+            self.active_diff = None;
+            self.active_tab = Some(self.tabs.len() - 1);
+            self.status_msg = None;
+            if is_pdf {
+                self.start_pdf_load(load_path, cx);
+            } else {
+                self.start_image_meta_load(load_path, cx);
+            }
+            if persist {
+                self.save_current_workspace();
+                self.emit_config_changed(cx);
+            }
+            cx.notify();
+            return;
+        }
+
         let loaded = match read_editor_file(&path, DEFAULT_MAX_EDITOR_FILE_BYTES) {
             Ok(data) => data,
             Err(err) => {
@@ -847,6 +947,12 @@ impl CodeEditorView {
             dirty: false,
             last_disk_mtime,
             disk_changed: false,
+            preview_kind,
+            preview_mode: crate::editor_preview_ui::EditorPreviewMode::Code,
+            image_meta: None,
+            image_zoom: None,
+            image_show_exif: false,
+            pdf_state: None,
             state,
             _subscription: sub,
         });
@@ -898,6 +1004,9 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get(idx) else {
             return false;
         };
+        if tab.is_binary_preview() {
+            return false;
+        }
         let path = tab.path.clone();
         let mut content = tab.state.read(cx).value().to_string();
         let encoding = tab.encoding;
@@ -963,6 +1072,9 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get(idx) else {
             return;
         };
+        if tab.is_binary_preview() {
+            return;
+        }
         let current = tab.state.read(cx).value().to_string();
         let lang_id = tab.language;
         let eol = tab.line_ending;
@@ -1020,6 +1132,9 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get_mut(idx) else {
             return;
         };
+        if tab.is_binary_preview() {
+            return;
+        }
         if tab.line_ending == ending {
             return;
         }
@@ -1051,6 +1166,9 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get_mut(idx) else {
             return;
         };
+        if tab.is_binary_preview() {
+            return;
+        }
         if tab.encoding == encoding {
             return;
         }
@@ -1109,7 +1227,11 @@ impl CodeEditorView {
     }
 
     pub(crate) fn open_encoding_modal(&mut self, cx: &mut Context<Self>) {
-        if self.active_tab.is_some() {
+        if self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .is_some_and(|t| !t.is_binary_preview())
+        {
             self.modal = Some(EditorModal::EncodingAndEol);
             cx.notify();
         }
@@ -1122,6 +1244,9 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get(idx) else {
             return;
         };
+        if tab.is_binary_preview() {
+            return;
+        }
         let text = tab.state.read(cx).value();
         let max_lines = text.lines().count().max(1);
         let ph = format!("1..{}", max_lines);
@@ -1325,6 +1450,7 @@ impl CodeEditorView {
                                 tab.name = new_name.clone();
                                 let new_lang = zez::detect_editor_language(&new_path);
                                 tab.language = new_lang;
+                                tab.preview_kind = zez::detect_editor_preview_kind(&new_path);
                                 tab.state.update(cx, |s, cx| {
                                     s.set_highlighter(new_lang, cx);
                                 });

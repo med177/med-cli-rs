@@ -76,6 +76,11 @@ pub use tools::editor_lsp::{
     parse_lsp_query_result, path_to_file_uri, query_editor_project_rag, run_lsp_query,
     LspQueryKind, LspQueryResult, LspServerSpec,
 };
+pub use tools::editor_preview::{
+    detect_editor_preview_kind, extract_pdf_page_text, inspect_pdf_meta,
+    open_path_with_default_app, render_pdf_page_png, resolve_preview_relative_path,
+    EditorPreviewKind, PdfDocumentMeta, PdfPageImage,
+};
 pub use tools::editor_terminal::{
     detect_available_shells, extract_terminal_file_locations, open_external_terminal,
     resolve_cd_command, run_terminal_command_streaming, TerminalFileLocation, TerminalShell,

@@ -38,3 +38,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-25-git-sync-rules-and-tooltips.md](plans/2026-12-25-git-sync-rules-and-tooltips.md) — `[tamamlandı]` Git Sync kuralları, buton aktif/pasif mantığı ve tooltip ipuçları.
 - [plans/2026-12-25-search-sidebar-and-github-actions.md](plans/2026-12-25-search-sidebar-and-github-actions.md) — `[tamamlandı]` VS Code tarzı sol arama paneli ve GitHub Actions paneli.
 - [plans/2026-12-25-vscode-github-actions-parity.md](plans/2026-12-25-vscode-github-actions-parity.md) — `[tamamlandı]` VS Code tarzı GitHub Actions ağacı (`Current Branch → job → step`), alt `Workflows` ve `Settings` (`Environments`, `Secrets`, `Variables`).
+- [plans/2026-12-26-editor-file-previews.md](plans/2026-12-26-editor-file-previews.md) — `[tamamlandı]` Kod editörü dosya önizleme (Markdown, HTML, SVG, Görsel, PDF) ve üst sağ önizleme kontrolleri.
