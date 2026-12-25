@@ -2,6 +2,7 @@ mod app;
 mod app_actions;
 mod cli_preview;
 mod editor_actions;
+mod editor_git_ui;
 mod editor_launch;
 mod editor_terminal;
 mod editor_tree;

@@ -1,0 +1,1734 @@
+//! Kod editörü VS Code tarzı Activity Bar (dikey ikon şeridi), Kaynak Kontrol paneli
+//! (depo/branch, Commit, Sync/Pull/Push, Aşamalı/Değişiklikler, alt Son Commitler grafiği)
+//! ve varsayılan olarak **Yan Yana (Side-by-Side)** açılan satır içi vurgulu renkli Diff görünümü.
+//!
+//! Performans: tüm `git` alt süreçleri ve diff ayrıştırma işlemleri `cx.background_executor()`
+//! üzerinde çalışır; önbelleğe alınan (`git_diff_cache`) diff'ler tekrar tıklandığında anında açılır.
+
+use crate::editor_view::{CodeEditorView, EditorModal};
+use crate::prelude::*;
+use zez::{
+    build_side_by_side_diff, get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull,
+    git_push, git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file,
+    parse_unified_diff, DiffLineKind, GitFileChange, ParsedDiffLine, SideBySideCell,
+    SideBySideDiffRow,
+};
+
+/// Çok büyük dosyalarda GPUI layout akıcılığını korumak için gösterilecek maksimum diff satırı.
+const MAX_RENDERED_DIFF_LINES: usize = 800;
+
+/// Sol kenar çubuğu görünüm modu (`Dosyalar` / `Git`).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum EditorSidebarMode {
+    #[default]
+    Explorer,
+    SourceControl,
+}
+
+/// Editör alanında açık olan formatlı ve renkli Git Diff görünümü.
+#[derive(Clone)]
+pub(crate) struct ActiveGitDiff {
+    pub(crate) path: PathBuf,
+    pub(crate) rel_path: String,
+    pub(crate) name: String,
+    pub(crate) staged: bool,
+    pub(crate) is_untracked: bool,
+    pub(crate) lines: Vec<ParsedDiffLine>,
+    pub(crate) sbs_rows: Vec<SideBySideDiffRow>,
+    pub(crate) added: usize,
+    pub(crate) removed: usize,
+    pub(crate) loading: bool,
+}
+
+fn build_parsed_diff(
+    root: &std::path::Path,
+    file: &std::path::Path,
+    staged: bool,
+    is_untracked: bool,
+) -> anyhow::Result<ActiveGitDiff> {
+    let raw = get_editor_git_diff_scoped(root, file, staged, is_untracked)?;
+    let effective_raw = if raw.trim().is_empty() && !staged {
+        get_editor_git_diff_scoped(root, file, true, false).unwrap_or_default()
+    } else {
+        raw
+    };
+    let lines = parse_unified_diff(&effective_raw);
+    let sbs_rows = build_side_by_side_diff(&lines);
+    let added = lines
+        .iter()
+        .filter(|l| l.kind == DiffLineKind::Added)
+        .count();
+    let removed = lines
+        .iter()
+        .filter(|l| l.kind == DiffLineKind::Removed)
+        .count();
+    let rel_path = file
+        .strip_prefix(root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| rel_path.clone());
+    Ok(ActiveGitDiff {
+        path: file.to_path_buf(),
+        rel_path,
+        name,
+        staged,
+        is_untracked,
+        lines,
+        sbs_rows,
+        added,
+        removed,
+        loading: false,
+    })
+}
+
+fn render_highlighted_text(
+    text: &str,
+    highlight: Option<(usize, usize)>,
+    strong_bg: Hsla,
+    text_color: Hsla,
+) -> AnyElement {
+    if text.is_empty() {
+        return div().child(" ").into_any_element();
+    }
+    if let Some((start, end)) = highlight {
+        if start < end
+            && end <= text.len()
+            && text.is_char_boundary(start)
+            && text.is_char_boundary(end)
+        {
+            let style = HighlightStyle {
+                background_color: Some(strong_bg),
+                ..Default::default()
+            };
+            return div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .text_color(text_color)
+                .child(StyledText::new(text.to_string()).with_highlights([(start..end, style)]))
+                .into_any_element();
+        }
+    }
+    div()
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .text_color(text_color)
+        .child(text.to_string())
+        .into_any_element()
+}
+
+impl CodeEditorView {
+    pub(crate) fn open_git_diff_in_editor(
+        &mut self,
+        file: PathBuf,
+        staged: bool,
+        is_untracked: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        let cache_key = (file.clone(), staged);
+        if let Some(cached) = self.git_diff_cache.get(&cache_key).cloned() {
+            self.active_diff = Some(cached);
+            cx.notify();
+            return;
+        }
+
+        let rel_path = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| rel_path.clone());
+
+        self.git_diff_gen = self.git_diff_gen.wrapping_add(1);
+        let gen = self.git_diff_gen;
+        self.active_diff = Some(ActiveGitDiff {
+            path: file.clone(),
+            rel_path,
+            name,
+            staged,
+            is_untracked,
+            lines: Vec::new(),
+            sbs_rows: Vec::new(),
+            added: 0,
+            removed: 0,
+            loading: true,
+        });
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { build_parsed_diff(&root, &file, staged, is_untracked) });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.git_diff_gen != gen {
+                    return;
+                }
+                match res {
+                    Ok(diff) => {
+                        view.git_diff_cache.insert(cache_key, diff.clone());
+                        view.active_diff = Some(diff);
+                    }
+                    Err(err) => {
+                        view.active_diff = None;
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn refresh_active_diff_async(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.clone() else {
+            self.active_diff = None;
+            return;
+        };
+        let Some(cur) = self.active_diff.as_ref() else {
+            return;
+        };
+        let file = cur.path.clone();
+        let staged = cur.staged;
+        let is_untracked = self
+            .git_status
+            .as_ref()
+            .is_some_and(|st| st.unstaged.iter().any(|c| c.path == file && c.is_untracked));
+        self.git_diff_gen = self.git_diff_gen.wrapping_add(1);
+        let gen = self.git_diff_gen;
+        let cache_key = (file.clone(), staged);
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { build_parsed_diff(&root, &file, staged, is_untracked) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(diff) = task.await {
+                let _ = this.update(cx, |view, cx| {
+                    if view.git_diff_gen != gen {
+                        return;
+                    }
+                    view.git_diff_cache.insert(cache_key, diff.clone());
+                    view.active_diff = Some(diff);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn git_run_action_async<F>(
+        &mut self,
+        ok_msg: &'static str,
+        flip_diff_staged: bool,
+        op: F,
+        cx: &mut Context<Self>,
+    ) where
+        F: FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static,
+    {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async move { op(&root) });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |view, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(()) => {
+                        view.status_msg = Some((false, ok_msg.into()));
+                        view.git_diff_cache.clear();
+                        if flip_diff_staged {
+                            if let Some(d) = view.active_diff.as_mut() {
+                                d.staged = !d.staged;
+                            }
+                        }
+                        view.refresh_git_status_async(cx);
+                        view.refresh_active_diff_async(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn git_stage_one(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let flip = self
+            .active_diff
+            .as_ref()
+            .is_some_and(|d| d.path == path && !d.staged);
+        self.git_run_action_async(
+            "Aşamalandırıldı",
+            flip,
+            move |root| git_stage_file(root, &path),
+            cx,
+        );
+    }
+
+    pub(crate) fn git_unstage_one(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let flip = self
+            .active_diff
+            .as_ref()
+            .is_some_and(|d| d.path == path && d.staged);
+        self.git_run_action_async(
+            "Aşamadan çıkarıldı",
+            flip,
+            move |root| git_unstage_file(root, &path),
+            cx,
+        );
+    }
+
+    pub(crate) fn git_stage_everything(&mut self, cx: &mut Context<Self>) {
+        self.git_run_action_async("Tümü aşamalandırıldı", false, git_stage_all, cx);
+    }
+
+    pub(crate) fn git_unstage_everything(&mut self, cx: &mut Context<Self>) {
+        self.git_run_action_async("Tümü aşamadan çıkarıldı", false, git_unstage_all, cx);
+    }
+
+    pub(crate) fn request_git_discard(&mut self, change: GitFileChange, cx: &mut Context<Self>) {
+        self.modal = Some(EditorModal::ConfirmGitDiscard {
+            path: change.path,
+            rel_path: change.rel_path,
+            is_untracked: change.is_untracked,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_git_discard(
+        &mut self,
+        path: PathBuf,
+        is_untracked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        let path_op = path.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { git_discard_file(&root, &path_op, is_untracked) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(()) => {
+                        if is_untracked {
+                            if let Some(idx) = view.tabs.iter().position(|t| t.path == path) {
+                                view.force_close_tab(idx, cx);
+                            }
+                            if view.active_diff.as_ref().is_some_and(|d| d.path == path) {
+                                view.active_diff = None;
+                            }
+                            view.refresh_tree(cx);
+                        } else if let Some(idx) = view.tabs.iter().position(|t| t.path == path) {
+                            view.reload_tab_from_disk(idx, window, cx);
+                        }
+                        if view
+                            .active_diff
+                            .as_ref()
+                            .is_some_and(|d| d.path == path && !d.staged)
+                        {
+                            view.active_diff = None;
+                        }
+                        view.git_diff_cache.clear();
+                        view.status_msg = Some((false, "Değişiklikler geri alındı.".into()));
+                        view.refresh_git_status_async(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn git_commit_staged(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.git_busy {
+            return;
+        }
+        let msg = self.git_commit_input.read(cx).value().trim().to_string();
+        if msg.is_empty() {
+            self.status_msg = Some((true, "Commit mesajı girin.".into()));
+            cx.notify();
+            return;
+        }
+        let has_staged = self
+            .git_status
+            .as_ref()
+            .is_some_and(|s| !s.staged.is_empty());
+        if !has_staged {
+            self.status_msg = Some((true, "Önce en az bir dosyayı aşamalandırın (+).".into()));
+            cx.notify();
+            return;
+        }
+        self.git_busy = true;
+        self.status_msg = Some((false, "Commit oluşturuluyor...".into()));
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { git_commit(&root, &msg) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(summary) => {
+                        view.git_commit_input.update(cx, |s, cx| {
+                            s.set_value("", window, cx);
+                        });
+                        if view.active_diff.as_ref().is_some_and(|d| d.staged) {
+                            view.active_diff = None;
+                        }
+                        view.git_diff_cache.clear();
+                        view.status_msg = Some((false, summary.into()));
+                        view.refresh_git_status_async(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_git_remote_op(
+        &mut self,
+        op_name: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        self.status_msg = Some((false, format!("Git {}...", op_name).into()));
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async move {
+            match op_name {
+                "pull" => git_pull(&root),
+                "push" => git_push(&root),
+                _ => git_sync(&root),
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(msg) => {
+                        view.status_msg = Some((false, msg.into()));
+                        view.git_diff_cache.clear();
+                        view.refresh_git_status_async(cx);
+                        if op_name != "push" {
+                            view.check_external_file_changes(window, cx);
+                            view.refresh_tree(cx);
+                        }
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// VS Code tarzı en sol dikey Activity Bar (`Dosyalar`, `Ara`, `Kaynak Kontrol`, `Projeme Sor`).
+    pub(crate) fn render_activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let bg = cx.theme().title_bar;
+        let fg = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
+        let primary = cx.theme().primary;
+        let total = self
+            .git_status
+            .as_ref()
+            .map(|s| s.total_changes())
+            .unwrap_or(0);
+        let is_exp = self.sidebar_mode == EditorSidebarMode::Explorer;
+        let is_git = self.sidebar_mode == EditorSidebarMode::SourceControl;
+        let is_search = matches!(self.modal, Some(EditorModal::GlobalSearch));
+        let is_rag = matches!(self.modal, Some(EditorModal::AskProject));
+
+        let activity_item = |id: &'static str,
+                             icon: IconName,
+                             label: &'static str,
+                             active: bool,
+                             badge: Option<usize>| {
+            div()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(44.))
+                .h(px(44.))
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(6.))
+                            .bottom(px(6.))
+                            .w(px(2.))
+                            .bg(primary),
+                    )
+                })
+                .child(
+                    Button::new(id)
+                        .cursor_pointer()
+                        .ghost()
+                        .w(px(36.))
+                        .h(px(36.))
+                        .accessibility_label(label)
+                        .child(Icon::new(icon).size(px(20.)).text_color(if active {
+                            fg
+                        } else {
+                            muted
+                        })),
+                )
+                .when_some(badge.filter(|&n| n > 0), |d, n| {
+                    let text = if n > 99 {
+                        "99+".to_string()
+                    } else {
+                        n.to_string()
+                    };
+                    d.child(
+                        div()
+                            .absolute()
+                            .right(px(4.))
+                            .bottom(px(6.))
+                            .px(px(4.))
+                            .min_w(px(16.))
+                            .h(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(primary)
+                            .text_color(cx.theme().primary_foreground)
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(text),
+                    )
+                })
+        };
+
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w(px(44.))
+            .h_full()
+            .py_1()
+            .border_r_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                activity_item(
+                    "ed-act-explorer",
+                    IconName::Files,
+                    crate::locales::tr("explorer"),
+                    is_exp,
+                    None,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.sidebar_mode = EditorSidebarMode::Explorer;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                activity_item(
+                    "ed-act-search",
+                    IconName::Search,
+                    crate::locales::tr("global_search_ctrlplus_shiftplus_f"),
+                    is_search,
+                    None,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.open_global_search_modal(window, cx);
+                    }),
+                ),
+            )
+            .child(
+                activity_item(
+                    "ed-act-git",
+                    IconName::GitBranch,
+                    crate::locales::tr("source_control"),
+                    is_git,
+                    Some(total),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.sidebar_mode = EditorSidebarMode::SourceControl;
+                        this.refresh_git_status_async(cx);
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                activity_item(
+                    "ed-act-rag",
+                    IconName::Bot,
+                    crate::locales::tr("ask_project"),
+                    is_rag,
+                    None,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.open_ask_project_modal(window, cx);
+                    }),
+                ),
+            )
+    }
+
+    fn render_git_change_row(
+        &self,
+        change: &GitFileChange,
+        staged: bool,
+        row_idx: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let is_active = self
+            .active_diff
+            .as_ref()
+            .is_some_and(|d| d.path == change.path && d.staged == staged);
+        let file_name = change
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| change.rel_path.clone());
+        let parent_rel = change
+            .rel_path
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default();
+        let icon_el: AnyElement = if let Some(svg_path) = self
+            .icon_theme
+            .as_ref()
+            .and_then(|t| t.resolve_icon(&file_name, false, false, self.dark_mode))
+        {
+            img(svg_path.to_path_buf())
+                .size(px(14.))
+                .flex_none()
+                .into_any_element()
+        } else {
+            Icon::new(IconName::File)
+                .size(px(13.))
+                .flex_none()
+                .text_color(muted)
+                .into_any_element()
+        };
+        let badge_color = match change.badge.as_str() {
+            "A" | "U" => cx.theme().success,
+            "D" => cx.theme().danger,
+            _ => cx.theme().warning,
+        };
+        let prefix = if staged { "st" } else { "un" };
+        let path_diff = change.path.clone();
+        let path_op = change.path.clone();
+        let untracked = change.is_untracked;
+        let change_discard = change.clone();
+
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .w_full()
+            .px_1p5()
+            .py_0p5()
+            .rounded_sm()
+            .when(is_active, |el| el.bg(cx.theme().list_active))
+            .child(
+                Button::new(SharedString::from(format!(
+                    "ed-git-{}-open-{}",
+                    prefix, row_idx
+                )))
+                .cursor_pointer()
+                .ghost()
+                .xsmall()
+                .flex_1()
+                .min_w_0()
+                .justify_start()
+                .accessibility_label(change.rel_path.clone())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .w_full()
+                        .min_w_0()
+                        .child(icon_el)
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().foreground)
+                                .child(file_name),
+                        )
+                        .when(!parent_rel.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .truncate()
+                                    .child(parent_rel),
+                            )
+                        }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_git_diff_in_editor(path_diff.clone(), staged, untracked, window, cx);
+                })),
+            )
+            .when(!staged, |row| {
+                row.child(
+                    Button::new(SharedString::from(format!(
+                        "ed-git-{}-disc-{}",
+                        prefix, row_idx
+                    )))
+                    .cursor_pointer()
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Undo2)
+                    .accessibility_label(crate::locales::tr("discard_changes"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.request_git_discard(change_discard.clone(), cx);
+                    })),
+                )
+            })
+            .child(
+                Button::new(SharedString::from(format!(
+                    "ed-git-{}-tog-{}",
+                    prefix, row_idx
+                )))
+                .cursor_pointer()
+                .ghost()
+                .xsmall()
+                .icon(if staged {
+                    IconName::Minus
+                } else {
+                    IconName::Plus
+                })
+                .accessibility_label(if staged {
+                    crate::locales::tr("unstage")
+                } else {
+                    crate::locales::tr("stage")
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if staged {
+                        this.git_unstage_one(path_op.clone(), cx);
+                    } else {
+                        this.git_stage_one(path_op.clone(), cx);
+                    }
+                })),
+            )
+            .child(
+                div()
+                    .w(px(14.))
+                    .text_center()
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(badge_color)
+                    .child(change.badge.clone()),
+            )
+            .into_any_element()
+    }
+
+    fn render_recent_commits_section(&self, cx: &Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let fg = cx.theme().foreground;
+        let primary = cx.theme().primary;
+
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .max_h(px(260.))
+            .border_t_1()
+            .border_color(border)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_2p5()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted)
+                            .child(Icon::new(IconName::GitBranch).size(px(12.)))
+                            .child(crate::locales::tr("recent_commits")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!("{}", self.git_commits.len())),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .max_h(px(225.))
+                    .overflow_y_scrollbar()
+                    .py_1()
+                    .children(self.git_commits.iter().enumerate().map(|(i, c)| {
+                        let is_head = i == 0;
+                        let branch_pill = if !c.refs.is_empty() {
+                            c.refs
+                                .split(',')
+                                .next()
+                                .map(|s| s.trim().trim_start_matches("HEAD -> ").to_string())
+                                .filter(|s| !s.is_empty())
+                        } else {
+                            None
+                        };
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2()
+                            .py_0p5()
+                            .w_full()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .w(px(10.))
+                                    .child(
+                                        div()
+                                            .size(px(if is_head { 7. } else { 5. }))
+                                            .rounded_full()
+                                            .bg(if is_head { primary } else { muted }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(if is_head { fg } else { muted })
+                                    .when(is_head, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .truncate()
+                                    .child(c.subject.clone()),
+                            )
+                            .when_some(branch_pill, |row, pill| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .px_1p5()
+                                        .rounded_sm()
+                                        .bg(primary.opacity(0.22))
+                                        .text_color(primary)
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(pill),
+                                )
+                            })
+                    })),
+            )
+    }
+
+    pub(crate) fn render_source_control_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let sidebar_bg = cx.theme().sidebar;
+        let primary = cx.theme().primary;
+        let repo_name = self
+            .root_dir
+            .as_ref()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "repo".to_string());
+
+        let body: AnyElement = match &self.git_status {
+            None => div()
+                .p_3()
+                .text_xs()
+                .text_color(muted)
+                .child(crate::locales::tr("no_git_repo"))
+                .into_any_element(),
+            Some(status) => {
+                let staged_count = status.staged.len();
+                let unstaged_count = status.unstaged.len();
+                let sync_badge = match (status.behind, status.ahead) {
+                    (0, 0) => String::new(),
+                    (b, a) => format!("↓{} ↑{}", b, a),
+                };
+
+                let count_pill = |n: usize| {
+                    div()
+                        .px_1p5()
+                        .rounded_full()
+                        .bg(primary.opacity(0.2))
+                        .text_color(primary)
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(n.to_string())
+                };
+
+                let staged_section = if status.staged.is_empty() {
+                    None
+                } else {
+                    Some(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_2()
+                                    .py_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(muted)
+                                                    .child(crate::locales::tr("staged_changes")),
+                                            )
+                                            .child(count_pill(staged_count)),
+                                    )
+                                    .child(
+                                        Button::new("ed-git-unstage-all")
+                                            .cursor_pointer()
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Minus)
+                                            .accessibility_label(crate::locales::tr("unstage_all"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.git_unstage_everything(cx);
+                                            })),
+                                    ),
+                            )
+                            .children(
+                                status
+                                    .staged
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, c)| self.render_git_change_row(c, true, i, cx)),
+                            ),
+                    )
+                };
+
+                let unstaged_section = if status.unstaged.is_empty() {
+                    None
+                } else {
+                    Some(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_2()
+                                    .py_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(muted)
+                                                    .child(crate::locales::tr("changes")),
+                                            )
+                                            .child(count_pill(unstaged_count)),
+                                    )
+                                    .child(
+                                        Button::new("ed-git-stage-all")
+                                            .cursor_pointer()
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Plus)
+                                            .accessibility_label(crate::locales::tr("stage_all"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.git_stage_everything(cx);
+                                            })),
+                                    ),
+                            )
+                            .children(
+                                status
+                                    .unstaged
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, c)| self.render_git_change_row(c, false, i, cx)),
+                            ),
+                    )
+                };
+
+                let commit_label = if staged_count > 0 {
+                    format!("{} ({})", crate::locales::tr("commit"), staged_count)
+                } else {
+                    crate::locales::tr("commit").to_string()
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .px_2p5()
+                            .py_1p5()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .truncate()
+                                            .child(repo_name),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_0p5()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(Icon::new(IconName::GitBranch).size(px(12.)))
+                                            .child(status.branch.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_0p5()
+                                    .when(!sync_badge.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_size(px(10.))
+                                                .text_color(muted)
+                                                .child(sync_badge),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("ed-git-sync-btn")
+                                            .cursor_pointer()
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::RefreshCw)
+                                            .accessibility_label(crate::locales::tr("sync"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.run_git_remote_op("sync", window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("ed-git-pull-btn")
+                                            .cursor_pointer()
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Download)
+                                            .accessibility_label(crate::locales::tr("pull"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.run_git_remote_op("pull", window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("ed-git-push-btn")
+                                            .cursor_pointer()
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Upload)
+                                            .accessibility_label(crate::locales::tr("push"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.run_git_remote_op("push", window, cx);
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .p_2()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(Input::new(&self.git_commit_input).small())
+                            .child(
+                                Button::new("ed-git-commit-btn")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .small()
+                                    .w_full()
+                                    .icon(IconName::Check)
+                                    .label(commit_label)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.git_commit_staged(window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .py_1()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(staged_section)
+                            .children(unstaged_section)
+                            .when(staged_count == 0 && unstaged_count == 0, |el| {
+                                el.child(
+                                    div()
+                                        .p_3()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(crate::locales::tr("no_git_changes")),
+                                )
+                            }),
+                    )
+                    .child(self.render_recent_commits_section(cx))
+                    .into_any_element()
+            }
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .border_r_1()
+            .border_color(border)
+            .bg(sidebar_bg)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_2p5()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted)
+                            .child(crate::locales::tr("source_control")),
+                    )
+                    .child(
+                        Button::new("ed-git-refresh")
+                            .cursor_pointer()
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::RefreshCw)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.git_diff_cache.clear();
+                                this.refresh_git_status_async(cx);
+                            })),
+                    ),
+            )
+            .child(div().flex_1().min_h_0().child(body))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_sbs_cell(
+        &self,
+        cell: Option<&SideBySideCell>,
+        added_bg: Hsla,
+        removed_bg: Hsla,
+        added_strong: Hsla,
+        removed_strong: Hsla,
+        filler_bg: Hsla,
+        added_fg: Hsla,
+        removed_fg: Hsla,
+        muted: Hsla,
+        fg: Hsla,
+    ) -> AnyElement {
+        let Some(c) = cell else {
+            return div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .min_h(px(self.font_size * 1.55))
+                .bg(filler_bg)
+                .into_any_element();
+        };
+        let (bg, marker, marker_color, strong_bg) = match c.kind {
+            DiffLineKind::Added => (Some(added_bg), "+", added_fg, added_strong),
+            DiffLineKind::Removed => (Some(removed_bg), "-", removed_fg, removed_strong),
+            _ => (None, " ", muted, hsla(0.0, 0.0, 0.0, 0.0)),
+        };
+        let line_s = c
+            .line_no
+            .map(|n| format!("{:>4}", n))
+            .unwrap_or_else(|| "    ".to_string());
+
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .items_start()
+            .min_h(px(self.font_size * 1.55))
+            .px_1p5()
+            .when_some(bg, |d, col| d.bg(col))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(36.))
+                    .pr_1p5()
+                    .text_right()
+                    .text_color(muted)
+                    .child(line_s),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(14.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(marker_color)
+                    .child(marker),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(render_highlighted_text(&c.text, c.highlight, strong_bg, fg)),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_in_editor_diff_view(
+        &self,
+        diff: &ActiveGitDiff,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let fg = cx.theme().foreground;
+        let mono = cx.theme().mono_font_family.clone();
+        let font_px = px(self.font_size);
+
+        let added_bg = hsla(
+            135.0 / 360.0,
+            0.45,
+            0.35,
+            if self.dark_mode { 0.18 } else { 0.13 },
+        );
+        let added_strong = hsla(
+            135.0 / 360.0,
+            0.55,
+            0.42,
+            if self.dark_mode { 0.36 } else { 0.28 },
+        );
+        let removed_bg = hsla(0.0, 0.55, 0.45, if self.dark_mode { 0.18 } else { 0.13 });
+        let removed_strong = hsla(0.0, 0.65, 0.50, if self.dark_mode { 0.36 } else { 0.28 });
+        let filler_bg = cx
+            .theme()
+            .muted
+            .opacity(if self.dark_mode { 0.28 } else { 0.4 });
+        let hunk_bg = hsla(
+            210.0 / 360.0,
+            0.65,
+            0.50,
+            if self.dark_mode { 0.16 } else { 0.10 },
+        );
+        let meta_bg = cx.theme().muted.opacity(0.45);
+        let added_fg = hsla(
+            135.0 / 360.0,
+            0.60,
+            if self.dark_mode { 0.68 } else { 0.30 },
+            1.0,
+        );
+        let removed_fg = hsla(0.0, 0.72, if self.dark_mode { 0.68 } else { 0.40 }, 1.0);
+        let hunk_fg = cx.theme().primary;
+
+        let path_open = diff.path.clone();
+        let path_stage = diff.path.clone();
+        let staged = diff.staged;
+        let discard_change = GitFileChange {
+            path: diff.path.clone(),
+            rel_path: diff.rel_path.clone(),
+            badge: if diff.is_untracked { "U" } else { "M" }.to_string(),
+            is_untracked: diff.is_untracked,
+        };
+        let scope_label = if staged {
+            crate::locales::tr("staged_badge")
+        } else {
+            crate::locales::tr("working_tree")
+        };
+
+        let sbs = self.diff_side_by_side;
+        let total_lines = if sbs {
+            diff.sbs_rows.len()
+        } else {
+            diff.lines.len()
+        };
+        let truncated = total_lines > MAX_RENDERED_DIFF_LINES;
+
+        let body_el: AnyElement = if diff.loading {
+            div()
+                .p_6()
+                .text_xs()
+                .text_color(muted)
+                .child("Diff yükleniyor...")
+                .into_any_element()
+        } else if sbs {
+            if diff.sbs_rows.is_empty() {
+                div()
+                    .p_6()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(crate::locales::tr("no_diff_lines"))
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .font_family(mono)
+                    .text_size(font_px)
+                    .children(
+                        diff.sbs_rows
+                            .iter()
+                            .take(MAX_RENDERED_DIFF_LINES)
+                            .map(|row| {
+                                if row.is_meta {
+                                    let bg = if row.meta_kind == DiffLineKind::Hunk {
+                                        hunk_bg
+                                    } else {
+                                        meta_bg
+                                    };
+                                    let tc = if row.meta_kind == DiffLineKind::Hunk {
+                                        hunk_fg
+                                    } else {
+                                        muted
+                                    };
+                                    return div()
+                                        .flex()
+                                        .items_center()
+                                        .w_full()
+                                        .min_h(px(self.font_size * 1.5))
+                                        .px_3()
+                                        .bg(bg)
+                                        .text_color(tc)
+                                        .when(row.meta_kind == DiffLineKind::Header, |d| {
+                                            d.font_weight(FontWeight::BOLD)
+                                        })
+                                        .child(row.meta_text.clone().unwrap_or_default())
+                                        .into_any_element();
+                                }
+
+                                div()
+                                    .flex()
+                                    .items_stretch()
+                                    .w_full()
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .border_r_1()
+                                            .border_color(border)
+                                            .child(self.render_sbs_cell(
+                                                row.left.as_ref(),
+                                                added_bg,
+                                                removed_bg,
+                                                added_strong,
+                                                removed_strong,
+                                                filler_bg,
+                                                added_fg,
+                                                removed_fg,
+                                                muted,
+                                                fg,
+                                            )),
+                                    )
+                                    .child(div().flex_1().min_w_0().overflow_hidden().child(
+                                        self.render_sbs_cell(
+                                            row.right.as_ref(),
+                                            added_bg,
+                                            removed_bg,
+                                            added_strong,
+                                            removed_strong,
+                                            filler_bg,
+                                            added_fg,
+                                            removed_fg,
+                                            muted,
+                                            fg,
+                                        ),
+                                    ))
+                                    .into_any_element()
+                            }),
+                    )
+                    .when(truncated, |el| {
+                        el.child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .text_xs()
+                                .text_color(muted)
+                                .bg(meta_bg)
+                                .child(format!(
+                                "… (toplam {} satır; performans için ilk {} satır gösteriliyor)",
+                                total_lines, MAX_RENDERED_DIFF_LINES
+                            )),
+                        )
+                    })
+                    .into_any_element()
+            }
+        } else if diff.lines.is_empty() {
+            div()
+                .p_6()
+                .text_xs()
+                .text_color(muted)
+                .child(crate::locales::tr("no_diff_lines"))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w(relative(1.0))
+                .font_family(mono)
+                .text_size(font_px)
+                .children(diff.lines.iter().take(MAX_RENDERED_DIFF_LINES).map(|line| {
+                    let (bg, marker, marker_color, text_color) = match line.kind {
+                        DiffLineKind::Added => (Some(added_bg), "+", added_fg, fg),
+                        DiffLineKind::Removed => (Some(removed_bg), "-", removed_fg, fg),
+                        DiffLineKind::Hunk => (Some(hunk_bg), "", hunk_fg, hunk_fg),
+                        DiffLineKind::Header | DiffLineKind::Meta => {
+                            (Some(meta_bg), "", muted, muted)
+                        }
+                        DiffLineKind::Context => (None, " ", muted, fg),
+                    };
+                    let is_hunk_or_meta = matches!(
+                        line.kind,
+                        DiffLineKind::Hunk | DiffLineKind::Header | DiffLineKind::Meta
+                    );
+
+                    if is_hunk_or_meta {
+                        return div()
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .min_h(px(self.font_size * 1.55))
+                            .px_3()
+                            .when_some(bg, |d, c| d.bg(c))
+                            .text_color(text_color)
+                            .when(line.kind == DiffLineKind::Header, |d| {
+                                d.font_weight(FontWeight::BOLD)
+                            })
+                            .child(line.text.clone())
+                            .into_any_element();
+                    }
+
+                    let old_s = line
+                        .old_line
+                        .map(|n| format!("{:>4}", n))
+                        .unwrap_or_else(|| "    ".to_string());
+                    let new_s = line
+                        .new_line
+                        .map(|n| format!("{:>4}", n))
+                        .unwrap_or_else(|| "    ".to_string());
+
+                    div()
+                        .flex()
+                        .items_start()
+                        .w_full()
+                        .min_h(px(self.font_size * 1.55))
+                        .px_2()
+                        .when_some(bg, |d, c| d.bg(c))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(42.))
+                                .pr_1p5()
+                                .text_right()
+                                .text_color(muted)
+                                .child(old_s),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(42.))
+                                .pr_2()
+                                .text_right()
+                                .text_color(muted)
+                                .child(new_s),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(16.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(marker_color)
+                                .child(marker),
+                        )
+                        .child(div().flex_1().min_w_0().text_color(text_color).child(
+                            if line.text.is_empty() {
+                                " ".to_string()
+                            } else {
+                                line.text.clone()
+                            },
+                        ))
+                        .into_any_element()
+                }))
+                .when(truncated, |el| {
+                    el.child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .text_xs()
+                            .text_color(muted)
+                            .bg(meta_bg)
+                            .child(format!(
+                                "… (toplam {} satır; performans için ilk {} satır gösteriliyor)",
+                                total_lines, MAX_RENDERED_DIFF_LINES
+                            )),
+                    )
+                })
+                .into_any_element()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(cx.theme().background)
+            .child(self.render_tabs_bar(cx))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(border)
+                    .bg(cx.theme().tab_bar)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                Icon::new(IconName::FileDiff)
+                                    .size(px(15.))
+                                    .text_color(hunk_fg),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(diff.rel_path.clone()),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(meta_bg)
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(scope_label),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(added_fg)
+                                    .child(format!("+{}", diff.added)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(removed_fg)
+                                    .child(format!("-{}", diff.removed)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("ed-diff-mode-toggle")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .xsmall()
+                                    .label(if sbs {
+                                        crate::locales::tr("inline_diff")
+                                    } else {
+                                        crate::locales::tr("side_by_side_diff")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.diff_side_by_side = !this.diff_side_by_side;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-diff-open-file")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .xsmall()
+                                    .label(crate::locales::tr("open_file"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.active_diff = None;
+                                        this.open_file_in_tab(path_open.clone(), window, cx);
+                                    })),
+                            )
+                            .when(!staged, |el| {
+                                el.child(
+                                    Button::new("ed-diff-discard")
+                                        .cursor_pointer()
+                                        .danger()
+                                        .xsmall()
+                                        .icon(IconName::Undo2)
+                                        .label(crate::locales::tr("discard"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.request_git_discard(discard_change.clone(), cx);
+                                        })),
+                                )
+                            })
+                            .child(
+                                Button::new("ed-diff-stage-toggle")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .xsmall()
+                                    .icon(if staged {
+                                        IconName::Minus
+                                    } else {
+                                        IconName::Plus
+                                    })
+                                    .label(if staged {
+                                        crate::locales::tr("unstage")
+                                    } else {
+                                        crate::locales::tr("stage")
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if staged {
+                                            this.git_unstage_one(path_stage.clone(), cx);
+                                        } else {
+                                            this.git_stage_one(path_stage.clone(), cx);
+                                        }
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-diff-close-view")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label("×")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_diff = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(div().size_full().overflow_y_scrollbar().child(body_el)),
+            )
+            .into_any_element()
+    }
+}

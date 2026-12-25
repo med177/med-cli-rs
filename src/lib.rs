@@ -43,7 +43,11 @@ pub use tools::editor::{
     GlobalSearchHit, LineEnding, DEFAULT_IGNORED_DIRS, DEFAULT_MAX_EDITOR_FILE_BYTES,
 };
 pub use tools::editor_git::{
-    detect_editor_git_status, get_editor_git_diff, parse_git_porcelain, GitRepoStatus,
+    build_side_by_side_diff, detect_editor_git_status, fetch_editor_git_log, get_editor_git_diff,
+    get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull, git_push, git_stage_all,
+    git_stage_file, git_sync, git_unstage_all, git_unstage_file, parse_git_log,
+    parse_git_porcelain, parse_unified_diff, DiffLineKind, GitCommitSummary, GitFileChange,
+    GitRepoStatus, ParsedDiffLine, SideBySideCell, SideBySideDiffRow,
 };
 pub use tools::editor_icons::{
     discover_vscode_icon_theme, install_material_icon_theme, parse_vscode_icon_theme,

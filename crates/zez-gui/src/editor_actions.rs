@@ -84,25 +84,75 @@ impl CodeEditorView {
 
         self.save_current_workspace();
         self.refresh_quick_open_cache();
-        self.refresh_git_status();
+        self.git_diff_cache.clear();
+        self.refresh_git_status_async(cx);
         if persist {
             self.emit_config_changed(cx);
         }
     }
 
-    pub(crate) fn refresh_git_status(&mut self) {
-        let Some(root) = self.root_dir.as_ref() else {
-            self.git_branch = None;
-            self.git_statuses.clear();
+    /// UI thread'ini bloklamadan arka planda `git status` çalıştırır.
+    /// Aynı anda birden fazla çağrı yığılmaz ve sonuç değişmediyse yeniden çizim yapılmaz.
+    pub(crate) fn refresh_git_status_async(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.clone() else {
+            if self.git_status.is_some()
+                || !self.git_statuses.is_empty()
+                || !self.git_commits.is_empty()
+            {
+                self.git_branch = None;
+                self.git_status = None;
+                self.git_statuses.clear();
+                self.git_commits.clear();
+                self.git_diff_cache.clear();
+                cx.notify();
+            }
             return;
         };
-        if let Some(st) = zez::detect_editor_git_status(root) {
-            self.git_branch = Some(st.branch);
-            self.git_statuses = st.files;
-        } else {
-            self.git_branch = None;
-            self.git_statuses.clear();
+        if self.git_refresh_in_flight {
+            return;
         }
+        self.git_refresh_in_flight = true;
+        let need_log = self.git_commits.is_empty()
+            || self.sidebar_mode == crate::editor_git_ui::EditorSidebarMode::SourceControl;
+        let task = cx.background_executor().spawn(async move {
+            let status = zez::detect_editor_git_status(&root);
+            let commits = if status.is_some() && need_log {
+                Some(zez::fetch_editor_git_log(&root, 20))
+            } else {
+                None
+            };
+            (status, commits)
+        });
+        cx.spawn(async move |this, cx| {
+            let (next, commits_opt) = task.await;
+            let _ = this.update(cx, |view, cx| {
+                view.git_refresh_in_flight = false;
+                let status_changed = view.git_status != next;
+                let commits_changed = commits_opt.as_ref().is_some_and(|c| *c != view.git_commits);
+                if !status_changed && !commits_changed {
+                    return;
+                }
+                if status_changed {
+                    if let Some(st) = next {
+                        view.git_branch = Some(st.branch.clone());
+                        view.git_statuses = st.files.clone();
+                        view.git_status = Some(st);
+                    } else {
+                        view.git_branch = None;
+                        view.git_status = None;
+                        view.git_statuses.clear();
+                        view.git_commits.clear();
+                    }
+                    // Durum değiştiği için önbellekteki eski diff'leri temizle.
+                    view.git_diff_cache.clear();
+                }
+                if let Some(commits) = commits_opt {
+                    view.git_commits = commits;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn open_git_diff_modal(
@@ -111,22 +161,11 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.root_dir.as_ref() else {
-            return;
-        };
-        let title = file
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| file.display().to_string());
-        let text = match zez::get_editor_git_diff(root, &file) {
-            Ok(d) => d,
-            Err(e) => e.to_string(),
-        };
-        self.diff_view_state.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-        });
-        self.modal = Some(EditorModal::GitDiff { title });
-        cx.notify();
+        let is_untracked = self
+            .git_status
+            .as_ref()
+            .is_some_and(|st| st.unstaged.iter().any(|c| c.path == file && c.is_untracked));
+        self.open_git_diff_in_editor(file, false, is_untracked, window, cx);
     }
 
     pub(crate) fn open_ask_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -576,7 +615,7 @@ impl CodeEditorView {
                 tab.last_disk_mtime = Some(mtime);
             }
         }
-        self.refresh_git_status();
+        self.refresh_git_status_async(cx);
         for idx in to_reload {
             self.reload_tab_from_disk(idx, window, cx);
         }
@@ -651,7 +690,7 @@ impl CodeEditorView {
         }
         self.refresh_search_results();
         self.refresh_quick_open_cache();
-        self.refresh_git_status();
+        self.refresh_git_status_async(cx);
         cx.notify();
     }
 
@@ -687,6 +726,7 @@ impl CodeEditorView {
         cx: &mut Context<Self>,
     ) {
         if let Some(existing_idx) = self.tabs.iter().position(|t| t.path == path) {
+            self.active_diff = None;
             self.active_tab = Some(existing_idx);
             self.status_msg = None;
             if persist {
@@ -773,6 +813,7 @@ impl CodeEditorView {
             state,
             _subscription: sub,
         });
+        self.active_diff = None;
         self.active_tab = Some(self.tabs.len() - 1);
         self.status_msg = None;
         if persist {
@@ -866,7 +907,7 @@ impl CodeEditorView {
                     )
                     .into(),
                 ));
-                self.refresh_git_status();
+                self.refresh_git_status_async(cx);
                 cx.notify();
                 true
             }
@@ -1334,7 +1375,7 @@ impl CodeEditorView {
             EditorModal::ConfirmCloseDirty { .. }
             | EditorModal::EncodingAndEol
             | EditorModal::GlobalSearch
-            | EditorModal::GitDiff { .. }
+            | EditorModal::ConfirmGitDiscard { .. }
             | EditorModal::ToolResult { .. }
             | EditorModal::AskProject
             | EditorModal::LaunchConfigs => {}

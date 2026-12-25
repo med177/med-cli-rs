@@ -33,3 +33,5 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-25-vscode-file-icons.md](plans/2026-12-25-vscode-file-icons.md) — `[tamamlandı]` Kod editörü dosya ağacında doğrudan VS Code Material Icon Theme (ve diğer `contributes.iconThemes`) SVG desteği.
 - [plans/2026-12-25-persistent-ui-state.md](plans/2026-12-25-persistent-ui-state.md) — `[tamamlandı]` Kalıcı görünüm ayarları, pencere/panel yerleşimi ve Araç Kutusu ağaç menüsü/favori durumu.
 - [plans/2026-12-25-editor-productivity-roadmap.md](plans/2026-12-25-editor-productivity-roadmap.md) — `[tamamlandı]` Kod editörü 4 paketlik kullanışlılık ve yetenek yol haritası (Paket 1–4).
+- [plans/2026-12-25-vscode-git-panel.md](plans/2026-12-25-vscode-git-panel.md) — `[tamamlandı]` VS Code tarzı Git Kaynak Kontrol paneli (Stage/Unstage/Discard/Commit/Sync) ve editör içi renkli Diff görünümü.
+- [plans/2026-12-25-vscode-activity-bar-and-sbs-diff.md](plans/2026-12-25-vscode-activity-bar-and-sbs-diff.md) — `[tamamlandı]` VS Code Activity Bar, alt commit geçmişi ve yan yana renkli Diff görünümü.

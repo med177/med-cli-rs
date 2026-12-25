@@ -98,8 +98,10 @@ pub(crate) enum EditorModal {
     },
     QuickOpen,
     GlobalSearch,
-    GitDiff {
-        title: String,
+    ConfirmGitDiscard {
+        path: PathBuf,
+        rel_path: String,
+        is_untracked: bool,
     },
     ToolResult {
         title: String,
@@ -144,11 +146,21 @@ pub(crate) struct CodeEditorView {
     pub(crate) split_tab: Option<usize>,
     pub(crate) code_split_state: Entity<ResizableState>,
 
-    // Hafif Git durumu (branch, dosya rozetleri ve diff önizleme)
+    // Hafif Git durumu (branch, dosya rozetleri, Kaynak Kontrol paneli ve renkli editör içi Diff)
+    pub(crate) sidebar_mode: crate::editor_git_ui::EditorSidebarMode,
     pub(crate) git_branch: Option<String>,
+    pub(crate) git_status: Option<zez::GitRepoStatus>,
     pub(crate) git_statuses: HashMap<PathBuf, String>,
-    pub(crate) diff_view_state: Entity<TextareaState>,
+    pub(crate) git_commits: Vec<zez::GitCommitSummary>,
+    pub(crate) diff_side_by_side: bool,
+    pub(crate) git_commit_input: Entity<InputState>,
+    pub(crate) git_busy: bool,
+    pub(crate) git_refresh_in_flight: bool,
+    pub(crate) git_diff_gen: u64,
+    pub(crate) git_diff_cache: HashMap<(PathBuf, bool), crate::editor_git_ui::ActiveGitDiff>,
+    pub(crate) active_diff: Option<crate::editor_git_ui::ActiveGitDiff>,
     pub(crate) tool_result_state: Entity<TextareaState>,
+    pub(crate) _git_commit_sub: Subscription,
 
     // Yerel SQLite RAG ("Projeme Sor") durumu
     pub(crate) rag_query_input: Entity<InputState>,
@@ -240,7 +252,9 @@ impl CodeEditorView {
         let tree_split_state = cx.new(|_| ResizableState::default());
         let term_split_state = cx.new(|_| ResizableState::default());
         let code_split_state = cx.new(|_| ResizableState::default());
-        let diff_view_state = cx.new(|cx| TextareaState::new(window, cx));
+        let git_commit_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("commit_message_ph"))
+        });
         let tool_result_state = cx.new(|cx| TextareaState::new(window, cx));
         let rag_query_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::locales::tr("ask_project_placeholder"))
@@ -314,6 +328,16 @@ impl CodeEditorView {
             },
         );
 
+        let git_commit_sub = cx.subscribe_in(
+            &git_commit_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.git_commit_staged(window, cx);
+                }
+            },
+        );
+
         let rag_sub = cx.subscribe_in(
             &rag_query_input,
             window,
@@ -356,10 +380,20 @@ impl CodeEditorView {
             active_tab: None,
             split_tab: None,
             code_split_state,
+            sidebar_mode: crate::editor_git_ui::EditorSidebarMode::Explorer,
             git_branch: None,
+            git_status: None,
             git_statuses: HashMap::new(),
-            diff_view_state,
+            git_commits: Vec::new(),
+            diff_side_by_side: true,
+            git_commit_input,
+            git_busy: false,
+            git_refresh_in_flight: false,
+            git_diff_gen: 0,
+            git_diff_cache: HashMap::new(),
+            active_diff: None,
             tool_result_state,
+            _git_commit_sub: git_commit_sub,
             rag_query_input,
             rag_hits: Vec::new(),
             rag_busy: false,
@@ -785,7 +819,7 @@ impl CodeEditorView {
             )
     }
 
-    fn render_tabs_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_tabs_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 
         let border = cx.theme().border;
@@ -796,6 +830,51 @@ impl CodeEditorView {
         let ed_entity = cx.entity().clone();
         let root_dir = self.root_dir.clone();
         let tab_count = self.tabs.len();
+        let diff_tab_el = self.active_diff.as_ref().map(|d| {
+            let label = format!("⇄ {}", d.name);
+            div()
+                .id("ed-tab-active-diff")
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .h(px(37.))
+                .px_2p5()
+                .border_r_1()
+                .border_color(border)
+                .bg(active_bg)
+                .text_color(fg)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label),
+                )
+                .child(
+                    Button::new("ed-tab-diff-close")
+                        .cursor_pointer()
+                        .ghost()
+                        .xsmall()
+                        .label("×")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.active_diff = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(2.))
+                        .bg(primary),
+                )
+        });
 
         div()
             .flex_none()
@@ -814,7 +893,7 @@ impl CodeEditorView {
                     .overflow_x_scrollbar()
                     .id("ed-tabs-scroll")
                     .children(self.tabs.iter().enumerate().map(|(idx, tab)| {
-                        let is_active = self.active_tab == Some(idx);
+                        let is_active = self.active_diff.is_none() && self.active_tab == Some(idx);
                         let title = if tab.dirty {
                             format!("● {}", tab.name)
                         } else {
@@ -928,6 +1007,7 @@ impl CodeEditorView {
                                     .small()
                                     .label(title)
                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.active_diff = None;
                                         this.active_tab = Some(idx);
                                         this.save_current_workspace();
                                         this.emit_config_changed(cx);
@@ -956,7 +1036,8 @@ impl CodeEditorView {
                                 )
                             })
                             .text_color(if is_active { fg } else { muted })
-                    })),
+                    }))
+                    .children(diff_tab_el),
             )
     }
 
@@ -1033,6 +1114,9 @@ impl CodeEditorView {
     }
 
     fn render_editor_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(diff) = &self.active_diff {
+            return self.render_in_editor_diff_view(diff, cx);
+        }
         let Some(idx) = self.active_tab else {
             return self.render_empty_editor(cx).into_any_element();
         };
@@ -1493,20 +1577,20 @@ impl CodeEditorView {
                     .into_any_element()
             };
 
-        let branch_chip = self.git_branch.as_ref().map(|branch| {
-            let active_file_opt = self
-                .active_tab
-                .and_then(|i| self.tabs.get(i))
-                .map(|t| t.path.clone());
+        let branch_chip = self.git_status.as_ref().map(|st| {
+            let sync_suffix = match (st.behind, st.ahead) {
+                (0, 0) => String::new(),
+                (b, a) => format!(" ↓{} ↑{}", b, a),
+            };
             Button::new("ed-sb-git-branch")
                 .cursor_pointer()
                 .ghost()
                 .xsmall()
-                .label(format!("⎇ {}", branch))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = active_file_opt.clone() {
-                        this.open_git_diff_modal(p, window, cx);
-                    }
+                .label(format!("⎇ {}{}", st.branch, sync_suffix))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sidebar_mode = crate::editor_git_ui::EditorSidebarMode::SourceControl;
+                    this.refresh_git_status_async(cx);
+                    cx.notify();
                 }))
         });
 
@@ -2033,42 +2117,69 @@ impl CodeEditorView {
                     )
                     .into_any_element()
             }
-            EditorModal::GitDiff { title } => div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_sm().font_weight(FontWeight::BOLD).child(format!(
-                            "{}: {}",
-                            crate::locales::tr("git_diff"),
-                            title
-                        )))
-                        .child(
-                            Button::new("ed-diff-close")
-                                .cursor_pointer()
-                                .ghost()
-                                .xsmall()
-                                .label("×")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.modal = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div().h(px(420.)).w_full().overflow_hidden().child(
-                        Textarea::new(&self.diff_view_state)
-                            .readonly(true)
-                            .font_family(cx.theme().mono_font_family.clone())
+            EditorModal::ConfirmGitDiscard {
+                path,
+                rel_path,
+                is_untracked,
+            } => {
+                let p_confirm = path.clone();
+                let untracked = *is_untracked;
+                let detail = if untracked {
+                    crate::locales::tr("discard_confirm_untracked")
+                } else {
+                    crate::locales::tr("discard_confirm_tracked")
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .child(crate::locales::tr("discard_changes")),
+                    )
+                    .child(
+                        div()
                             .text_xs()
-                            .h(relative(1.0)),
-                    ),
-                )
-                .into_any_element(),
+                            .text_color(muted)
+                            .child(format!("'{}' {}", rel_path, detail)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("ed-modal-cancel")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .small()
+                                    .label(crate::locales::tr("cancel"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-modal-git-discard")
+                                    .cursor_pointer()
+                                    .danger()
+                                    .small()
+                                    .label(crate::locales::tr("discard"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.modal = None;
+                                        this.confirm_git_discard(
+                                            p_confirm.clone(),
+                                            untracked,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            ),
+                    )
+                    .into_any_element()
+            }
             EditorModal::ToolResult { title } => div()
                 .flex()
                 .flex_col()
@@ -2520,9 +2631,7 @@ impl CodeEditorView {
         };
 
         let modal_width = match modal {
-            EditorModal::GlobalSearch | EditorModal::GitDiff { .. } | EditorModal::AskProject => {
-                px(680.)
-            }
+            EditorModal::GlobalSearch | EditorModal::AskProject => px(680.),
             EditorModal::ToolResult { .. } => px(580.),
             EditorModal::QuickOpen => px(540.),
             _ => px(400.),
@@ -2557,11 +2666,19 @@ impl Render for CodeEditorView {
         let fg = cx.theme().foreground;
         let modal_overlay = self.render_modal_overlay(cx);
 
+        let sidebar_content: AnyElement = match self.sidebar_mode {
+            crate::editor_git_ui::EditorSidebarMode::Explorer => {
+                self.render_tree_sidebar(cx).into_any_element()
+            }
+            crate::editor_git_ui::EditorSidebarMode::SourceControl => {
+                self.render_source_control_sidebar(cx).into_any_element()
+            }
+        };
         let tree_panel = resizable_panel()
             .size(px(self.tree_width))
             .size_range(px(190.)..px(520.))
             .fixed()
-            .child(self.render_tree_sidebar(cx));
+            .child(sidebar_content);
 
         let editor_body = self.render_editor_body(cx);
         let ed_term_resize = cx.entity().clone();
@@ -2730,23 +2847,40 @@ impl Render for CodeEditorView {
             }))
             .child(self.render_top_bar(cx))
             .child(
-                div().flex_1().min_h_0().w_full().overflow_hidden().child(
-                    h_resizable("editor-split")
-                        .with_state(&self.tree_split_state)
-                        .on_resize(move |state, _, cx| {
-                            if let Some(w) = state.read(cx).sizes().first().map(|p| p.as_f32()) {
-                                let clamped = w.clamp(190.0, 520.0);
-                                ed_tree_resize.update(cx, |ed, cx| {
-                                    if (ed.tree_width - clamped).abs() > 0.5 {
-                                        ed.tree_width = clamped;
-                                        ed.emit_config_changed(cx);
-                                    }
-                                });
-                            }
-                        })
-                        .child(tree_panel)
-                        .child(editor_panel),
-                ),
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(self.render_activity_bar(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .child(
+                                h_resizable("editor-split")
+                                    .with_state(&self.tree_split_state)
+                                    .on_resize(move |state, _, cx| {
+                                        if let Some(w) =
+                                            state.read(cx).sizes().first().map(|p| p.as_f32())
+                                        {
+                                            let clamped = w.clamp(190.0, 520.0);
+                                            ed_tree_resize.update(cx, |ed, cx| {
+                                                if (ed.tree_width - clamped).abs() > 0.5 {
+                                                    ed.tree_width = clamped;
+                                                    ed.emit_config_changed(cx);
+                                                }
+                                            });
+                                        }
+                                    })
+                                    .child(tree_panel)
+                                    .child(editor_panel),
+                            ),
+                    ),
             )
             .child(self.render_status_bar(cx))
             .children(modal_overlay)
