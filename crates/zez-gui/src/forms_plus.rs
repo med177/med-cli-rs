@@ -18,13 +18,13 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("URL", Input::new(&self.url_parse_input), cx))
+            .child(self.form_field("url", Input::new(&self.url_parse_input), cx))
             .child(
                 div().pt_1().child(
                     Button::new("run-url-parse")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("URL Ayrıştır"))
+                        .label(self.tr_ui("parse_url"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let raw = this.url_parse_input.read(cx).value().to_string();
                             match run_url_parse(&raw) {
@@ -45,7 +45,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.path_field(
                 "pick-cert-file",
-                "Sertifika Dosyası (.pem / .crt / .cer / .der)",
+                "certificate_file_pem_crt_cer_der",
                 &self.cert_file,
                 false,
                 cx,
@@ -59,11 +59,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Okunuyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "reading"
                         } else {
-                            "Sertifikayı İncele"
-                        })
+                            "inspect_certificate"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let path = this.cert_file.read(cx).value().trim().to_string();
@@ -101,17 +101,17 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(140.)).child(self.form_field(
-                        "Değer",
+                        "value",
                         Input::new(&self.unit_value),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Kaynak Birim",
+                        "from_unit",
                         Input::new(&self.unit_from),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Hedef Birim",
+                        "to_unit",
                         Input::new(&self.unit_to),
                         cx,
                     ))),
@@ -127,7 +127,7 @@ impl MedCliApp {
                     Button::new("run-unit")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Dönüştür"))
+                        .label(self.tr_ui("convert"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let val_raw = this.unit_value.read(cx).value().trim().to_string();
                             let from = this.unit_from.read(cx).value().trim().to_string();
@@ -162,7 +162,7 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "Şablonlar (virgülle ayırın)",
+                "templates_comma_separated",
                 Input::new(&self.gitignore_templates),
                 cx,
             ))
@@ -180,7 +180,7 @@ impl MedCliApp {
                     Button::new("run-gitignore")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui(".gitignore Oluştur"))
+                        .label(self.tr_ui("generate_gitignore"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let raw = this.gitignore_templates.read(cx).value().to_string();
                             match run_gitignore(&raw) {

@@ -19,19 +19,19 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Hedef URL", Input::new(&self.bench_url), cx))
+            .child(self.form_field("target_url", Input::new(&self.bench_url), cx))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_4()
                     .child(div().w(px(160.)).child(self.form_field(
-                        "Toplam İstek",
+                        "total_requests",
                         Input::new(&self.bench_total),
                         cx,
                     )))
                     .child(div().w(px(160.)).child(self.form_field(
-                        "Eşzamanlılık",
+                        "concurrency",
                         Input::new(&self.bench_conc),
                         cx,
                     ))),
@@ -45,11 +45,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Test çalışıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "benchmark_running"
                         } else {
-                            "Benchmark Başlat"
-                        })
+                            "start_benchmark"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_bench(window, cx);
@@ -64,7 +64,7 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "HTTP Durum Kodu veya TCP Port (ör. 404, 429, 5432)",
+                "http_status_code_or_tcp_port_e_g_404_429_5432",
                 Input::new(&self.lookup_code),
                 cx,
             ))
@@ -73,7 +73,7 @@ impl MedCliApp {
                     Button::new("run-lookup")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Sorgula"))
+                        .label(self.tr_ui("query"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let code = this.lookup_code.read(cx).value().to_string();
                             match run_lookup(&code) {
@@ -98,12 +98,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "MAC Adresi (biçimlendirmek için)",
+                        "mac_address_to_format",
                         Input::new(&self.mac_input),
                         cx,
                     )))
                     .child(div().w(px(120.)).child(self.form_field(
-                        "Adet",
+                        "count",
                         Input::new(&self.mac_count),
                         cx,
                     ))),
@@ -118,7 +118,7 @@ impl MedCliApp {
                         Button::new("mac-format")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Biçimlendir"))
+                            .label(self.tr_ui("format"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let raw = this.mac_input.read(cx).value().to_string();
                                 match run_mac_format(&raw) {
@@ -135,7 +135,7 @@ impl MedCliApp {
                         Button::new("mac-gen")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Rastgele MAC Üret"))
+                            .label(self.tr_ui("generate_random_mac"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let count =
                                     this.mac_count.read(cx).value().trim().parse().unwrap_or(1);
@@ -157,7 +157,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-probe-file",
-                "URL Listesi (her satıra bir URL)",
+                "url_list_one_per_line",
                 &self.probe_urls,
                 px(140.),
                 cx,
@@ -171,11 +171,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Kontrol ediliyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "checking"
                         } else {
-                            "Toplu Kontrol Başlat"
-                        })
+                            "start_batch_probe"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_probe(window, cx);
@@ -189,14 +189,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field(
-                "WebSocket URL (ws:// / wss://)",
-                Input::new(&self.ws_url),
-                cx,
-            ))
+            .child(self.form_field("websocket_url_ws_wss", Input::new(&self.ws_url), cx))
             .child(self.textarea_with_file(
                 "load-ws-file",
-                "Gönderilecek Mesaj",
+                "message_to_send",
                 &self.ws_message,
                 px(100.),
                 cx,
@@ -210,11 +206,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Bağlanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "connecting"
                         } else {
-                            "Bağlan & Gönder"
-                        })
+                            "connect_and_send"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_ws(window, cx);
@@ -228,19 +224,19 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Mesaj / Şifre", Input::new(&self.crypto_input), cx))
+            .child(self.form_field("message_password", Input::new(&self.crypto_input), cx))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Secret / Salt",
+                        "secret_salt",
                         Input::new(&self.crypto_secret),
                         cx,
                     )))
                     .child(div().w(px(160.)).child(self.form_field(
-                        "PBKDF2 İterasyon",
+                        "pbkdf2_iterations",
                         Input::new(&self.crypto_iters),
                         cx,
                     ))),
@@ -255,7 +251,7 @@ impl MedCliApp {
                         Button::new("crypto-hmac")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("HMAC-SHA256"))
+                            .label(self.tr_ui("hmac_sha256"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let msg = this.crypto_input.read(cx).value().to_string();
                                 let sec = this.crypto_secret.read(cx).value().to_string();
@@ -268,7 +264,7 @@ impl MedCliApp {
                         Button::new("crypto-pbkdf2")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("PBKDF2 Türet"))
+                            .label(self.tr_ui("derive_pbkdf2"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let pw = this.crypto_input.read(cx).value().to_string();
                                 let salt = this.crypto_secret.read(cx).value().to_string();
@@ -291,7 +287,7 @@ impl MedCliApp {
                         Button::new("crypto-strength")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Şifre Gücü Ölç"))
+                            .label(self.tr_ui("measure_password_strength"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let pw = this.crypto_input.read(cx).value().to_string();
                                 this.set_output(

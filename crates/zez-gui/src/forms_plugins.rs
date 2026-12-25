@@ -81,7 +81,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .primary()
                     .small()
-                    .label(self.t("Eklentileri Yenile", "Refresh Plugins"))
+                    .label(crate::locales::tr("refresh_plugins"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.reload_plugins(window, cx);
                         let txt = format_plugins_list(&this.plugins_list);
@@ -93,7 +93,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .outline()
                     .small()
-                    .label(self.t("Örnek Eklenti Oluştur", "Create Sample Plugin"))
+                    .label(crate::locales::tr("create_sample_plugin"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         match create_sample_plugin(&default_plugins_dir()) {
                             Ok(dir) => {
@@ -135,7 +135,7 @@ impl MedCliApp {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t("Eklenti Arama Dizinleri", "Plugin Search Directories")),
+                    .child(crate::locales::tr("plugin_search_directories")),
             )
             .children(search_dirs.into_iter().map(|d| {
                 div()
@@ -145,7 +145,7 @@ impl MedCliApp {
             }))
             .child(div().pt_1().text_xs().text_color(muted).child(format!(
                         "{}: {}",
-                        self.t("Yeni eklenti eklemek için", "To add a new plugin, create"),
+                        crate::locales::tr("to_add_a_new_plugin_create"),
                         plugins_dir
                             .join("<eklenti-adi>")
                             .join("plugin.json")
@@ -164,19 +164,19 @@ impl MedCliApp {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t("Nasıl Eklenti Eklenir?", "How to Add a Plugin")),
+                    .child(crate::locales::tr("how_to_add_a_plugin")),
             )
-            .child(div().text_xs().text_color(muted).child(self.t(
-                "1. Yukarıdaki klasörlerden birinde yeni bir alt klasör oluşturun (ör. plugins/aracim/).",
-                "1. Create a subfolder in one of the directories above (e.g. plugins/my-tool/).",
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(crate::locales::tr("k_1_create_a_subfolder_in_one_of_the")),
+            )
+            .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                "k_2_place_plugin_json_id_name_command_args",
             )))
-            .child(div().text_xs().text_color(muted).child(self.t(
-                "2. İçine plugin.json (id, name, command, args, params) ve çalıştırılabilir dosyanızı (.exe / .mjs / .ps1 / .sh) koyun.",
-                "2. Place plugin.json (id, name, command, args, params) and your executable (.exe / .mjs / .ps1 / .sh) inside.",
-            )))
-            .child(div().text_xs().text_color(muted).child(self.t(
-                "3. 'Eklentileri Yenile' butonuna tıklayın — sol menüde alt alta otomatik listelenecektir.",
-                "3. Click 'Refresh Plugins' — it will appear vertically in the left sidebar automatically.",
+            .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                "k_3_click_refresh_plugins_it_will_appear",
             )));
 
         let list_header = div()
@@ -184,7 +184,7 @@ impl MedCliApp {
             .font_weight(FontWeight::SEMIBOLD)
             .child(format!(
                 "{} ({})",
-                self.t("Yüklü Eklentiler", "Installed Plugins"),
+                crate::locales::tr("installed_plugins"),
                 self.plugins_list.len()
             ));
 
@@ -192,10 +192,7 @@ impl MedCliApp {
             vec![div()
                 .text_xs()
                 .text_color(muted)
-                .child(self.t(
-                    "Henüz yüklü eklenti bulunamadı.",
-                    "No plugins installed yet.",
-                ))
+                .child(crate::locales::tr("no_plugins_installed_yet"))
                 .into_any_element()]
         } else {
             self.plugins_list
@@ -238,7 +235,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("Aç", "Open"))
+                                .label(crate::locales::tr("action_open"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.selected_plugin_idx = idx;
                                     this.plugin_manage_mode = false;
@@ -271,11 +268,11 @@ impl MedCliApp {
         let selected = &self.plugins_list[self.selected_plugin_idx];
         let env_status = check_plugin_requirements(selected);
         let status_label = if env_status.ready {
-            self.t("Kullanıma Hazır", "Ready to Use")
+            crate::locales::tr("ready_to_use")
         } else if !env_status.platform_ok {
-            self.t("Bu Platformda Desteklenmiyor", "Unsupported Platform")
+            crate::locales::tr("unsupported_platform")
         } else {
-            self.t("Eksik Gereksinim", "Missing Requirement")
+            crate::locales::tr("missing_requirement")
         };
         let status_color = if env_status.ready {
             cx.theme().foreground
@@ -297,11 +294,7 @@ impl MedCliApp {
             dep_items.push(format!("✗ {}", d));
         }
         let deps_text = if dep_items.is_empty() {
-            self.t(
-                "Ek araç gerekmez (yerel binary)",
-                "No external runtime needed (local binary)",
-            )
-            .to_string()
+            crate::locales::tr("no_external_runtime_needed_local_binary").to_string()
         } else {
             dep_items.join("   ")
         };
@@ -330,13 +323,13 @@ impl MedCliApp {
                             .child(format!(
                                 "{}  •  {}: {}",
                                 status_label,
-                                self.t("Mevcut sistem", "Current OS"),
+                                crate::locales::tr("current_os"),
                                 env_status.current_platform
                             )),
                     )
                     .child(div().text_xs().text_color(muted).child(format!(
                         "{}: {}",
-                        self.t("Platform", "Platforms"),
+                        crate::locales::tr("platforms"),
                         env_status.supported_platforms.join(", ")
                     ))),
             )
@@ -350,14 +343,14 @@ impl MedCliApp {
                     })
                     .child(format!(
                         "{}: {}",
-                        self.t("Gereksinimler", "Requirements"),
+                        crate::locales::tr("requirements"),
                         deps_text
                     )),
             )
             .when(!env_status.ready && !hint_text.is_empty(), |el| {
                 el.child(div().text_xs().text_color(muted).child(format!(
                     "{}: {}",
-                    self.t("Kurulum", "Install"),
+                    crate::locales::tr("install"),
                     hint_text
                 )))
             });
@@ -402,7 +395,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .outline()
                     .small()
-                    .label(self.t("Eklenti Yönetimi", "Manage Plugins"))
+                    .label(crate::locales::tr("manage_plugins"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.plugin_manage_mode = true;
                         cx.notify();
@@ -430,7 +423,7 @@ impl MedCliApp {
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .filter(|s| !s.is_empty())
                         };
-                        let pick_lbl = self.t("Kaydet...", "Save As...");
+                        let pick_lbl = crate::locales::tr("save_as");
                         let lbl_id = SharedString::from(format!("lbl-plug-save-{}", btn_id));
                         div()
                             .flex()
@@ -511,7 +504,7 @@ impl MedCliApp {
         }
 
         let extra_row = self.form_field(
-            self.t("Ek Argümanlar (opsiyonel)", "Extra Arguments (optional)"),
+            crate::locales::tr("extra_arguments_optional_2"),
             div()
                 .max_w(px(460.))
                 .child(Input::new(&self.plugin_extra_args).small()),
@@ -522,7 +515,7 @@ impl MedCliApp {
             .cursor_pointer()
             .primary()
             .small()
-            .label(self.t("Eklentiyi Çalıştır", "Run Plugin"))
+            .label(crate::locales::tr("run_plugin"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let Some(plugin) = this.plugins_list.get(this.selected_plugin_idx).cloned() else {
                     return;

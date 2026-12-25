@@ -19,10 +19,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-env-file", ".env Dosyası", &self.env_file, false, cx))
+            .child(self.path_field("pick-env-file", "env_file", &self.env_file, false, cx))
             .child(self.path_field(
                 "pick-env-example",
-                ".env.example Dosyası (opsiyonel)",
+                "env_example_file_optional",
                 &self.env_example,
                 false,
                 cx,
@@ -32,7 +32,7 @@ impl MedCliApp {
                     Button::new("run-env")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Kontrol Et"))
+                        .label(self.tr_ui("check"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let file = this.env_file.read(cx).value().trim().to_string();
                             let ex = this.env_example.read(cx).value().trim().to_string();
@@ -61,7 +61,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-eol-file", "Dosya Yolu", &self.eol_file, false, cx))
+            .child(self.path_field("pick-eol-file", "file_path", &self.eol_file, false, cx))
             .child(
                 div()
                     .flex()
@@ -72,7 +72,7 @@ impl MedCliApp {
                         Button::new("eol-detect")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Tespit Et"))
+                            .label(self.tr_ui("detect"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Detect) {
@@ -87,7 +87,7 @@ impl MedCliApp {
                         Button::new("eol-lf")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("LF Yap (Unix)"))
+                            .label(self.tr_ui("convert_to_lf_unix"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Lf) {
@@ -104,7 +104,7 @@ impl MedCliApp {
                         Button::new("eol-crlf")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("CRLF Yap (Windows)"))
+                            .label(self.tr_ui("convert_to_crlf_windows"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let p = this.eol_file.read(cx).value().trim().to_string();
                                 match run_eol(&p, EolMode::Crlf) {
@@ -125,7 +125,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-loc-dir", "Proje Dizini", &self.loc_dir, true, cx))
+            .child(self.path_field("pick-loc-dir", "project_dir", &self.loc_dir, true, cx))
             .child(
                 div().pt_1().child(
                     Button::new("run-loc")
@@ -135,11 +135,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Sayılıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "counting"
                         } else {
-                            "Satırları Say"
-                        })
+                            "count_lines"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let dir = this.loc_dir.read(cx).value().trim().to_string();
@@ -163,7 +163,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.path_field(
                 "pick-split-src",
-                "Kaynak Dosya (bölme için dosya, birleştirme için .part001)",
+                "source_file_file_to_split_part001_to_join",
                 &self.split_source,
                 false,
                 cx,
@@ -174,12 +174,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                        "Hedef (bölmede klasör, birleştirmede dosya)",
+                        "target_folder_to_split_file_to_join",
                         Input::new(&self.split_dest),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Parça (KB)",
+                        "chunk_kb",
                         Input::new(&self.split_chunk_kb),
                         cx,
                     ))),
@@ -198,7 +198,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label(self.tr_ui("Böl (Split)"))
+                            .label(self.tr_ui("split"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let src = this.split_source.read(cx).value().trim().to_string();
@@ -228,7 +228,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label(self.tr_ui("Birleştir (Join)"))
+                            .label(self.tr_ui("join"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let src = this.split_source.read(cx).value().trim().to_string();
@@ -257,12 +257,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Süreç Adı Filtresi (opsiyonel)",
+                        "process_name_filter_optional",
                         Input::new(&self.ps_filter),
                         cx,
                     )))
                     .child(div().w(px(130.)).child(self.form_field(
-                        "Limit",
+                        "limit",
                         Input::new(&self.ps_limit),
                         cx,
                     ))),
@@ -276,7 +276,7 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(self.tr_ui("Süreçleri Listele"))
+                        .label(self.tr_ui("list_processes"))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let filter = this.ps_filter.read(cx).value().trim().to_string();
@@ -306,7 +306,13 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-clean-dir", "Kök Dizin", &self.clean_dir, true, cx))
+            .child(self.path_field(
+                "pick-clean-dir",
+                "root_directory",
+                &self.clean_dir,
+                true,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
@@ -320,7 +326,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label(self.tr_ui("Tara (Dry-Run)"))
+                            .label(self.tr_ui("scan_dry_run"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let dir = this.clean_dir.read(cx).value().trim().to_string();
@@ -342,7 +348,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label(self.tr_ui("Artıkları Sil"))
+                            .label(self.tr_ui("delete_artifacts"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let dir = this.clean_dir.read(cx).value().trim().to_string();
@@ -366,7 +372,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-clip-file",
-                "Panoya Yazılacak Metin",
+                "text_to_copy_to_clipboard",
                 &self.clip_text,
                 px(140.),
                 cx,
@@ -380,7 +386,7 @@ impl MedCliApp {
                         Button::new("clip-read")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Panoyu Oku"))
+                            .label(self.tr_ui("read_clipboard"))
                             .on_click(cx.listener(|this, _, window, cx| match run_clip_read() {
                                 Ok(out) => this.set_output(false, "Okundu", out, window, cx),
                                 Err(err) => this.set_output(
@@ -396,7 +402,7 @@ impl MedCliApp {
                         Button::new("clip-write")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Panoya Yaz"))
+                            .label(self.tr_ui("write_to_clipboard"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.clip_text.read(cx).value().to_string();
                                 match run_clip_write(&t) {

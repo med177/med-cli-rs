@@ -157,13 +157,10 @@ impl MedCliApp {
 
         let col_dd = self.render_string_dropdown(
             "vec-col-dd",
-            self.t("Koleksiyon", "Collection"),
+            crate::locales::tr("collection_2"),
             cur_col,
             cols,
-            self.t(
-                "Önce 'Koleksiyonları Yenile' tıklayın",
-                "Click 'Refresh Collections' first",
-            ),
+            crate::locales::tr("click_refresh_collections_first"),
             |this, val, window, cx| {
                 this.vec_collection.update(cx, |st, cx| {
                     st.set_value(val, window, cx);
@@ -174,13 +171,10 @@ impl MedCliApp {
         );
         let model_dd = self.render_string_dropdown(
             "vec-chat-model-dd",
-            self.t("Sohbet Modeli", "Chat Model"),
+            crate::locales::tr("chat_model"),
             cur_model,
             models,
-            self.t(
-                "Önce 'Modelleri Yenile' tıklayın",
-                "Click 'Refresh Models' first",
-            ),
+            crate::locales::tr("click_refresh_models_first"),
             |this, val, window, cx| {
                 this.vec_chat_model.update(cx, |st, cx| {
                     st.set_value(val, window, cx);
@@ -197,12 +191,12 @@ impl MedCliApp {
             .child(div().w(px(150.)).child(col_dd))
             .child(div().w(px(210.)).child(model_dd))
             .child(div().w(px(72.)).child(self.form_field(
-                "Top-K",
+                "top_k",
                 Input::new(&self.vec_limit),
                 cx,
             )))
             .child(div().w(px(86.)).child(self.form_field(
-                self.t("Min Skor", "Min Score"),
+                crate::locales::tr("min_score"),
                 Input::new(&self.vec_min_score),
                 cx,
             )));
@@ -213,21 +207,21 @@ impl MedCliApp {
             .gap_2()
             .child(self.vec_btn(
                 "vec-refresh-cols",
-                self.t("Koleksiyonları Yenile", "Refresh Collections"),
+                crate::locales::tr("refresh_collections"),
                 false,
                 Self::action_vec_refresh_collections,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-refresh-models",
-                self.t("Modelleri Yenile (Ollama)", "Refresh Models (Ollama)"),
+                crate::locales::tr("refresh_models_ollama"),
                 false,
                 Self::action_vec_refresh_models,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-refresh-sources",
-                self.t("Kaynakları Yenile", "Refresh Sources"),
+                crate::locales::tr("refresh_sources"),
                 false,
                 Self::action_vec_refresh_sources,
                 cx,
@@ -238,9 +232,8 @@ impl MedCliApp {
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .p_3()
-                .child(self.t(
-                    "Henüz sohbet mesajı yok. Bir soru yazıp 'Gönder (RAG Sor)' ile seçili Qdrant koleksiyonundaki kaynakları kullanarak yerel/uzak AI modelden kaynak atıflı yanıt alabilirsiniz.",
-                    "No chat messages yet. Type a question and click 'Send (RAG Ask)' to query your selected Qdrant collection and get cited answers from your local/remote AI model.",
+                .child(crate::locales::tr(
+                    "no_chat_messages_yet_type_a_question_and_click",
                 ))
                 .into_any_element()]
         } else {
@@ -270,9 +263,9 @@ impl MedCliApp {
             .child(self.vec_btn(
                 "vec-rag-send",
                 if self.is_running {
-                    self.t("Yanıt bekleniyor...", "Waiting for reply...")
+                    crate::locales::tr("waiting_for_reply")
                 } else {
-                    self.t("Gönder (RAG Sor)", "Send (RAG Ask)")
+                    crate::locales::tr("send_rag_ask")
                 },
                 true,
                 Self::action_vec_rag_ask,
@@ -280,21 +273,21 @@ impl MedCliApp {
             ))
             .child(self.vec_btn(
                 "vec-rag-context",
-                self.t("Bağlamı Hazırla (Prompt)", "Build Context (Prompt)"),
+                crate::locales::tr("build_context_prompt"),
                 false,
                 Self::action_vec_rag_context_only,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-copy-context",
-                self.t("Son Bağlamı Kopyala", "Copy Last Context"),
+                crate::locales::tr("copy_last_context"),
                 false,
                 Self::action_vec_copy_last_context,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-clear-chat",
-                self.t("Sohbeti Temizle", "Clear Chat"),
+                crate::locales::tr("clear_chat"),
                 false,
                 Self::action_vec_clear_chat,
                 cx,
@@ -308,10 +301,7 @@ impl MedCliApp {
         rows.push(chat_box.into_any_element());
         rows.push(
             self.form_field(
-                self.t(
-                    "Soru (seçili kaynaklarla AI'ye sor)",
-                    "Question (ask AI using selected sources)",
-                ),
+                crate::locales::tr("question_ask_ai_using_selected_sources"),
                 Textarea::new(&self.vec_question).h(px(76.)),
                 cx,
             )
@@ -490,7 +480,7 @@ impl MedCliApp {
                                 }
                                 this.last_status = Some((
                                     false,
-                                    this.t("Yanıt akıyor...", "Streaming answer...").into(),
+                                    crate::locales::tr("streaming_answer").into(),
                                 ));
                                 cx.notify();
                             });

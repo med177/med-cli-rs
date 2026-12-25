@@ -34,14 +34,14 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("URL", Input::new(&self.req_url), cx))
+            .child(self.form_field("url", Input::new(&self.req_url), cx))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new(self.tr_ui("HTTP Metodu"))
+                        Label::new(self.tr_ui("http_method"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -72,14 +72,14 @@ impl MedCliApp {
             )
             .child(self.textarea_with_file(
                 "load-req-headers",
-                "Başlıklar (Headers - opsiyonel, her satırda Key: Value)",
+                "headers_optional_key_value_per_line",
                 &self.req_headers,
                 px(88.),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-req-body",
-                "Gövde (Body - opsiyonel, varsayılan Content-Type: application/json)",
+                "body_optional_default_content_type_application",
                 &self.req_body,
                 px(110.),
                 cx,
@@ -93,11 +93,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Gönderiliyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "sending"
                         } else {
-                            "İsteği Gönder"
-                        })
+                            "send_request"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_request(window, cx);
@@ -117,12 +117,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Host / IP Adresi",
+                        "host_or_ip",
                         Input::new(&self.ping_host),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Sayı (--count)",
+                        "count_count",
                         Input::new(&self.ping_count),
                         cx,
                     ))),
@@ -144,11 +144,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Pingleniyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "pinging"
                         } else {
-                            "Ping Gönder"
-                        })
+                            "send_ping"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_ping(window, cx);
@@ -168,18 +168,18 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Host / IP Adresi",
+                        "host_or_ip",
                         Input::new(&self.port_host),
                         cx,
                     )))
                     .child(div().w(px(150.)).child(self.form_field(
-                        "Zaman Aşımı (ms)",
+                        "timeout_ms",
                         Input::new(&self.port_timeout),
                         cx,
                     ))),
             )
             .child(self.form_field(
-                "Portlar (virgül veya aralık, ör. 22,80,443,8000-8005)",
+                "ports_comma_or_range_e_g_22_80_443_8000_8005",
                 Input::new(&self.port_list),
                 cx,
             ))
@@ -192,11 +192,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Kontrol ediliyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "checking"
                         } else {
-                            "Portları Kontrol Et"
-                        })
+                            "check_ports"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_port_check(window, cx);
@@ -210,10 +210,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Dosya URL", Input::new(&self.dl_url), cx))
+            .child(self.form_field("file_url", Input::new(&self.dl_url), cx))
             .child(self.path_field(
                 "pick-dl-out",
-                "Hedef Yol (dosya yolu veya klasör)",
+                "destination_path_file_or_folder",
                 &self.dl_output,
                 true,
                 cx,
@@ -227,11 +227,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "İndiriliyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "downloading"
                         } else {
-                            "İndirmeyi Başlat"
-                        })
+                            "start_download"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_download(window, cx);
@@ -261,12 +261,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Alan Adı",
+                        "domain_name",
                         Input::new(&self.dns_domain),
                         cx,
                     )))
                     .child(div().w(px(200.)).child(self.form_field(
-                        "DNS Sunucusu (opsiyonel)",
+                        "dns_server_optional",
                         Input::new(&self.dns_server),
                         cx,
                     ))),
@@ -277,7 +277,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new(self.tr_ui("Kayıt Türü"))
+                        Label::new(self.tr_ui("record_type"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -314,11 +314,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Sorgulanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "querying"
                         } else {
-                            "DNS Sorgula"
-                        })
+                            "query_dns"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_dns(window, cx);
@@ -338,12 +338,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Alan Adı",
+                        "domain_name",
                         Input::new(&self.tls_host),
                         cx,
                     )))
                     .child(div().w(px(120.)).child(self.form_field(
-                        "Port",
+                        "port",
                         Input::new(&self.tls_port),
                         cx,
                     ))),
@@ -357,11 +357,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Kontrol ediliyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "checking"
                         } else {
-                            "Sertifikayı Kontrol Et"
-                        })
+                            "check_certificate"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_tls(window, cx);
@@ -375,7 +375,7 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("URL", Input::new(&self.headers_url), cx))
+            .child(self.form_field("url", Input::new(&self.headers_url), cx))
             .child(
                 div().pt_2().child(
                     Button::new("run-headers")
@@ -385,11 +385,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "İnceleniyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "inspecting"
                         } else {
-                            "Başlıkları İncele"
-                        })
+                            "inspect_headers"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_headers(window, cx);
@@ -406,7 +406,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("ip-public")
                     .cursor_pointer()
-                    .label(self.tr_ui("Genel (Public) IP adresini de sorgula (api.ipify.org)"))
+                    .label(self.tr_ui("also_query_public_ip_api_ipify_org"))
                     .checked(self.ip_include_public)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.ip_include_public = *checked;
@@ -422,11 +422,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Alınıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "fetching"
                         } else {
-                            "Ağ Bilgilerini Getir"
-                        })
+                            "fetch_network_info"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_ip(window, cx);
@@ -440,13 +440,13 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("IPv4 CIDR Bloğu", Input::new(&self.subnet_cidr), cx))
+            .child(self.form_field("ipv4_cidr_block", Input::new(&self.subnet_cidr), cx))
             .child(
                 div().pt_2().child(
                     Button::new("run-subnet")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Hesapla"))
+                        .label(self.tr_ui("calculate"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_subnet(window, cx);
                         })),
@@ -465,12 +465,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Alan Adı veya IP",
+                        "domain_or_ip",
                         Input::new(&self.whois_query),
                         cx,
                     )))
                     .child(div().w(px(220.)).child(self.form_field(
-                        "WHOIS Sunucusu (opsiyonel)",
+                        "whois_server_optional",
                         Input::new(&self.whois_server),
                         cx,
                     ))),
@@ -484,11 +484,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Sorgulanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "querying"
                         } else {
-                            "WHOIS Sorgula"
-                        })
+                            "query_whois"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_whois(window, cx);
@@ -505,7 +505,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.path_field(
                 "pick-serve-dir",
-                "Paylaşılacak Dizin",
+                "directory_to_serve",
                 &self.serve_dir,
                 true,
                 cx,
@@ -516,12 +516,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Bind Adresi",
+                        "bind_address",
                         Input::new(&self.serve_bind),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Port",
+                        "port",
                         Input::new(&self.serve_port),
                         cx,
                     ))),
@@ -539,7 +539,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label(self.tr_ui("Sunucuyu Başlat"))
+                            .label(self.tr_ui("start_server"))
                             .disabled(server_active)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_serve_start(window, cx);
@@ -553,7 +553,7 @@ impl MedCliApp {
                                 CursorStyle::Arrow
                             })
                             .outline()
-                            .label(self.tr_ui("Durdur"))
+                            .label(self.tr_ui("stop"))
                             .disabled(!server_active)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_serve_stop(window, cx);

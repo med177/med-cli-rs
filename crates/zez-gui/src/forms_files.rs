@@ -22,16 +22,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field(
-                "pick-copy-src",
-                "Kaynak (source)",
-                &self.copy_source,
-                false,
-                cx,
-            ))
+            .child(self.path_field("pick-copy-src", "source_path", &self.copy_source, false, cx))
             .child(self.path_field(
                 "pick-copy-dst",
-                "Hedef (destination)",
+                "destination_path",
                 &self.copy_destination,
                 true,
                 cx,
@@ -40,7 +34,7 @@ impl MedCliApp {
                 div().flex().items_center().gap_2().child(
                     Checkbox::new("copy-recursive")
                         .cursor_pointer()
-                        .label(self.tr_ui("Dizinleri özyinelemeli kopyala (--recursive)"))
+                        .label(self.tr_ui("copy_directories_recursively_recursive"))
                         .checked(self.copy_recursive)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             this.copy_recursive = *checked;
@@ -57,11 +51,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Kopyalanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "copying"
                         } else {
-                            "Kopyalamayı Başlat"
-                        })
+                            "start_copy"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_copy(window, cx);
@@ -89,7 +83,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new(self.tr_ui("Algoritma"))
+                                Label::new(self.tr_ui("algorithm"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -125,7 +119,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new(self.tr_ui("Kaynak Türü"))
+                                Label::new(self.tr_ui("source_type"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -138,7 +132,7 @@ impl MedCliApp {
                                         let b = Button::new("hash-mode-file")
                                             .cursor_pointer()
                                             .small()
-                                            .label(self.tr_ui("Dosya"))
+                                            .label(self.tr_ui("file"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.hash_is_file = true;
                                                 cx.notify();
@@ -153,7 +147,7 @@ impl MedCliApp {
                                         let b = Button::new("hash-mode-text")
                                             .cursor_pointer()
                                             .small()
-                                            .label(self.tr_ui("Metin"))
+                                            .label(self.tr_ui("text"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.hash_is_file = false;
                                                 cx.notify();
@@ -168,14 +162,14 @@ impl MedCliApp {
                     ),
             )
             .child(if is_file {
-                self.path_field("pick-hash-file", "Dosya Yolu", &self.hash_file, false, cx)
+                self.path_field("pick-hash-file", "file_path", &self.hash_file, false, cx)
                     .into_any_element()
             } else {
-                self.textarea_with_file("load-hash-text", "Metin", &self.hash_text, px(100.), cx)
+                self.textarea_with_file("load-hash-text", "text", &self.hash_text, px(100.), cx)
                     .into_any_element()
             })
             .child(self.form_field(
-                "Beklenen Hash (opsiyonel doğrulama için)",
+                "expected_hash_optional_verification",
                 Input::new(&self.hash_expected),
                 cx,
             ))
@@ -188,11 +182,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Hesaplanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "calculating"
                         } else {
-                            "Hash Hesapla"
-                        })
+                            "compute_hash"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_hash(window, cx);
@@ -213,13 +207,13 @@ impl MedCliApp {
                     .gap_4()
                     .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-search-root",
-                        "Başlangıç Dizini",
+                        "start_directory",
                         &self.search_root,
                         true,
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "En Fazla Sonuç",
+                        "max_results",
                         Input::new(&self.search_limit),
                         cx,
                     ))),
@@ -230,12 +224,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Dosya Adı İçeriği (opsiyonel)",
+                        "file_name_contains_optional",
                         Input::new(&self.search_name),
                         cx,
                     )))
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Dosya İçi Metin (opsiyonel)",
+                        "text_inside_file_optional",
                         Input::new(&self.search_content),
                         cx,
                     ))),
@@ -243,7 +237,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("search-case")
                     .cursor_pointer()
-                    .label(self.tr_ui("Büyük/küçük harf duyarlı"))
+                    .label(self.tr_ui("case_sensitive"))
                     .checked(self.search_case_sensitive)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.search_case_sensitive = *checked;
@@ -259,11 +253,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Aranıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "searching"
                         } else {
-                            "Ara"
-                        })
+                            "search"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_search(window, cx);
@@ -284,13 +278,13 @@ impl MedCliApp {
                     .gap_4()
                     .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-du-path",
-                        "Dizin veya Dosya Yolu",
+                        "dir_or_file_path",
                         &self.du_path,
                         true,
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Maksimum Öğe",
+                        "max_items",
                         Input::new(&self.du_max_items),
                         cx,
                     ))),
@@ -304,11 +298,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Hesaplanıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "calculating"
                         } else {
-                            "Boyutları Hesapla"
-                        })
+                            "calculate_sizes"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_du(window, cx);
@@ -347,18 +341,18 @@ impl MedCliApp {
             )
             .child(self.form_field(
                 if action == ArchiveAction::Create {
-                    "Kaynak (dosya veya dizin)"
+                    "source_file_or_dir"
                 } else {
-                    "Arşiv Dosyası (.zip / .tar.gz)"
+                    "archive_file_zip_tar_gz"
                 },
                 Input::new(&self.archive_source),
                 cx,
             ))
             .child(self.form_field(
                 if action == ArchiveAction::Create {
-                    "Hedef Arşiv (.zip / .tar.gz)"
+                    "target_archive_zip_tar_gz"
                 } else {
-                    "Çıkarılacak Klasör"
+                    "extract_directory"
                 },
                 Input::new(&self.archive_dest),
                 cx,
@@ -372,11 +366,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "İşleniyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "processing"
                         } else {
-                            "Arşiv İşlemini Başlat"
-                        })
+                            "start_archive_operation"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_archive(window, cx);
@@ -392,7 +386,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.path_field(
                 "pick-dedup-dir",
-                "Taranacak Dizin",
+                "directory_to_scan",
                 &self.dedup_dir,
                 true,
                 cx,
@@ -406,11 +400,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "Taranıyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "scanning"
                         } else {
-                            "Tekrarlayan Dosyaları Bul"
-                        })
+                            "find_duplicate_files"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_dedup(window, cx);
@@ -424,19 +418,19 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.path_field("pick-rename-dir", "Hedef Dizin", &self.rename_dir, true, cx))
+            .child(self.path_field("pick-rename-dir", "target_dir", &self.rename_dir, true, cx))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Ön Ek (prefix)",
+                        "prefix",
                         Input::new(&self.rename_prefix),
                         cx,
                     )))
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Son Ek (suffix)",
+                        "suffix",
                         Input::new(&self.rename_suffix),
                         cx,
                     ))),
@@ -447,12 +441,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Bul",
+                        "find",
                         Input::new(&self.rename_find),
                         cx,
                     )))
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Değiştir",
+                        "replace",
                         Input::new(&self.rename_replace),
                         cx,
                     ))),
@@ -460,7 +454,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("rename-numbered")
                     .cursor_pointer()
-                    .label(self.tr_ui("Başa sıra numarası ekle (001_, 002_...)"))
+                    .label(self.tr_ui("prefix_sequence_number_001_002"))
                     .checked(self.rename_numbered)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.rename_numbered = *checked;
@@ -481,7 +475,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .outline()
-                            .label(self.tr_ui("Önizle (Dry-Run)"))
+                            .label(self.tr_ui("preview_dry_run"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_rename(false, window, cx);
@@ -495,7 +489,7 @@ impl MedCliApp {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label(self.tr_ui("Uygula"))
+                            .label(self.tr_ui("apply"))
                             .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_rename(true, window, cx);
@@ -511,7 +505,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.path_field(
                 "pick-watch-path",
-                "İzlenecek Dosya veya Dizin",
+                "file_or_directory_to_watch",
                 &self.watch_path,
                 true,
                 cx,
@@ -522,12 +516,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().w(px(160.)).child(self.form_field(
-                        "Aralık (ms)",
+                        "interval_ms",
                         Input::new(&self.watch_interval),
                         cx,
                     )))
                     .child(div().w(px(160.)).child(self.form_field(
-                        "Olay Sayısı",
+                        "event_count",
                         Input::new(&self.watch_max_events),
                         cx,
                     ))),
@@ -549,11 +543,11 @@ impl MedCliApp {
                             CursorStyle::PointingHand
                         })
                         .primary()
-                        .label(if self.is_running {
-                            "İzleniyor..."
+                        .label(self.tr_ui(if self.is_running {
+                            "watching"
                         } else {
-                            "İzlemeyi Başlat"
-                        })
+                            "start_watching"
+                        }))
                         .disabled(self.is_running)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_watch(window, cx);
@@ -572,11 +566,11 @@ impl MedCliApp {
                         CursorStyle::PointingHand
                     })
                     .primary()
-                    .label(if self.is_running {
-                        "Toplanıyor..."
+                    .label(self.tr_ui(if self.is_running {
+                        "collecting"
                     } else {
-                        "Sistem Bilgisini Yenile"
-                    })
+                        "refresh_system_info"
+                    }))
                     .disabled(self.is_running)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.execute_sysinfo(window, cx);

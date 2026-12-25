@@ -81,17 +81,17 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(220.))
                     .max_w(px(340.))
-                    .child(self.form_field("Qdrant URL", Input::new(&self.vec_qdrant_url), cx)),
+                    .child(self.form_field("qdrant_url", Input::new(&self.vec_qdrant_url), cx)),
             )
             .child(div().w(px(140.)).child(self.form_field(
-                self.t("Koleksiyon", "Collection"),
+                crate::locales::tr("collection_2"),
                 Input::new(&self.vec_collection),
                 cx,
             )))
             .child(div().w(px(185.)).child(embed_dd))
             .child(self.vec_btn(
                 "vec-ingest-refresh-models",
-                self.t("Modelleri Yenile", "Refresh Models"),
+                crate::locales::tr("refresh_models"),
                 false,
                 Self::action_vec_refresh_models,
                 cx,
@@ -103,12 +103,12 @@ impl MedCliApp {
             .items_end()
             .gap_3()
             .child(div().flex_1().min_w(px(280.)).child(self.form_field(
-                "Embedding URL",
+                "embedding_url",
                 Input::new(&self.vec_embed_url),
                 cx,
             )))
             .child(div().flex_1().min_w(px(280.)).child(self.form_field(
-                "Chat URL",
+                "chat_url",
                 Input::new(&self.vec_chat_url),
                 cx,
             )));
@@ -123,21 +123,21 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("Qdrant API Key", Input::new(&self.vec_qdrant_key), cx)),
+                    .child(self.form_field("qdrant_api_key", Input::new(&self.vec_qdrant_key), cx)),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("Embedding Key", Input::new(&self.vec_embed_key), cx)),
+                    .child(self.form_field("embedding_key", Input::new(&self.vec_embed_key), cx)),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("Chat API Key", Input::new(&self.vec_chat_key), cx)),
+                    .child(self.form_field("chat_api_key", Input::new(&self.vec_chat_key), cx)),
             );
 
         let dist_buttons = vec![
@@ -151,12 +151,12 @@ impl MedCliApp {
             .items_end()
             .gap_3()
             .child(div().w(px(96.)).child(self.form_field(
-                "Chunk Size",
+                "chunk_size",
                 Input::new(&self.vec_chunk_size),
                 cx,
             )))
             .child(div().w(px(86.)).child(self.form_field(
-                "Overlap",
+                "overlap",
                 Input::new(&self.vec_overlap),
                 cx,
             )))
@@ -165,7 +165,7 @@ impl MedCliApp {
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .child(Label::new(self.t("Mesafe", "Distance")).text_sm())
+                    .child(Label::new(crate::locales::tr("distance")).text_sm())
                     .child(div().flex().gap_1().children(dist_buttons)),
             )
             .child(
@@ -184,10 +184,7 @@ impl MedCliApp {
                                 cx.notify();
                             })),
                     )
-                    .child(
-                        Label::new(self.t("Eski kaynağı güncelle", "Replace existing source"))
-                            .text_xs(),
-                    ),
+                    .child(Label::new(crate::locales::tr("replace_existing_source")).text_xs()),
             );
 
         let dir_row = div()
@@ -199,16 +196,15 @@ impl MedCliApp {
             .border_1()
             .border_color(cx.theme().border)
             .child(
-                Label::new(self.t(
-                    "Toplu Klasör İndeksleme (target, node_modules, .git atlanır)",
-                    "Batch Folder Indexing (skips target, node_modules, .git)",
+                Label::new(crate::locales::tr(
+                    "batch_folder_indexing_skips_target_node_modules",
                 ))
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD),
             )
             .child(self.path_field(
                 "pick-vec-ingest-dir",
-                self.t("Klasör Yolu", "Folder Path"),
+                crate::locales::tr("folder_path_2"),
                 &self.vec_ingest_dir,
                 true,
                 cx,
@@ -220,13 +216,13 @@ impl MedCliApp {
                     .items_end()
                     .gap_2()
                     .child(div().flex_1().min_w(px(200.)).child(self.form_field(
-                        self.t("Uzantılar (virgülle)", "Extensions (comma-separated)"),
+                        crate::locales::tr("extensions_comma_separated_2"),
                         Input::new(&self.vec_extensions),
                         cx,
                     )))
                     .child(self.vec_btn(
                         "vec-ingest-dir",
-                        self.t("Klasörü İndeksle", "Index Folder"),
+                        crate::locales::tr("index_folder_2"),
                         true,
                         Self::action_vec_ingest_dir,
                         cx,
@@ -238,16 +234,13 @@ impl MedCliApp {
             .flex_col()
             .gap_2()
             .child(self.form_field(
-                self.t(
-                    "Kaynak Adı (ör. mimari.md — güncelleme/filtre için)",
-                    "Source Name (e.g. architecture.md — for updates/filtering)",
-                ),
+                crate::locales::tr("source_name_e_g_architecture_md_for_updates"),
                 Input::new(&self.vec_ids),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-input",
-                self.t("Metin (veya dosya yükle)", "Text (or load from file)"),
+                crate::locales::tr("text_or_load_from_file_2"),
                 &self.vec_input,
                 px(130.),
                 cx,
@@ -259,21 +252,21 @@ impl MedCliApp {
                     .gap_2()
                     .child(self.vec_btn(
                         "vec-chunk",
-                        self.t("Chunk Önizle (Çevrimdışı)", "Preview Chunks (Offline)"),
+                        crate::locales::tr("preview_chunks_offline"),
                         false,
                         Self::action_vec_chunk,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-ingest",
-                        self.t("Metni Yükle (Ingest)", "Ingest Text"),
+                        crate::locales::tr("ingest_text"),
                         true,
                         Self::action_vec_ingest,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-embed",
-                        self.t("Sadece Embedding Üret", "Generate Embeddings Only"),
+                        crate::locales::tr("generate_embeddings_only"),
                         false,
                         Self::action_vec_embed,
                         cx,

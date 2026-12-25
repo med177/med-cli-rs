@@ -51,11 +51,7 @@ impl CodeEditorView {
         let Some(root) = self.root_dir.clone() else {
             self.status_msg = Some((
                 true,
-                self.t(
-                    "Çalıştırmak için önce bir proje klasörü açın.",
-                    "Open a project folder before running.",
-                )
-                .into(),
+                crate::locales::tr("open_a_project_folder_before_running").into(),
             ));
             cx.notify();
             return;
@@ -68,11 +64,7 @@ impl CodeEditorView {
         let Some(config) = self.launch_configs.get(target_idx).cloned() else {
             self.status_msg = Some((
                 true,
-                self.t(
-                    "Çalıştırılabilir yapılandırma bulunamadı (.vscode/launch.json ekleyin).",
-                    "No runnable configuration found (add .vscode/launch.json).",
-                )
-                .into(),
+                crate::locales::tr("no_runnable_configuration_found_add_vscode").into(),
             ));
             cx.notify();
             return;
@@ -125,7 +117,7 @@ impl CodeEditorView {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(muted)
-                    .child(self.t("ÇALIŞTIRMA MODU", "MODE")),
+                    .child(crate::locales::tr("mode")),
             )
             .child(
                 div()
@@ -138,7 +130,7 @@ impl CodeEditorView {
                             .when(selected_action == LaunchAction::Run, |b| b.primary())
                             .when(selected_action != LaunchAction::Run, |b| b.outline())
                             .small()
-                            .label(self.t("Run (Çalıştır)", "Run"))
+                            .label(crate::locales::tr("run_2"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected_launch_action = LaunchAction::Run;
                                 cx.notify();
@@ -180,9 +172,8 @@ impl CodeEditorView {
                 .border_color(border)
                 .text_xs()
                 .text_color(muted)
-                .child(self.t(
-                    "Bu klasörde .vscode/launch.json veya bilinen proje dosyası (go.mod, Cargo.toml, package.json) bulunamadı.",
-                    "No .vscode/launch.json or known project file (go.mod, Cargo.toml, package.json) found in this folder.",
+                .child(crate::locales::tr(
+                    "no_vscode_launch_json_or_known_project_file_go",
                 ))
                 .into_any_element()
         } else {
@@ -195,7 +186,7 @@ impl CodeEditorView {
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(muted)
-                        .child(self.t("YAPILANDIRMA", "CONFIGURATION")),
+                        .child(crate::locales::tr("configuration")),
                 )
                 .children(self.launch_configs.iter().enumerate().map(|(idx, cfg)| {
                     let is_selected = idx == self.selected_launch_idx;
@@ -206,7 +197,7 @@ impl CodeEditorView {
                         .map(|p| p.command)
                         .unwrap_or_default();
                     let source_tag = if cfg.is_auto {
-                        self.t("Otomatik", "Auto")
+                        crate::locales::tr("auto")
                     } else {
                         "launch.json"
                     };
@@ -290,7 +281,7 @@ impl CodeEditorView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .child(self.t("Çalıştırma Seçeneği", "Run Configuration")),
+                            .child(crate::locales::tr("run_configuration")),
                     )
                     .child(
                         div()
@@ -321,7 +312,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .outline()
                                     .xsmall()
-                                    .label(self.t("Yenile", "Reload"))
+                                    .label(crate::locales::tr("reload"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.reload_launch_configs();
                                         cx.notify();
@@ -338,16 +329,15 @@ impl CodeEditorView {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(div().text_xs().text_color(muted).child(self.t(
-                        "Seçip üstteki ▶ Çalıştır veya F5 ile başlatın",
-                        "Select an option, then start with ▶ Run or F5",
+                    .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                        "select_an_option_then_start_with_run_or_f5",
                     )))
                     .child(
                         Button::new("ed-modal-close")
                             .cursor_pointer()
                             .primary()
                             .small()
-                            .label(self.t("Tamam", "Done"))
+                            .label(crate::locales::tr("done"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.modal = None;
                                 cx.notify();

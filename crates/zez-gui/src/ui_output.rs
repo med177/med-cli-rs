@@ -260,7 +260,7 @@ impl MedCliApp {
         let normal_tab_btn = Button::new("output-tab-normal")
             .cursor_pointer()
             .small()
-            .label(self.t("Normal", "Output"))
+            .label(crate::locales::tr("output"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_history = false;
                 cx.notify();
@@ -270,7 +270,7 @@ impl MedCliApp {
             .small()
             .label(format!(
                 "{} ({})",
-                self.t("Geçmiş", "History"),
+                crate::locales::tr("history"),
                 self.history.len()
             ))
             .on_click(cx.listener(|this, _, _, cx| {
@@ -322,7 +322,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("JSON Dışa Aktar", "Export JSON"))
+                                .label(crate::locales::tr("export_json"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.export_history_json(cx);
                                 })),
@@ -332,7 +332,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .ghost()
                                 .small()
-                                .label(self.t("Tümünü Sil", "Clear All"))
+                                .label(crate::locales::tr("clear_all"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.clear_all_history(cx);
                                 })),
@@ -345,12 +345,9 @@ impl MedCliApp {
                     .text_color(cx.theme().muted_foreground)
                     .p_3()
                     .child(if self.history.is_empty() {
-                        self.t("Henüz geçmiş kaydı yok.", "No history entries yet.")
+                        crate::locales::tr("no_history_entries_yet")
                     } else {
-                        self.t(
-                            "Aramanızla eşleşen kayıt yok.",
-                            "No matching history entries.",
-                        )
+                        crate::locales::tr("no_matching_history_entries")
                     })
                     .into_any_element()
             } else {
@@ -478,8 +475,8 @@ impl MedCliApp {
                             cx.notify();
                         });
                     },
-                    self.t("Filtreyle eşleşen satır yok.", "No rows match the filter."),
-                    self.t("satır", "rows"),
+                    crate::locales::tr("no_rows_match_the_filter"),
+                    crate::locales::tr("rows"),
                     cx,
                 );
                 let wrapper = div()
@@ -609,9 +606,9 @@ impl MedCliApp {
                                 .ghost()
                                 .small()
                                 .label(if active_view == OutputViewMode::Markdown {
-                                    self.t("Ham Metin", "Raw Text")
+                                    crate::locales::tr("raw_text")
                                 } else {
-                                    self.t("Markdown", "Markdown")
+                                    crate::locales::tr("markdown")
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.output_view =
@@ -630,9 +627,9 @@ impl MedCliApp {
                                     .ghost()
                                     .small()
                                     .label(if active_view == OutputViewMode::Table {
-                                        self.t("Ham Metin", "Raw Text")
+                                        crate::locales::tr("raw_text")
                                     } else {
-                                        self.t("Tablo", "Table")
+                                        crate::locales::tr("table")
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.output_view =
@@ -650,7 +647,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .ghost()
                                 .small()
-                                .label(self.t("Kopyala", "Copy"))
+                                .label(crate::locales::tr("copy"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.copy_output(cx);
                                 })),
@@ -660,7 +657,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .ghost()
                                 .small()
-                                .label(self.t("Temizle", "Clear"))
+                                .label(crate::locales::tr("clear"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.clear_output(window, cx);
                                 })),
@@ -689,7 +686,7 @@ impl MedCliApp {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("Logu Dosyaya Kaydet", "Save Log to File"))
+                                .label(crate::locales::tr("save_log_to_file"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_output(window, cx);
                                 })),
@@ -700,7 +697,7 @@ impl MedCliApp {
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!(
                                     "{}: {}",
-                                    self.t("Öneri", "Hint"),
+                                    crate::locales::tr("hint"),
                                     self.active_page.save_filename_hint()
                                 )),
                         ),

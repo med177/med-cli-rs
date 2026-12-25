@@ -95,306 +95,308 @@ impl CodeEditorView {
             Vec::new()
         };
 
-        let tree_body: AnyElement = if self.root_dir.is_none() {
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .child(div().text_xs().text_color(muted).child(self.t(
-                    "Başlamak için bir proje klasörü seçin veya son açılanlardan birine tıklayın.",
-                    "Select a project folder to begin or click one from recent folders.",
-                )))
-                .child(
-                    Button::new("ed-tree-open-btn")
-                        .cursor_pointer()
-                        .outline()
-                        .small()
-                        .icon(IconName::FolderOpen)
-                        .label(self.t("Klasör Seç", "Select Folder"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.prompt_open_folder(window, cx);
-                        })),
-                )
-                .children(self.recent_dirs.iter().enumerate().map(|(i, dir_str)| {
-                    let path = PathBuf::from(dir_str);
-                    let short = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| dir_str.clone());
-                    Button::new(SharedString::from(format!("ed-recent-{}", i)))
-                        .cursor_pointer()
-                        .ghost()
-                        .small()
-                        .justify_start()
-                        .child(
-                            div()
-                                .w_full()
-                                .text_left()
-                                .text_xs()
-                                .truncate()
-                                .child(format!("▸ {}", short)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_root_dir(path.clone(), true, cx);
-                            cx.notify();
-                        }))
-                }))
-                .into_any_element()
-        } else if rows.is_empty() {
-            div()
-                .p_3()
-                .text_xs()
-                .text_color(muted)
-                .child(if is_filtering {
-                    self.t("Eşleşen dosya bulunamadı.", "No matching files found.")
-                } else {
-                    self.t("Klasör boş.", "Folder is empty.")
-                })
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .py_1()
-                .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
-                    let path = row.entry.path.clone();
-                    let path_rename = path.clone();
-                    let path_del = path.clone();
-                    let path_new_file = path.clone();
-                    let is_dir = row.entry.is_dir;
-                    let name = row.entry.name.clone();
-                    let name_rename = name.clone();
-                    let name_del = name.clone();
-                    let is_selected = active_path.as_ref() == Some(&path);
-                    let indent = px((row.depth as f32) * 14. + 6.);
+        let tree_body: AnyElement =
+            if self.root_dir.is_none() {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                        "select_a_project_folder_to_begin_or_click_one",
+                    )))
+                    .child(
+                        Button::new("ed-tree-open-btn")
+                            .cursor_pointer()
+                            .outline()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label(crate::locales::tr("select_folder_2"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.prompt_open_folder(window, cx);
+                            })),
+                    )
+                    .children(self.recent_dirs.iter().enumerate().map(|(i, dir_str)| {
+                        let path = PathBuf::from(dir_str);
+                        let short = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| dir_str.clone());
+                        Button::new(SharedString::from(format!("ed-recent-{}", i)))
+                            .cursor_pointer()
+                            .ghost()
+                            .small()
+                            .justify_start()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_left()
+                                    .text_xs()
+                                    .truncate()
+                                    .child(format!("▸ {}", short)),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_root_dir(path.clone(), true, cx);
+                                cx.notify();
+                            }))
+                    }))
+                    .into_any_element()
+            } else if rows.is_empty() {
+                div()
+                    .p_3()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(if is_filtering {
+                        crate::locales::tr("no_matching_files_found")
+                    } else {
+                        crate::locales::tr("folder_is_empty")
+                    })
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .py_1()
+                    .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
+                        let path = row.entry.path.clone();
+                        let path_rename = path.clone();
+                        let path_del = path.clone();
+                        let path_new_file = path.clone();
+                        let is_dir = row.entry.is_dir;
+                        let name = row.entry.name.clone();
+                        let name_rename = name.clone();
+                        let name_del = name.clone();
+                        let is_selected = active_path.as_ref() == Some(&path);
+                        let indent = px((row.depth as f32) * 14. + 6.);
 
-                    let ed_entity = cx.entity().clone();
-                    let path_open = path.clone();
-                    let path_copy = path.clone();
-                    let path_reveal = path.clone();
-                    let path_new_dir = path.clone();
-                    let is_expanded = row.is_expanded;
-                    let is_filtered_row = row.display_rel.is_some();
-                    let label_text = row.display_rel.unwrap_or_else(|| name.clone());
-                    let a11y_label = label_text.clone();
-                    let entry_icon = self.render_entry_icon(&name, is_dir, is_expanded, muted);
-                    let lang = self.lang;
-                    div()
-                        .id(SharedString::from(format!("ed-row-{}", row_idx)))
-                        .flex()
-                        .items_center()
-                        .w_full()
-                        .pl(indent)
-                        .pr_1()
-                        .py_0p5()
-                        .rounded_sm()
-                        .when(is_selected, |el| el.bg(cx.theme().list_active))
-                        .context_menu(move |mut menu, _, _| {
-                            if is_dir {
-                                let ed_nf = ed_entity.clone();
-                                let ed_nd = ed_entity.clone();
-                                let ed_ren = ed_entity.clone();
-                                let ed_del = ed_entity.clone();
-                                let p_nf = path_new_file.clone();
-                                let p_nd = path_new_dir.clone();
-                                let p_ren = path_rename.clone();
-                                let p_del = path_del.clone();
-                                let p_copy = path_copy.clone();
-                                let p_rev = path_reveal.clone();
-                                let n_ren = name_rename.clone();
-                                let n_del = name_del.clone();
-                                menu = menu
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yeni Dosya", "New File"))
-                                            .icon(IconName::FilePlus)
-                                            .on_click(move |_, window, cx| {
-                                                let p = p_nf.clone();
-                                                ed_nf.update(cx, |e, cx| {
-                                                    e.open_new_file_modal(p, window, cx);
-                                                });
-                                            }),
-                                    )
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yeni Klasör", "New Folder"))
-                                            .icon(IconName::FolderPlus)
-                                            .on_click(move |_, window, cx| {
-                                                let p = p_nd.clone();
-                                                ed_nd.update(cx, |e, cx| {
-                                                    e.open_new_dir_modal(p, window, cx);
-                                                });
-                                            }),
-                                    )
-                                    .separator()
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yeniden Adlandır", "Rename"))
-                                            .on_click(move |_, window, cx| {
-                                                let p = p_ren.clone();
-                                                let n = n_ren.clone();
-                                                ed_ren.update(cx, |e, cx| {
-                                                    e.open_rename_modal(p, n, window, cx);
-                                                });
-                                            }),
-                                    )
-                                    .item(PopupMenuItem::new(lang.pick("Sil", "Delete")).on_click(
-                                        move |_, _, cx| {
-                                            let p = p_del.clone();
-                                            let n = n_del.clone();
-                                            ed_del.update(cx, |e, cx| {
-                                                e.open_delete_modal(p, n, true, cx);
-                                            });
-                                        },
-                                    ))
-                                    .separator()
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yolu Kopyala", "Copy Path"))
-                                            .icon(IconName::Copy)
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    p_copy.display().to_string(),
-                                                ));
-                                            }),
-                                    )
-                                    .item(
-                                        PopupMenuItem::new(
-                                            lang.pick("Klasörde Göster", "Reveal in Explorer"),
+                        let ed_entity = cx.entity().clone();
+                        let path_open = path.clone();
+                        let path_copy = path.clone();
+                        let path_reveal = path.clone();
+                        let path_new_dir = path.clone();
+                        let is_expanded = row.is_expanded;
+                        let is_filtered_row = row.display_rel.is_some();
+                        let label_text = row.display_rel.unwrap_or_else(|| name.clone());
+                        let a11y_label = label_text.clone();
+                        let entry_icon = self.render_entry_icon(&name, is_dir, is_expanded, muted);
+                        div()
+                            .id(SharedString::from(format!("ed-row-{}", row_idx)))
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .pl(indent)
+                            .pr_1()
+                            .py_0p5()
+                            .rounded_sm()
+                            .when(is_selected, |el| el.bg(cx.theme().list_active))
+                            .context_menu(move |mut menu, _, _| {
+                                if is_dir {
+                                    let ed_nf = ed_entity.clone();
+                                    let ed_nd = ed_entity.clone();
+                                    let ed_ren = ed_entity.clone();
+                                    let ed_del = ed_entity.clone();
+                                    let p_nf = path_new_file.clone();
+                                    let p_nd = path_new_dir.clone();
+                                    let p_ren = path_rename.clone();
+                                    let p_del = path_del.clone();
+                                    let p_copy = path_copy.clone();
+                                    let p_rev = path_reveal.clone();
+                                    let n_ren = name_rename.clone();
+                                    let n_del = name_del.clone();
+                                    menu = menu
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("new_file"))
+                                                .icon(IconName::FilePlus)
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_nf.clone();
+                                                    ed_nf.update(cx, |e, cx| {
+                                                        e.open_new_file_modal(p, window, cx);
+                                                    });
+                                                }),
                                         )
-                                        .icon(IconName::FolderOpen)
-                                        .on_click(
-                                            move |_, _, cx| {
-                                                cx.reveal_path(&p_rev);
-                                            },
-                                        ),
-                                    );
-                            } else {
-                                let ed_open = ed_entity.clone();
-                                let ed_ren = ed_entity.clone();
-                                let ed_del = ed_entity.clone();
-                                let p_open = path_open.clone();
-                                let p_ren = path_rename.clone();
-                                let p_del = path_del.clone();
-                                let p_copy = path_copy.clone();
-                                let p_rev = path_reveal.clone();
-                                let n_ren = name_rename.clone();
-                                let n_del = name_del.clone();
-                                menu = menu
-                                    .item(PopupMenuItem::new(lang.pick("Aç", "Open")).on_click(
-                                        move |_, window, cx| {
-                                            let p = p_open.clone();
-                                            ed_open.update(cx, |e, cx| {
-                                                e.open_file_in_tab(p, window, cx);
-                                            });
-                                        },
-                                    ))
-                                    .separator()
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yeniden Adlandır", "Rename"))
-                                            .on_click(move |_, window, cx| {
-                                                let p = p_ren.clone();
-                                                let n = n_ren.clone();
-                                                ed_ren.update(cx, |e, cx| {
-                                                    e.open_rename_modal(p, n, window, cx);
-                                                });
-                                            }),
-                                    )
-                                    .item(PopupMenuItem::new(lang.pick("Sil", "Delete")).on_click(
-                                        move |_, _, cx| {
-                                            let p = p_del.clone();
-                                            let n = n_del.clone();
-                                            ed_del.update(cx, |e, cx| {
-                                                e.open_delete_modal(p, n, false, cx);
-                                            });
-                                        },
-                                    ))
-                                    .separator()
-                                    .item(
-                                        PopupMenuItem::new(lang.pick("Yolu Kopyala", "Copy Path"))
-                                            .icon(IconName::Copy)
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    p_copy.display().to_string(),
-                                                ));
-                                            }),
-                                    )
-                                    .item(
-                                        PopupMenuItem::new(
-                                            lang.pick("Klasörde Göster", "Reveal in Explorer"),
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("new_folder_2"))
+                                                .icon(IconName::FolderPlus)
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_nd.clone();
+                                                    ed_nd.update(cx, |e, cx| {
+                                                        e.open_new_dir_modal(p, window, cx);
+                                                    });
+                                                }),
                                         )
-                                        .icon(IconName::FolderOpen)
-                                        .on_click(
-                                            move |_, _, cx| {
+                                        .separator()
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("rename"))
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_ren.clone();
+                                                    let n = n_ren.clone();
+                                                    ed_ren.update(cx, |e, cx| {
+                                                        e.open_rename_modal(p, n, window, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("delete"))
+                                                .on_click(move |_, _, cx| {
+                                                    let p = p_del.clone();
+                                                    let n = n_del.clone();
+                                                    ed_del.update(cx, |e, cx| {
+                                                        e.open_delete_modal(p, n, true, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .separator()
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("copy_path"))
+                                                .icon(IconName::Copy)
+                                                .on_click(move |_, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(
+                                                            p_copy.display().to_string(),
+                                                        ),
+                                                    );
+                                                }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr(
+                                                "reveal_in_explorer",
+                                            ))
+                                            .icon(IconName::FolderOpen)
+                                            .on_click(move |_, _, cx| {
                                                 cx.reveal_path(&p_rev);
-                                            },
-                                        ),
-                                    );
-                            }
-                            menu
-                        })
-                        .child(
-                            Button::new(SharedString::from(format!("ed-node-{}", row_idx)))
-                                .cursor_pointer()
-                                .ghost()
-                                .xsmall()
-                                .flex_1()
-                                .min_w_0()
-                                .justify_start()
-                                .accessibility_label(a11y_label)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .w_full()
-                                        .min_w_0()
-                                        .when(!is_filtered_row, |el| {
-                                            el.child(
+                                            }),
+                                        );
+                                } else {
+                                    let ed_open = ed_entity.clone();
+                                    let ed_ren = ed_entity.clone();
+                                    let ed_del = ed_entity.clone();
+                                    let p_open = path_open.clone();
+                                    let p_ren = path_rename.clone();
+                                    let p_del = path_del.clone();
+                                    let p_copy = path_copy.clone();
+                                    let p_rev = path_reveal.clone();
+                                    let n_ren = name_rename.clone();
+                                    let n_del = name_del.clone();
+                                    menu = menu
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("action_open"))
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_open.clone();
+                                                    ed_open.update(cx, |e, cx| {
+                                                        e.open_file_in_tab(p, window, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .separator()
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("rename"))
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_ren.clone();
+                                                    let n = n_ren.clone();
+                                                    ed_ren.update(cx, |e, cx| {
+                                                        e.open_rename_modal(p, n, window, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("delete"))
+                                                .on_click(move |_, _, cx| {
+                                                    let p = p_del.clone();
+                                                    let n = n_del.clone();
+                                                    ed_del.update(cx, |e, cx| {
+                                                        e.open_delete_modal(p, n, false, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .separator()
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("copy_path"))
+                                                .icon(IconName::Copy)
+                                                .on_click(move |_, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(
+                                                            p_copy.display().to_string(),
+                                                        ),
+                                                    );
+                                                }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr(
+                                                "reveal_in_explorer",
+                                            ))
+                                            .icon(IconName::FolderOpen)
+                                            .on_click(move |_, _, cx| {
+                                                cx.reveal_path(&p_rev);
+                                            }),
+                                        );
+                                }
+                                menu
+                            })
+                            .child(
+                                Button::new(SharedString::from(format!("ed-node-{}", row_idx)))
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .justify_start()
+                                    .accessibility_label(a11y_label)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .w_full()
+                                            .min_w_0()
+                                            .when(!is_filtered_row, |el| {
+                                                el.child(
+                                                    div()
+                                                        .w(px(12.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .flex_none()
+                                                        .when(is_dir, |slot| {
+                                                            slot.child(
+                                                                Icon::new(if is_expanded {
+                                                                    IconName::ChevronDown
+                                                                } else {
+                                                                    IconName::ChevronRight
+                                                                })
+                                                                .size(px(12.))
+                                                                .text_color(muted),
+                                                            )
+                                                        }),
+                                                )
+                                            })
+                                            .child(entry_icon)
+                                            .child(
                                                 div()
-                                                    .w(px(12.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .flex_none()
-                                                    .when(is_dir, |slot| {
-                                                        slot.child(
-                                                            Icon::new(if is_expanded {
-                                                                IconName::ChevronDown
-                                                            } else {
-                                                                IconName::ChevronRight
-                                                            })
-                                                            .size(px(12.))
-                                                            .text_color(muted),
-                                                        )
-                                                    }),
-                                            )
-                                        })
-                                        .child(entry_icon)
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_left()
-                                                .text_xs()
-                                                .truncate()
-                                                .text_color(if is_dir || is_selected {
-                                                    cx.theme().foreground
-                                                } else {
-                                                    cx.theme().muted_foreground
-                                                })
-                                                .child(label_text),
-                                        ),
-                                )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if is_dir {
-                                        this.toggle_dir(path.clone(), cx);
-                                    } else {
-                                        this.open_file_in_tab(path.clone(), window, cx);
-                                    }
-                                })),
-                        )
-                }))
-                .into_any_element()
-        };
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_left()
+                                                    .text_xs()
+                                                    .truncate()
+                                                    .text_color(if is_dir || is_selected {
+                                                        cx.theme().foreground
+                                                    } else {
+                                                        cx.theme().muted_foreground
+                                                    })
+                                                    .child(label_text),
+                                            ),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if is_dir {
+                                            this.toggle_dir(path.clone(), cx);
+                                        } else {
+                                            this.open_file_in_tab(path.clone(), window, cx);
+                                        }
+                                    })),
+                            )
+                    }))
+                    .into_any_element()
+            };
 
         div()
             .flex()
@@ -422,7 +424,7 @@ impl CodeEditorView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(muted)
-                                    .child(self.t("DOSYALAR", "EXPLORER")),
+                                    .child(crate::locales::tr("explorer")),
                             )
                             .child(
                                 div()
@@ -447,7 +449,7 @@ impl CodeEditorView {
                                             .when(self.ignore_noisy_dirs, |b| b.primary())
                                             .when(!self.ignore_noisy_dirs, |b| b.ghost())
                                             .xsmall()
-                                            .label(self.t("Filtre", "Filter"))
+                                            .label(crate::locales::tr("filter"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.ignore_noisy_dirs = !this.ignore_noisy_dirs;
                                                 this.refresh_tree(cx);
@@ -466,7 +468,6 @@ impl CodeEditorView {
                     .unwrap_or_else(|| root_path.display().to_string());
                 let root_icon = self.render_entry_icon(&root_name, true, true, muted);
                 let ed_root = cx.entity().clone();
-                let lang = self.lang;
                 let root_copy = root_path.clone();
                 let root_rev = root_path.clone();
                 el.child(
@@ -489,7 +490,7 @@ impl CodeEditorView {
                             let r_copy = root_copy.clone();
                             let r_rev = root_rev.clone();
                             menu.item(
-                                PopupMenuItem::new(lang.pick("Yeni Dosya", "New File"))
+                                PopupMenuItem::new(crate::locales::tr("new_file"))
                                     .icon(IconName::FilePlus)
                                     .on_click(move |_, window, cx| {
                                         let p = r_nf.clone();
@@ -499,7 +500,7 @@ impl CodeEditorView {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new(lang.pick("Yeni Klasör", "New Folder"))
+                                PopupMenuItem::new(crate::locales::tr("new_folder_2"))
                                     .icon(IconName::FolderPlus)
                                     .on_click(move |_, window, cx| {
                                         let p = r_nd.clone();
@@ -510,7 +511,7 @@ impl CodeEditorView {
                             )
                             .separator()
                             .item(
-                                PopupMenuItem::new(lang.pick("Ağacı Yenile", "Refresh Explorer"))
+                                PopupMenuItem::new(crate::locales::tr("refresh_explorer"))
                                     .icon(IconName::RefreshCw)
                                     .on_click(move |_, _, cx| {
                                         ed_ref.update(cx, |e, cx| {
@@ -519,7 +520,7 @@ impl CodeEditorView {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new(lang.pick("Yolu Kopyala", "Copy Path"))
+                                PopupMenuItem::new(crate::locales::tr("copy_path"))
                                     .icon(IconName::Copy)
                                     .on_click(move |_, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
@@ -528,13 +529,11 @@ impl CodeEditorView {
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new(
-                                    lang.pick("Klasörde Göster", "Reveal in Explorer"),
-                                )
-                                .icon(IconName::FolderOpen)
-                                .on_click(move |_, _, cx| {
-                                    cx.reveal_path(&r_rev);
-                                }),
+                                PopupMenuItem::new(crate::locales::tr("reveal_in_explorer"))
+                                    .icon(IconName::FolderOpen)
+                                    .on_click(move |_, _, cx| {
+                                        cx.reveal_path(&r_rev);
+                                    }),
                             )
                         })
                         .child(root_icon)

@@ -20,14 +20,14 @@ impl MedCliApp {
     #[inline(never)]
     pub(crate) fn render_port_proc_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let port_field = self.form_field(
-            self.t("Port Numarası", "Port Number"),
+            crate::locales::tr("port_number_2"),
             div()
                 .max_w(px(160.))
                 .child(Input::new(&self.pp_port).small()),
             cx,
         );
         let pid_field = self.form_field(
-            self.t("Sonlandırılacak PID (opsiyonel)", "PID to Kill (optional)"),
+            crate::locales::tr("pid_to_kill_optional"),
             div()
                 .max_w(px(160.))
                 .child(Input::new(&self.pp_kill_pid).small()),
@@ -51,7 +51,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .primary()
                     .small()
-                    .label(self.t("Portu Kullananları Bul", "Find Process by Port"))
+                    .label(crate::locales::tr("find_process_by_port"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let raw = this.pp_port.read(cx).value().trim().to_string();
                         let Ok(port) = raw.parse::<u16>() else {
@@ -82,7 +82,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .outline()
                     .small()
-                    .label(self.t("Önizleme (Kill Dry-Run)", "Preview (Kill Dry-Run)"))
+                    .label(crate::locales::tr("preview_kill_dry_run"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let raw = this.pp_kill_pid.read(cx).value().trim().to_string();
                         let Ok(pid) = raw.parse::<u32>() else {
@@ -110,7 +110,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .danger()
                     .small()
-                    .label(self.t("Süreci Kapat (--apply)", "Kill Process (--apply)"))
+                    .label(crate::locales::tr("kill_process_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let raw = this.pp_kill_pid.read(cx).value().trim().to_string();
                         let Ok(pid) = raw.parse::<u32>() else {
@@ -147,13 +147,13 @@ impl MedCliApp {
     pub(crate) fn render_secrets_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let path_row = self.path_field(
             "secrets-pick-dir",
-            self.t("Taranacak Dosya veya Klasör", "File or Folder to Scan"),
+            crate::locales::tr("file_or_folder_to_scan_2"),
             &self.secrets_path,
             true,
             cx,
         );
         let max_field = self.form_field(
-            self.t("Maks. Bulgu", "Max Findings"),
+            crate::locales::tr("max_findings"),
             div()
                 .max_w(px(140.))
                 .child(Input::new(&self.secrets_max).small()),
@@ -163,7 +163,7 @@ impl MedCliApp {
             .cursor_pointer()
             .primary()
             .small()
-            .label(self.t("Gizli Bilgileri Tara", "Scan for Secrets"))
+            .label(crate::locales::tr("scan_for_secrets"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let raw = this.secrets_path.read(cx).value().trim().to_string();
                 let root = PathBuf::from(if raw.is_empty() { "." } else { &raw });
@@ -208,20 +208,20 @@ impl MedCliApp {
     pub(crate) fn render_tail_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let path_row = self.path_field(
             "tail-pick-file",
-            self.t("Log Dosyası", "Log File"),
+            crate::locales::tr("log_file_2"),
             &self.tail_file,
             false,
             cx,
         );
         let lines_field = self.form_field(
-            self.t("Son Satır Sayısı", "Last N Lines"),
+            crate::locales::tr("last_n_lines"),
             div()
                 .max_w(px(140.))
                 .child(Input::new(&self.tail_lines).small()),
             cx,
         );
         let filter_field = self.form_field(
-            self.t("Filtre / Regex (opsiyonel)", "Filter / Regex (optional)"),
+            crate::locales::tr("filter_regex_optional"),
             div()
                 .min_w(px(180.))
                 .max_w(px(280.))
@@ -230,7 +230,7 @@ impl MedCliApp {
         );
         let ic_switch = Switch::new("tail-ignore-case")
             .checked(self.tail_ignore_case)
-            .label(self.t("Büyük/küçük harf duyarsız", "Ignore case"))
+            .label(crate::locales::tr("ignore_case"))
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                 this.tail_ignore_case = *checked;
                 cx.notify();
@@ -246,7 +246,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .primary()
                     .small()
-                    .label(self.t("Logları Getir", "Read Logs"))
+                    .label(crate::locales::tr("read_logs"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let raw = this.tail_file.read(cx).value().trim().to_string();
                         if raw.is_empty() {

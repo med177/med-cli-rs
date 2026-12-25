@@ -20,6 +20,7 @@ mod forms_vector;
 mod forms_vector_chat;
 mod forms_vector_ingest;
 mod i18n;
+mod locales;
 mod page;
 mod prelude;
 mod presets;

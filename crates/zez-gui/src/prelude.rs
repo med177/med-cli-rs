@@ -7,7 +7,7 @@ pub(crate) use std::fs;
 pub(crate) use std::path::PathBuf;
 pub(crate) use std::sync::Arc;
 
-pub(crate) use crate::i18n::{ui_text, Lang};
+pub(crate) use crate::i18n::Lang;
 pub(crate) use crate::page::Page;
 pub(crate) use crate::table_view::{parse_output_table, render_parsed_table};
 pub(crate) use gpui_kit::{

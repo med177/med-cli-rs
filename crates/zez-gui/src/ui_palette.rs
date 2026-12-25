@@ -47,18 +47,16 @@ impl MedCliApp {
                             .items_center()
                             .justify_between()
                             .child(
-                                Label::new(
-                                    self.t("Komut Paleti (Ctrl+K)", "Command Palette (Ctrl+K)"),
-                                )
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD),
+                                Label::new(crate::locales::tr("command_palette_ctrlplus_k"))
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD),
                             )
                             .child(
                                 Button::new("close-palette")
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label(self.t("Kapat (Esc)", "Close (Esc)"))
+                                    .label(crate::locales::tr("close_esc"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.palette_open = false;
                                         cx.notify();

@@ -22,13 +22,13 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "Yol Sorgusu (ör. users[0].email veya items.*.id)",
+                "path_query_e_g_users_0_email_or_items_id",
                 Input::new(&self.jq_query),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-jq-file",
-                "JSON Verisi",
+                "json_data",
                 &self.jq_input,
                 px(160.),
                 cx,
@@ -38,7 +38,7 @@ impl MedCliApp {
                     Button::new("run-jq")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Sorgula"))
+                        .label(self.tr_ui("query"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let j = this.jq_input.read(cx).value().to_string();
                             let q = this.jq_query.read(cx).value().to_string();
@@ -60,7 +60,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-sql-file",
-                "SQL Sorgusu",
+                "sql_query",
                 &self.sql_input,
                 px(160.),
                 cx,
@@ -74,7 +74,7 @@ impl MedCliApp {
                         Button::new("sql-format")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Formatla"))
+                            .label(self.tr_ui("format"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let s = this.sql_input.read(cx).value().to_string();
                                 this.set_output(
@@ -90,7 +90,7 @@ impl MedCliApp {
                         Button::new("sql-minify")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Tek Satıra İndir"))
+                            .label(self.tr_ui("minify_single_line"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let s = this.sql_input.read(cx).value().to_string();
                                 this.set_output(
@@ -112,7 +112,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-curl-file",
-                "cURL Komutu",
+                "curl_command",
                 &self.curl_input,
                 px(140.),
                 cx,
@@ -122,7 +122,7 @@ impl MedCliApp {
                     Button::new("run-curl")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Çevir"))
+                        .label(self.tr_ui("convert"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let cmd = this.curl_input.read(cx).value().to_string();
                             match run_curl_parse(&cmd) {
@@ -170,7 +170,7 @@ impl MedCliApp {
             )
             .child(self.textarea_with_file(
                 "load-escape-file",
-                "Metin",
+                "text",
                 &self.escape_input,
                 px(140.),
                 cx,
@@ -185,7 +185,7 @@ impl MedCliApp {
                         Button::new("esc-do")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Escape"))
+                            .label(self.tr_ui("escape"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.escape_input.read(cx).value().to_string();
                                 match run_escape(&t, this.escape_kind, false) {
@@ -200,7 +200,7 @@ impl MedCliApp {
                         Button::new("esc-undo")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Unescape"))
+                            .label(self.tr_ui("unescape"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let t = this.escape_input.read(cx).value().to_string();
                                 match run_escape(&t, this.escape_kind, true) {
@@ -234,7 +234,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-text-file",
-                "Metin",
+                "text",
                 &self.text_input,
                 px(150.),
                 cx,
@@ -245,7 +245,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new(self.tr_ui("İşlemler"))
+                        Label::new(self.tr_ui("actions"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -278,7 +278,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-md-file",
-                "Markdown Metni",
+                "markdown_text",
                 &self.md_input,
                 px(170.),
                 cx,
@@ -288,7 +288,7 @@ impl MedCliApp {
                     Button::new("run-md")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("HTML'e Dönüştür"))
+                        .label(self.tr_ui("convert_to_html"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let md = this.md_input.read(cx).value().to_string();
                             this.set_output(
@@ -308,10 +308,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Secret Anahtar", Input::new(&self.jwt_sign_secret), cx))
+            .child(self.form_field("secret_key", Input::new(&self.jwt_sign_secret), cx))
             .child(self.textarea_with_file(
                 "load-jwts-file",
-                "Payload JSON (imzalamak için) veya JWT Token (doğrulamak için)",
+                "payload_json_to_sign_or_jwt_token_to_verify",
                 &self.jwt_sign_input,
                 px(140.),
                 cx,
@@ -325,7 +325,7 @@ impl MedCliApp {
                         Button::new("jwts-sign")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("HS256 İmzala"))
+                            .label(self.tr_ui("sign_hs256"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let payload = this.jwt_sign_input.read(cx).value().to_string();
                                 let secret = this.jwt_sign_secret.read(cx).value().to_string();
@@ -341,7 +341,7 @@ impl MedCliApp {
                         Button::new("jwts-verify")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("İmza Doğrula"))
+                            .label(self.tr_ui("verify_signature"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let tok = this.jwt_sign_input.read(cx).value().to_string();
                                 let secret = this.jwt_sign_secret.read(cx).value().to_string();
@@ -372,7 +372,7 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "İzin (ör. 755 veya rwxr-xr-x)",
+                "permission_e_g_755_or_rwxr_xr_x",
                 Input::new(&self.chmod_input),
                 cx,
             ))
@@ -381,7 +381,7 @@ impl MedCliApp {
                     Button::new("run-chmod")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Hesapla"))
+                        .label(self.tr_ui("calculate"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let val = this.chmod_input.read(cx).value().to_string();
                             match run_chmod(&val) {
@@ -406,12 +406,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Sürüm (ör. 1.5.3)",
+                        "version_e_g_1_5_3",
                         Input::new(&self.semver_left),
                         cx,
                     )))
                     .child(div().flex_1().min_w(px(160.)).child(self.form_field(
-                        "Sürüm veya Aralık (ör. ^1.2.0)",
+                        "version_or_range_e_g_1_2_0",
                         Input::new(&self.semver_right),
                         cx,
                     ))),
@@ -421,7 +421,7 @@ impl MedCliApp {
                     Button::new("run-semver")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Karşılaştır"))
+                        .label(self.tr_ui("compare"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let a = this.semver_left.read(cx).value().to_string();
                             let b = this.semver_right.read(cx).value().to_string();
@@ -448,13 +448,13 @@ impl MedCliApp {
                     .gap_4()
                     .child(div().flex_1().min_w(px(200.)).child(self.path_field(
                         "pick-hexdump-file",
-                        "Dosya Yolu",
+                        "file_path",
                         &self.hexdump_file,
                         false,
                         cx,
                     )))
                     .child(div().w(px(150.)).child(self.form_field(
-                        "Maks. Byte",
+                        "max_bytes",
                         Input::new(&self.hexdump_max),
                         cx,
                     ))),
@@ -464,7 +464,7 @@ impl MedCliApp {
                     Button::new("run-hexdump")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Görüntüle"))
+                        .label(self.tr_ui("view"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let file = this.hexdump_file.read(cx).value().trim().to_string();
                             let max_b = this

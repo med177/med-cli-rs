@@ -32,13 +32,11 @@ thread_local! {
 
 /// Sistem tepsisi menü ve tooltip metinlerini seçilen dile (`TUR` / `ENG`) göre günceller.
 pub(crate) fn set_tray_language(lang: Lang) {
-    let tooltip = lang.pick(
-        "zez — Masaüstü Araç Kutusu (Ctrl+Alt+Z)",
-        "zez — Desktop Toolkit (Ctrl+Alt+Z)",
-    );
-    let show_label = lang.pick("Göster / Öne Getir", "Show / Bring to Front");
-    let palette_label = lang.pick("Komut Paleti (Ctrl+Alt+Z)", "Command Palette (Ctrl+Alt+Z)");
-    let quit_label = lang.pick("Çıkış", "Quit");
+    crate::locales::set_active_lang(lang);
+    let tooltip = crate::locales::tr("zez_desktop_toolkit_ctrlplus_altplus_z");
+    let show_label = crate::locales::tr("show_bring_to_front");
+    let palette_label = crate::locales::tr("command_palette_ctrlplus_altplus_z");
+    let quit_label = crate::locales::tr("quit");
 
     TRAY_UI.with(|cell| {
         if let Some(handles) = cell.borrow().as_ref() {
@@ -72,22 +70,22 @@ fn build_tray_icon() -> Option<Icon> {
     Icon::from_rgba(rgba.into_raw(), w, h).ok()
 }
 
-fn build_tray_menu(lang: Lang) -> (Menu, MenuItem, MenuItem, MenuItem) {
+fn build_tray_menu() -> (Menu, MenuItem, MenuItem, MenuItem) {
     let menu = Menu::new();
     let show = MenuItem::with_id(
         MENU_SHOW_ID,
-        lang.pick("Göster / Öne Getir", "Show / Bring to Front"),
+        crate::locales::tr("show_bring_to_front"),
         true,
         None,
     );
     let palette = MenuItem::with_id(
         MENU_PALETTE_ID,
-        lang.pick("Komut Paleti (Ctrl+Alt+Z)", "Command Palette (Ctrl+Alt+Z)"),
+        crate::locales::tr("command_palette_ctrlplus_altplus_z"),
         true,
         None,
     );
     let sep = PredefinedMenuItem::separator();
-    let quit = MenuItem::with_id(MENU_QUIT_ID, lang.pick("Çıkış", "Quit"), true, None);
+    let quit = MenuItem::with_id(MENU_QUIT_ID, crate::locales::tr("quit"), true, None);
     let _ = menu.append(&show);
     let _ = menu.append(&palette);
     let _ = menu.append(&sep);
@@ -103,13 +101,11 @@ pub(crate) fn init_tray_and_hotkey(
     initial_lang: Lang,
     cx: &mut App,
 ) -> TrayHandle {
-    let (menu, show_item, palette_item, quit_item) = build_tray_menu(initial_lang);
+    let (menu, show_item, palette_item, quit_item) = build_tray_menu();
+    crate::locales::set_active_lang(initial_lang);
     let tray = build_tray_icon().and_then(|icon| {
         TrayIconBuilder::new()
-            .with_tooltip(initial_lang.pick(
-                "zez — Masaüstü Araç Kutusu (Ctrl+Alt+Z)",
-                "zez — Desktop Toolkit (Ctrl+Alt+Z)",
-            ))
+            .with_tooltip(crate::locales::tr("zez_desktop_toolkit_ctrlplus_altplus_z"))
             .with_icon(icon)
             .with_menu_on_left_click(false)
             .with_menu(Box::new(menu))

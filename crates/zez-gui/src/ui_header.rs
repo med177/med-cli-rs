@@ -31,10 +31,10 @@ impl MedCliApp {
                     .cursor_pointer()
                     .ghost()
                     .small()
-                    .label(self.t("Komutu Kopyala", "Copy Command"))
+                    .label(crate::locales::tr("copy_command"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(preview_copy.clone()));
-                        let msg = this.t("CLI komutu kopyalandı", "CLI command copied");
+                        let msg = crate::locales::tr("cli_command_copied");
                         this.last_status = Some((false, msg.into()));
                         cx.notify();
                     })),
@@ -161,22 +161,20 @@ impl MedCliApp {
                         div()
                             .text_xs()
                             .text_color(muted)
-                            .child(self.t("Çalışıyor...", "Running...")),
+                            .child(crate::locales::tr("running")),
                     )
                     .child(
                         Button::new("cancel-running-task")
                             .cursor_pointer()
                             .danger()
                             .small()
-                            .label(self.t("İptal", "Cancel"))
+                            .label(crate::locales::tr("cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.cancel_flag
                                     .store(true, std::sync::atomic::Ordering::SeqCst);
                                 this.is_running = false;
-                                this.last_status = Some((
-                                    true,
-                                    this.t("İptal istendi", "Cancel requested").into(),
-                                ));
+                                this.last_status =
+                                    Some((true, crate::locales::tr("cancel_requested").into()));
                                 cx.notify();
                             })),
                     ),
@@ -215,7 +213,7 @@ impl MedCliApp {
                     .cursor_pointer()
                     .outline()
                     .small()
-                    .label(self.t("Ön Ayar Kaydet", "Save Preset"))
+                    .label(crate::locales::tr("save_preset"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let name = this.preset_name.read(cx).value().trim().to_string();
                         if name.is_empty() {
@@ -295,9 +293,9 @@ impl MedCliApp {
             })
             .when(!is_compact, |btn| {
                 btn.label(if is_split {
-                    self.t("Alt Alta", "Stacked")
+                    crate::locales::tr("stacked")
                 } else {
-                    self.t("Yan Yana", "Side by Side")
+                    crate::locales::tr("side_by_side")
                 })
             })
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -349,8 +347,7 @@ impl MedCliApp {
                                         })
                                         .unwrap_or_else(|| page.title_for(self.lang).to_string())
                                 } else if page == Page::Plugins {
-                                    self.t("Eklenti Ekle & Yönet", "Add & Manage Plugins")
-                                        .to_string()
+                                    crate::locales::tr("add_and_manage_plugins").to_string()
                                 } else {
                                     page.title_for(self.lang).to_string()
                                 },
@@ -405,12 +402,12 @@ impl MedCliApp {
                                 if is_compact {
                                     "★"
                                 } else {
-                                    self.t("★ Favoride", "★ Favorited")
+                                    crate::locales::tr("star_favorited")
                                 }
                             } else if is_compact {
                                 "☆"
                             } else {
-                                self.t("☆ Favorile", "☆ Favorite")
+                                crate::locales::tr("star_outline_favorite")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_favorite(page, cx);

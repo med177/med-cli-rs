@@ -202,7 +202,7 @@ impl MedCliApp {
             let _ = this.update_in(cx, |this, window, cx| {
                 if cancel.load(std::sync::atomic::Ordering::SeqCst) {
                     this.is_running = false;
-                    this.last_status = Some((true, this.t("İptal edildi", "Cancelled").into()));
+                    this.last_status = Some((true, crate::locales::tr("cancelled").into()));
                     cx.notify();
                     return;
                 }
@@ -262,13 +262,12 @@ impl MedCliApp {
     fn rm_flag_switch(
         &self,
         id: &'static str,
-        label_tr: &'static str,
-        label_en: &'static str,
+        label_key: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         Switch::new(id)
             .checked(self.roadmap.rm_flag)
-            .label(self.t(label_tr, label_en))
+            .label(crate::locales::tr(label_key))
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                 this.roadmap.rm_flag = *checked;
                 cx.notify();
@@ -278,19 +277,19 @@ impl MedCliApp {
 
     fn form_traceroute(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("Hedef Host / IP", "Target Host / IP"),
+            crate::locales::tr("target_host_ip_2"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Maks. Hop", "Max Hops"),
+            crate::locales::tr("max_hops"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-trace-btn")
             .primary()
             .small()
-            .label(self.t("Traceroute Başlat", "Run Traceroute"))
+            .label(crate::locales::tr("run_traceroute"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let target = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let target = if target.is_empty() {
@@ -328,19 +327,19 @@ impl MedCliApp {
 
     fn form_scan(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("CIDR Aralığı", "CIDR Range"),
+            crate::locales::tr("cidr_range_2"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Portlar (ör. 22,80,443)", "Ports (e.g. 22,80,443)"),
+            crate::locales::tr("ports_e_g_22_80_443_2"),
             Input::new(&self.roadmap.rm_secondary).small(),
             cx,
         );
         let btn = Button::new("rm-scan-btn")
             .primary()
             .small()
-            .label(self.t("Ağı Tara", "Scan Network"))
+            .label(crate::locales::tr("scan_network"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let cidr = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let cidr = if cidr.is_empty() {
@@ -382,22 +381,19 @@ impl MedCliApp {
 
     fn form_speedtest(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t(
-                "İndirme URL (boş = Cloudflare)",
-                "Download URL (empty = Cloudflare)",
-            ),
+            crate::locales::tr("download_url_empty_cloudflare_2"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Yükleme URL (opsiyonel)", "Upload URL (optional)"),
+            crate::locales::tr("upload_url_optional_2"),
             Input::new(&self.roadmap.rm_secondary).small(),
             cx,
         );
         let btn = Button::new("rm-speed-btn")
             .primary()
             .small()
-            .label(self.t("Hız Testini Başlat", "Run Speed Test"))
+            .label(crate::locales::tr("run_speed_test"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let dl = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let dl = if dl.is_empty() {
@@ -439,19 +435,19 @@ impl MedCliApp {
 
     fn form_mail_check(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("Alan Adı (Domain)", "Domain"),
+            crate::locales::tr("domain"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("DKIM Seçici (opsiyonel)", "DKIM Selector (optional)"),
+            crate::locales::tr("dkim_selector_optional_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-mail-btn")
             .primary()
             .small()
-            .label(self.t("E-posta Kayıtlarını Kontrol Et", "Check Mail DNS"))
+            .label(crate::locales::tr("check_mail_dns"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let domain = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let sel = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
@@ -480,12 +476,12 @@ impl MedCliApp {
 
     fn form_proxy(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("Upstream URL (ör. https://httpbin.org)", "Upstream URL"),
+            crate::locales::tr("upstream_url"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Yerel Port (varsayılan 8888)", "Local Port (default 8888)"),
+            crate::locales::tr("local_port_default_8888_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
@@ -498,7 +494,7 @@ impl MedCliApp {
                     Button::new("rm-proxy-start")
                         .primary()
                         .small()
-                        .label(self.t("Proxy Başlat (10 istek)", "Start Proxy (10 reqs)"))
+                        .label(crate::locales::tr("start_proxy_10_reqs"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let upstream =
                                 this.roadmap.rm_target.read(cx).value().trim().to_string();
@@ -569,7 +565,7 @@ impl MedCliApp {
                     Button::new("rm-proxy-stop")
                         .danger()
                         .small()
-                        .label(self.t("Durdur", "Stop"))
+                        .label(crate::locales::tr("stop"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(tx) = this.roadmap.rm_proxy_stop.take() {
                                 let _ = tx.send(true);
@@ -587,30 +583,25 @@ impl MedCliApp {
 
     fn form_graphql(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("GraphQL Endpoint", "GraphQL Endpoint"),
+            crate::locales::tr("graphql_endpoint"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Sorgu", "Query"),
+            crate::locales::tr("query_2"),
             Textarea::new(&self.roadmap.rm_body).h(px(140.)),
             cx,
         );
         let f3 = self.form_field(
-            self.t("Variables JSON (opsiyonel)", "Variables JSON (optional)"),
+            crate::locales::tr("variables_json_optional"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
-        let sw = self.rm_flag_switch(
-            "rm-gql-intro",
-            "Şema Introspection",
-            "Schema Introspection",
-            cx,
-        );
+        let sw = self.rm_flag_switch("rm-gql-intro", "schema_introspection", cx);
         let btn = Button::new("rm-gql-btn")
             .primary()
             .small()
-            .label(self.t("Gönder", "Send"))
+            .label(crate::locales::tr("send"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let ep = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let q = this.roadmap.rm_body.read(cx).value().to_string();
@@ -650,24 +641,19 @@ impl MedCliApp {
     fn form_sync(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-sync-src",
-            self.t("Kaynak Dizin", "Source Folder"),
+            crate::locales::tr("source_folder"),
             &self.roadmap.rm_target,
             true,
             cx,
         );
         let f2 = self.path_field(
             "rm-sync-dst",
-            self.t("Hedef Dizin", "Destination Folder"),
+            crate::locales::tr("destination_folder"),
             &self.roadmap.rm_secondary,
             true,
             cx,
         );
-        let sw = self.rm_flag_switch(
-            "rm-sync-del",
-            "Hedefteki fazlalıkları da sil",
-            "Delete extra files in destination",
-            cx,
-        );
+        let sw = self.rm_flag_switch("rm-sync-del", "delete_extra_files_in_destination", cx);
         let row = div()
             .flex()
             .gap_2()
@@ -675,7 +661,7 @@ impl MedCliApp {
                 Button::new("rm-sync-dry")
                     .outline()
                     .small()
-                    .label(self.t("Önizleme", "Preview (Dry-Run)"))
+                    .label(crate::locales::tr("preview_dry_run_2"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let s = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let d = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -694,7 +680,7 @@ impl MedCliApp {
                 Button::new("rm-sync-apply")
                     .primary()
                     .small()
-                    .label(self.t("Uygula (--apply)", "Apply (--apply)"))
+                    .label(crate::locales::tr("apply_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let s = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let d = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -720,20 +706,20 @@ impl MedCliApp {
     fn form_encrypt(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-enc-in",
-            self.t("Girdi Dosyası", "Input File"),
+            crate::locales::tr("input_file_2"),
             &self.roadmap.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-enc-out",
-            self.t("Çıktı Dosyası", "Output File"),
+            crate::locales::tr("output_file_2"),
             &self.roadmap.rm_secondary,
             false,
             cx,
         );
         let f3 = self.form_field(
-            self.t("Parola (Argon2id + AES-256-GCM)", "Password"),
+            crate::locales::tr("password"),
             Input::new(&self.roadmap.rm_password).small().mask_toggle(),
             cx,
         );
@@ -744,7 +730,7 @@ impl MedCliApp {
                 Button::new("rm-enc-btn")
                     .primary()
                     .small()
-                    .label(self.t("Şifrele", "Encrypt"))
+                    .label(crate::locales::tr("encrypt"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -766,7 +752,7 @@ impl MedCliApp {
                 Button::new("rm-dec-btn")
                     .outline()
                     .small()
-                    .label(self.t("Şifreyi Çöz", "Decrypt"))
+                    .label(crate::locales::tr("decrypt"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -795,25 +781,25 @@ impl MedCliApp {
     fn form_image(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-img-in",
-            self.t("Görsel Dosyası", "Image File"),
+            crate::locales::tr("image_file_2"),
             &self.roadmap.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-img-out",
-            self.t("Çıktı Dosyası (dönüştür / EXIF temizle)", "Output File"),
+            crate::locales::tr("output_file_3"),
             &self.roadmap.rm_secondary,
             false,
             cx,
         );
         let f3 = self.form_field(
-            self.t("Genişlik (opsiyonel px)", "Width (optional px)"),
+            crate::locales::tr("width_optional_px_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let f4 = self.form_field(
-            self.t("Yükseklik (opsiyonel px)", "Height (optional px)"),
+            crate::locales::tr("height_optional_px_2"),
             Input::new(&self.roadmap.rm_opt2).small(),
             cx,
         );
@@ -824,7 +810,7 @@ impl MedCliApp {
                 Button::new("rm-img-info")
                     .outline()
                     .small()
-                    .label(self.t("Bilgi & EXIF", "Info & EXIF"))
+                    .label(crate::locales::tr("info_and_exif"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         this.run_blocking_task(
@@ -841,7 +827,7 @@ impl MedCliApp {
                 Button::new("rm-img-conv")
                     .primary()
                     .small()
-                    .label(self.t("Dönüştür / EXIF Temizle", "Convert / Strip EXIF"))
+                    .label(crate::locales::tr("convert_strip_exif"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -883,16 +869,13 @@ impl MedCliApp {
     fn form_pdf(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-pdf-in",
-            self.t(
-                "PDF Dosyası (birleştirme için virgülle ayırın)",
-                "PDF File (comma-separated for merge)",
-            ),
+            crate::locales::tr("pdf_file_comma_separated_for_merge"),
             &self.roadmap.rm_target,
             false,
             cx,
         );
         let f2 = self.form_field(
-            self.t("Çıktı Dosyası / Klasörü", "Output File / Dir"),
+            crate::locales::tr("output_file_dir"),
             Input::new(&self.roadmap.rm_secondary).small(),
             cx,
         );
@@ -904,7 +887,7 @@ impl MedCliApp {
                 Button::new("rm-pdf-info")
                     .outline()
                     .small()
-                    .label(self.t("Bilgi", "Info"))
+                    .label(crate::locales::tr("info"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         this.run_blocking_task(
@@ -927,7 +910,7 @@ impl MedCliApp {
                 Button::new("rm-pdf-txt")
                     .primary()
                     .small()
-                    .label(self.t("Metin Çıkar", "Extract Text"))
+                    .label(crate::locales::tr("extract_text"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         this.run_blocking_task(
@@ -944,7 +927,7 @@ impl MedCliApp {
                 Button::new("rm-pdf-split")
                     .outline()
                     .small()
-                    .label(self.t("Sayfalara Böl", "Split Pages"))
+                    .label(crate::locales::tr("split_pages"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -969,7 +952,7 @@ impl MedCliApp {
                 Button::new("rm-pdf-merge")
                     .outline()
                     .small()
-                    .label(self.t("Birleştir", "Merge"))
+                    .label(crate::locales::tr("merge"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let inputs: Vec<PathBuf> = this
                             .roadmap
@@ -1002,26 +985,21 @@ impl MedCliApp {
     fn form_tree(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-tree-dir",
-            self.t("Klasör", "Folder"),
+            crate::locales::tr("folder_2"),
             &self.roadmap.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
-            self.t("Maks. Derinlik (opsiyonel)", "Max Depth (optional)"),
+            crate::locales::tr("max_depth_optional"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
-        let sw = self.rm_flag_switch(
-            "rm-tree-hidden",
-            "Gizli dosyaları göster",
-            "Show hidden files",
-            cx,
-        );
+        let sw = self.rm_flag_switch("rm-tree-hidden", "show_hidden_files", cx);
         let btn = Button::new("rm-tree-btn")
             .primary()
             .small()
-            .label(self.t("Ağacı Göster", "Show Tree"))
+            .label(crate::locales::tr("show_tree"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let raw = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let p = PathBuf::from(if raw.is_empty() { "." } else { &raw });
@@ -1054,23 +1032,23 @@ impl MedCliApp {
     fn form_replace(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-rep-dir",
-            self.t("Klasör", "Folder"),
+            crate::locales::tr("folder_2"),
             &self.roadmap.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
-            self.t("Regex Kalıbı", "Regex Pattern"),
+            crate::locales::tr("regex_pattern_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let f3 = self.form_field(
-            self.t("Yerine Yazılacak", "Replacement"),
+            crate::locales::tr("replacement_2"),
             Input::new(&self.roadmap.rm_opt2).small(),
             cx,
         );
         let f4 = self.form_field(
-            self.t("Uzantı Filtresi (ör. rs,md)", "Extensions (e.g. rs,md)"),
+            crate::locales::tr("extensions_e_g_rs_md"),
             Input::new(&self.roadmap.rm_secondary).small(),
             cx,
         );
@@ -1081,7 +1059,7 @@ impl MedCliApp {
                 Button::new("rm-rep-dry")
                     .outline()
                     .small()
-                    .label(self.t("Önizleme", "Preview"))
+                    .label(crate::locales::tr("preview_2"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let root = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let pat = this.roadmap.rm_opt1.read(cx).value().to_string();
@@ -1116,7 +1094,7 @@ impl MedCliApp {
                 Button::new("rm-rep-apply")
                     .danger()
                     .small()
-                    .label(self.t("Uygula (--apply)", "Apply (--apply)"))
+                    .label(crate::locales::tr("apply_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let root = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                         let pat = this.roadmap.rm_opt1.read(cx).value().to_string();
@@ -1158,20 +1136,20 @@ impl MedCliApp {
 
     fn form_csv(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("CSV Metni", "CSV Text"),
+            crate::locales::tr("csv_text"),
             Textarea::new(&self.roadmap.rm_body).h(px(140.)),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Filtre (opsiyonel)", "Filter (optional)"),
+            crate::locales::tr("filter_optional"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
-        let sw = self.rm_flag_switch("rm-csv-json", "JSON olarak çıkar", "Output as JSON", cx);
+        let sw = self.rm_flag_switch("rm-csv-json", "output_as_json", cx);
         let btn = Button::new("rm-csv-btn")
             .primary()
             .small()
-            .label(self.t("Ayrıştır", "Parse CSV"))
+            .label(crate::locales::tr("parse_csv"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let raw = this.roadmap.rm_body.read(cx).value().to_string();
                 let filter = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
@@ -1207,27 +1185,24 @@ impl MedCliApp {
 
     fn form_bits(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t("Değer (0xFF, 0b1010, 255)", "Value"),
+            crate::locales::tr("value_2"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t(
-                "İşlem (and, or, xor, shl, shr, not)",
-                "Operation (optional)",
-            ),
+            crate::locales::tr("operation_optional"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let f3 = self.form_field(
-            self.t("Operand", "Operand"),
+            crate::locales::tr("operand"),
             Input::new(&self.roadmap.rm_opt2).small(),
             cx,
         );
         let btn = Button::new("rm-bits-btn")
             .primary()
             .small()
-            .label(self.t("Hesapla", "Calculate"))
+            .label(crate::locales::tr("calculate"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let v = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let op = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
@@ -1287,14 +1262,14 @@ impl MedCliApp {
             picker = picker.child(btn);
         }
         let cnt = self.form_field(
-            self.t("Adet", "Count"),
+            crate::locales::tr("count_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let run = Button::new("rm-fake-btn")
             .primary()
             .small()
-            .label(self.t("Üret", "Generate"))
+            .label(crate::locales::tr("generate"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let kind = this.roadmap.rm_fake_kind;
                 let n = this
@@ -1344,14 +1319,14 @@ impl MedCliApp {
             );
         }
         let f1 = self.form_field(
-            self.t("cURL Komutu", "cURL Command"),
+            crate::locales::tr("curl_command_2"),
             Textarea::new(&self.roadmap.rm_body).h(px(120.)),
             cx,
         );
         let run = Button::new("rm-snip-btn")
             .primary()
             .small()
-            .label(self.t("Koda Çevir", "Convert to Code"))
+            .label(crate::locales::tr("convert_to_code"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let cmd = this.roadmap.rm_body.read(cx).value().to_string();
                 let lang = this.roadmap.rm_snippet_lang;
@@ -1374,20 +1349,20 @@ impl MedCliApp {
     fn form_git(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-git-dir",
-            self.t("Git Deposu", "Git Repository"),
+            crate::locales::tr("git_repository"),
             &self.roadmap.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
-            self.t("Büyük Dosya Eşiği (KB)", "Large File Threshold (KB)"),
+            crate::locales::tr("large_file_threshold_kb_2"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-git-btn")
             .primary()
             .small()
-            .label(self.t("İstatistikleri Getir", "Analyze Repo"))
+            .label(crate::locales::tr("analyze_repo"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let raw = this.roadmap.rm_target.read(cx).value().trim().to_string();
                 let p = PathBuf::from(if raw.is_empty() { "." } else { &raw });
@@ -1418,23 +1393,23 @@ impl MedCliApp {
     fn form_env_diff(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.path_field(
             "rm-env-l",
-            self.t("Sol .env Dosyası", "Left .env File"),
+            crate::locales::tr("left_env_file_2"),
             &self.roadmap.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-env-r",
-            self.t("Sağ .env Dosyası", "Right .env File"),
+            crate::locales::tr("right_env_file_2"),
             &self.roadmap.rm_secondary,
             false,
             cx,
         );
-        let sw = self.rm_flag_switch("rm-env-mask", "Değerleri maskele", "Mask values", cx);
+        let sw = self.rm_flag_switch("rm-env-mask", "mask_values", cx);
         let btn = Button::new("rm-env-btn")
             .primary()
             .small()
-            .label(self.t("Karşılaştır", "Diff .env Files"))
+            .label(crate::locales::tr("diff_env_files"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let l = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
                 let r = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
@@ -1458,19 +1433,11 @@ impl MedCliApp {
 
     fn form_docker(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t(
-                "Container Adı / ID (loglar için)",
-                "Container Name / ID (for logs)",
-            ),
+            crate::locales::tr("container_name_id_for_logs_2"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
-        let sw = self.rm_flag_switch(
-            "rm-dk-all",
-            "Durdurulmuşları da göster (-a)",
-            "Include stopped (-a)",
-            cx,
-        );
+        let sw = self.rm_flag_switch("rm-dk-all", "show_stopped_containers_a", cx);
         let row = div()
             .flex()
             .gap_2()
@@ -1478,7 +1445,7 @@ impl MedCliApp {
                 Button::new("rm-dk-ps")
                     .primary()
                     .small()
-                    .label(self.t("Container Listele", "List Containers"))
+                    .label(crate::locales::tr("list_containers"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let all = this.roadmap.rm_flag;
                         this.run_blocking_task(
@@ -1495,7 +1462,7 @@ impl MedCliApp {
                 Button::new("rm-dk-logs")
                     .outline()
                     .small()
-                    .label(self.t("Son 100 Log", "Last 100 Logs"))
+                    .label(crate::locales::tr("last_100_logs"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let c = this.roadmap.rm_target.read(cx).value().trim().to_string();
                         this.run_blocking_task(
@@ -1513,22 +1480,19 @@ impl MedCliApp {
 
     fn form_pipe(&self, cx: &mut Context<Self>) -> AnyElement {
         let f1 = self.form_field(
-            self.t(
-                "Adımlar (| ile ayırın, ör. json-pretty | jq:users[0].email | hash:sha256)",
-                "Steps (pipe-separated)",
-            ),
+            crate::locales::tr("steps_pipe_separated"),
             Input::new(&self.roadmap.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
-            self.t("Başlangıç Girdisi", "Initial Input"),
+            crate::locales::tr("initial_input_2"),
             Textarea::new(&self.roadmap.rm_body).h(px(150.)),
             cx,
         );
         let btn = Button::new("rm-pipe-btn")
             .primary()
             .small()
-            .label(self.t("Zinciri Çalıştır", "Run Pipeline"))
+            .label(crate::locales::tr("run_pipeline"))
             .on_click(cx.listener(|this, _, window, cx| {
                 let steps: Vec<String> = this
                     .roadmap
@@ -1561,30 +1525,24 @@ impl MedCliApp {
 
     fn form_local_rag(&self, cx: &mut Context<Self>) -> AnyElement {
         let f_db = self.form_field(
-            self.t(
-                "SQLite DB Yolu (varsayılan ./zez_vectors.db)",
-                "SQLite DB Path",
-            ),
+            crate::locales::tr("sqlite_db_path"),
             Input::new(&self.roadmap.rm_opt1).small(),
             cx,
         );
         let f_col = self.form_field(
-            self.t("Koleksiyon (varsayılan local_docs)", "Collection"),
+            crate::locales::tr("collection"),
             Input::new(&self.roadmap.rm_opt2).small(),
             cx,
         );
         let f_file = self.path_field(
             "rm-lrag-file",
-            self.t(
-                "Yüklenecek Dosya veya Klasör (PDF/DOCX/HTML/TXT/MD)",
-                "File or Folder to Ingest",
-            ),
+            crate::locales::tr("file_or_folder_to_ingest"),
             &self.roadmap.rm_target,
             false,
             cx,
         );
         let f_q = self.form_field(
-            self.t("Soru (Hibrit BM25 + Rerank)", "Question"),
+            crate::locales::tr("question"),
             Textarea::new(&self.roadmap.rm_body).h(px(100.)),
             cx,
         );
@@ -1596,7 +1554,7 @@ impl MedCliApp {
                 Button::new("rm-lrag-ing")
                     .primary()
                     .small()
-                    .label(self.t("Dosya İndeksle", "Ingest File"))
+                    .label(crate::locales::tr("ingest_file"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
                         let db = PathBuf::from(if db.is_empty() {
@@ -1633,7 +1591,7 @@ impl MedCliApp {
                 Button::new("rm-lrag-ing-dir")
                     .outline()
                     .small()
-                    .label(self.t("Klasör İndeksle", "Ingest Folder"))
+                    .label(crate::locales::tr("ingest_folder"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
                         let db = PathBuf::from(if db.is_empty() {
@@ -1677,7 +1635,7 @@ impl MedCliApp {
                 Button::new("rm-lrag-ask")
                     .primary()
                     .small()
-                    .label(self.t("Hibrit Ara (Bağlam)", "Hybrid Search"))
+                    .label(crate::locales::tr("hybrid_search"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
                         let db = PathBuf::from(if db.is_empty() {
@@ -1721,7 +1679,7 @@ impl MedCliApp {
                 Button::new("rm-lrag-src")
                     .outline()
                     .small()
-                    .label(self.t("Kaynakları Listele", "List Sources"))
+                    .label(crate::locales::tr("list_sources"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
                         let db = PathBuf::from(if db.is_empty() {

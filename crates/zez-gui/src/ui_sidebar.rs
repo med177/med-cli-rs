@@ -248,7 +248,7 @@ impl MedCliApp {
             sidebar,
             "fav",
             IconName::Star,
-            self.t("Favoriler", "Favorites"),
+            crate::locales::tr("favorites"),
             fav_items,
             cx,
         );
@@ -256,7 +256,7 @@ impl MedCliApp {
             sidebar,
             "net",
             IconName::Globe,
-            self.t("Ağ & Güvenlik", "Network & Security"),
+            crate::locales::tr("network_and_security"),
             network_items,
             cx,
         );
@@ -264,7 +264,7 @@ impl MedCliApp {
             sidebar,
             "files",
             IconName::Folder,
-            self.t("Dosya & Sistem", "Files & System"),
+            crate::locales::tr("files_and_system"),
             file_items,
             cx,
         );
@@ -272,7 +272,7 @@ impl MedCliApp {
             sidebar,
             "dev",
             IconName::SquareTerminal,
-            self.t("Geliştirici Araçları", "Developer Tools"),
+            crate::locales::tr("developer_tools"),
             dev_items,
             cx,
         );
@@ -280,7 +280,7 @@ impl MedCliApp {
             sidebar,
             "vec",
             IconName::Bot,
-            self.t("Vektör DB (RAG)", "Vector DB (RAG)"),
+            crate::locales::tr("vector_db_rag"),
             vector_items,
             cx,
         );
@@ -303,9 +303,7 @@ impl MedCliApp {
             })
             .collect();
         let show_manage_row = q_lower.is_empty()
-            || self
-                .t("eklenti ekle yönet", "add manage plugins")
-                .contains(&q_lower)
+            || crate::locales::tr("add_manage_plugins_search").contains(&q_lower)
             || !filtered_plugins.is_empty();
         if show_manage_row || !filtered_plugins.is_empty() {
             let mut plugin_menu = SidebarMenu::new();
@@ -313,16 +311,14 @@ impl MedCliApp {
             if show_manage_row {
                 plugin_count += 1;
                 plugin_menu = plugin_menu.child(
-                    SidebarMenuItem::new(
-                        self.t("+ Eklenti Ekle & Yönet", "+ Add & Manage Plugins"),
-                    )
-                    .cursor_pointer()
-                    .active(self.active_page == Page::Plugins && self.plugin_manage_mode)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.plugin_manage_mode = true;
-                        this.switch_page(Page::Plugins, window, cx);
-                        cx.notify();
-                    })),
+                    SidebarMenuItem::new(crate::locales::tr("plus_add_and_manage_plugins"))
+                        .cursor_pointer()
+                        .active(self.active_page == Page::Plugins && self.plugin_manage_mode)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.plugin_manage_mode = true;
+                            this.switch_page(Page::Plugins, window, cx);
+                            cx.notify();
+                        })),
                 );
             }
             for (idx, p) in filtered_plugins {
@@ -349,7 +345,7 @@ impl MedCliApp {
             sidebar = sidebar.child(IconSidebarGroup::new(
                 "plugins",
                 IconName::Puzzle,
-                self.t("Eklentiler", "Plugins"),
+                crate::locales::tr("plugins"),
                 plugin_count,
                 expanded,
                 show_divider,

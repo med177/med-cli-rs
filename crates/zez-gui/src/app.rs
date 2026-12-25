@@ -598,11 +598,11 @@ impl MedCliApp {
             _subscriptions: vec![filter_sub, palette_sub, hist_filter_sub, tbl_filter_sub],
         };
         if lang == Lang::En {
+            crate::locales::set_active_lang(lang);
             app.apply_language_placeholders(lang, window, cx);
-            window.set_window_title(lang.pick(
-                "zez — 87 Araçlı Masaüstü Kutusu",
-                "zez — 87-Tool Desktop Kit",
-            ));
+            window.set_window_title(crate::locales::tr("zez_87_tool_desktop_kit"));
+        } else {
+            crate::locales::set_active_lang(lang);
         }
         if matches!(
             initial_page,
@@ -614,12 +614,8 @@ impl MedCliApp {
         app
     }
 
-    pub(crate) fn t(&self, tr: &'static str, en: &'static str) -> &'static str {
-        self.lang.pick(tr, en)
-    }
-
     pub(crate) fn tr_ui(&self, text: impl Into<SharedString>) -> SharedString {
-        ui_text(self.lang, text)
+        crate::i18n::ui_key(text)
     }
 
     pub(crate) fn persist_config(&self) {

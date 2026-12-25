@@ -125,10 +125,7 @@ impl CodeEditorView {
     pub(crate) fn stop_terminal_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal_running {
             self.terminal_cancel.store(true, Ordering::SeqCst);
-            self.push_terminal_line(
-                TerminalLineKind::Meta,
-                self.t("Durdurma istendi...", "Stop requested..."),
-            );
+            self.push_terminal_line(TerminalLineKind::Meta, crate::locales::tr("stop_requested"));
             self.sync_terminal_output_view(window, cx);
             cx.notify();
         }
@@ -140,11 +137,7 @@ impl CodeEditorView {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.status_msg = Some((
-            false,
-            self.t("Terminal çıktısı kopyalandı", "Terminal output copied")
-                .into(),
-        ));
+        self.status_msg = Some((false, crate::locales::tr("terminal_output_copied").into()));
         cx.notify();
     }
 
@@ -170,7 +163,7 @@ impl CodeEditorView {
                     TerminalLineKind::Meta,
                     format!(
                         "{}: {} ({})",
-                        self.t("Harici terminal açıldı", "External terminal opened"),
+                        crate::locales::tr("external_terminal_opened"),
                         shell.label,
                         cwd.display()
                     ),
@@ -205,10 +198,7 @@ impl CodeEditorView {
         if self.terminal_running {
             self.push_terminal_line(
                 TerminalLineKind::Meta,
-                self.t(
-                    "Önceki komut hala çalışıyor. Durdurmak için 'Durdur' düğmesini kullanın.",
-                    "A command is already running. Click 'Stop' to cancel it.",
-                ),
+                crate::locales::tr("a_command_is_already_running_click_stop_to"),
             );
             self.sync_terminal_output_view(window, cx);
             cx.notify();
@@ -243,7 +233,7 @@ impl CodeEditorView {
                         TerminalLineKind::Meta,
                         format!(
                             "{}: {}",
-                            self.t("Dizin değiştirildi", "Directory changed"),
+                            crate::locales::tr("directory_changed"),
                             new_cwd.display()
                         ),
                     );
@@ -336,7 +326,7 @@ impl CodeEditorView {
                                 if cancelled {
                                     let msg = format!(
                                         "{} ({} ms)",
-                                        view.t("İptal edildi", "Cancelled"),
+                                        crate::locales::tr("cancelled"),
                                         elapsed_ms
                                     );
                                     view.push_terminal_line(TerminalLineKind::Meta, msg.clone());
@@ -359,10 +349,7 @@ impl CodeEditorView {
                         view.terminal_running = false;
                         view.push_terminal_line(
                             TerminalLineKind::Stderr,
-                            view.t(
-                                "Komut beklenmedik şekilde sonlandı.",
-                                "Command ended unexpectedly.",
-                            ),
+                            crate::locales::tr("command_ended_unexpectedly"),
                         );
                     }
                     view.sync_terminal_output_view(window, cx);
@@ -423,7 +410,7 @@ impl CodeEditorView {
                         div()
                             .text_xs()
                             .text_color(muted)
-                            .child(self.t("Son:", "Recent:")),
+                            .child(crate::locales::tr("recent")),
                     )
                     .children(self.terminal_history.iter().take(5).enumerate().map(
                         |(idx, cmd_str)| {
@@ -485,7 +472,7 @@ impl CodeEditorView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .pr_1()
-                                    .child(self.t("TERMINAL", "TERMINAL")),
+                                    .child(crate::locales::tr("terminal")),
                             )
                             .children(shell_buttons)
                             .child(
@@ -509,7 +496,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .outline()
                                     .xsmall()
-                                    .label(self.t("Kopyala", "Copy"))
+                                    .label(crate::locales::tr("copy"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.copy_terminal_output(cx);
                                     })),
@@ -519,7 +506,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .outline()
                                     .xsmall()
-                                    .label(self.t("Dışarıda Aç", "Open External"))
+                                    .label(crate::locales::tr("open_external"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.launch_external_terminal(window, cx);
                                     })),
@@ -530,7 +517,7 @@ impl CodeEditorView {
                                         .cursor_pointer()
                                         .danger()
                                         .xsmall()
-                                        .label(self.t("Durdur", "Stop"))
+                                        .label(crate::locales::tr("stop"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.stop_terminal_command(window, cx);
                                         })),
@@ -541,7 +528,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .ghost()
                                     .xsmall()
-                                    .label(self.t("Temizle", "Clear"))
+                                    .label(crate::locales::tr("clear"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.clear_terminal_output(window, cx);
                                     })),
@@ -606,9 +593,9 @@ impl CodeEditorView {
                             .xsmall()
                             .disabled(self.terminal_running)
                             .label(if self.terminal_running {
-                                self.t("Çalışıyor...", "Running...")
+                                crate::locales::tr("running")
                             } else {
-                                self.t("Çalıştır", "Run")
+                                crate::locales::tr("run")
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_terminal_input(window, cx);

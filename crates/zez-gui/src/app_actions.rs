@@ -200,10 +200,7 @@ impl MedCliApp {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.last_status = Some((
-            false,
-            self.t("Panoya kopyalandı", "Copied to clipboard").into(),
-        ));
+        self.last_status = Some((false, crate::locales::tr("copied_to_clipboard").into()));
         cx.notify();
     }
 
@@ -247,7 +244,7 @@ impl MedCliApp {
         }
         self.history.clear();
         self.persist_config();
-        self.last_status = Some((false, self.t("Geçmiş temizlendi", "History cleared").into()));
+        self.last_status = Some((false, crate::locales::tr("history_cleared").into()));
         cx.notify();
     }
 
@@ -274,7 +271,7 @@ impl MedCliApp {
                             false,
                             format!(
                                 "{}: {}",
-                                self.t("Geçmiş dışa aktarıldı", "History exported"),
+                                crate::locales::tr("history_exported"),
                                 abs.display()
                             )
                             .into(),
@@ -283,7 +280,7 @@ impl MedCliApp {
                     Err(err) => {
                         self.last_status = Some((
                             true,
-                            format!("{}: {}", self.t("Kayıt hatası", "Save error"), err).into(),
+                            format!("{}: {}", crate::locales::tr("save_error"), err).into(),
                         ));
                     }
                 }
@@ -397,17 +394,14 @@ impl MedCliApp {
         if handled {
             self.last_status = Some((
                 false,
-                format!("{}: {}", self.t("Bırakıldı", "Dropped"), file_name).into(),
+                format!("{}: {}", crate::locales::tr("dropped"), file_name).into(),
             ));
         } else {
             self.last_status = Some((
                 true,
                 format!(
                     "{}: {}",
-                    self.t(
-                        "Bu sayfa için desteklenmeyen dosya",
-                        "Unsupported drop for this page"
-                    ),
+                    crate::locales::tr("unsupported_drop_for_this_page"),
                     file_name
                 )
                 .into(),
@@ -422,298 +416,77 @@ impl MedCliApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let set_in = |e: &Entity<InputState>,
-                      tr: &'static str,
-                      en: &'static str,
-                      w: &mut Window,
-                      cx: &mut Context<Self>| {
-            let ph = lang.pick(tr, en);
-            e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
-        };
+        let set_in =
+            |e: &Entity<InputState>, key: &'static str, w: &mut Window, cx: &mut Context<Self>| {
+                let ph = crate::locales::translate(key, lang);
+                e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
+            };
         let set_ta = |e: &Entity<TextareaState>,
-                      tr: &'static str,
-                      en: &'static str,
+                      key: &'static str,
                       w: &mut Window,
                       cx: &mut Context<Self>| {
-            let ph = lang.pick(tr, en);
+            let ph = crate::locales::translate(key, lang);
             e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
         };
 
-        set_in(
-            &self.sidebar_filter,
-            "Araç filtrele...",
-            "Filter tools...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.preset_name,
-            "Ön ayar adı...",
-            "Preset name...",
-            window,
-            cx,
-        );
+        set_in(&self.sidebar_filter, "filter_tools", window, cx);
+        set_in(&self.preset_name, "ph_preset_name", window, cx);
         set_in(
             &self.palette_query,
-            "Araç adı veya açıklama yazın...",
-            "Type a tool name or description...",
+            "type_a_tool_name_or_description",
             window,
             cx,
         );
-        set_in(
-            &self.history_filter,
-            "Geçmişte ara...",
-            "Filter history...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.table_filter,
-            "Tabloda filtrele...",
-            "Filter table...",
-            window,
-            cx,
-        );
+        set_in(&self.history_filter, "ph_history_filter", window, cx);
+        set_in(&self.table_filter, "ph_table_filter", window, cx);
         self.output_state.update(cx, |st, cx| {
             st.set_placeholder(self.active_page.output_placeholder_for(lang), window, cx);
         });
 
         // Ağ & Güvenlik
-        set_ta(
-            &self.req_headers,
-            "Her satıra bir başlık yazın:\nAccept: application/json",
-            "One header per line:\nAccept: application/json",
-            window,
-            cx,
-        );
-        set_in(&self.ping_host, "Ör. 8.8.8.8", "e.g. 8.8.8.8", window, cx);
-        set_in(
-            &self.dl_output,
-            "./indirilenler/",
-            "./downloads/",
-            window,
-            cx,
-        );
-        set_in(
-            &self.dns_server,
-            "Varsayılan: sistem / 1.1.1.1",
-            "Default: system / 1.1.1.1",
-            window,
-            cx,
-        );
-        set_in(
-            &self.whois_server,
-            "Varsayılan: otomatik IANA",
-            "Default: auto IANA",
-            window,
-            cx,
-        );
-        set_in(
-            &self.lookup_code,
-            "404 veya 5432",
-            "404 or 5432",
-            window,
-            cx,
-        );
-        set_in(
-            &self.crypto_input,
-            "mesaj veya şifre",
-            "message or password",
-            window,
-            cx,
-        );
+        set_ta(&self.req_headers, "ph_req_headers", window, cx);
+        set_in(&self.ping_host, "ph_ping_host", window, cx);
+        set_in(&self.dl_output, "ph_dl_output", window, cx);
+        set_in(&self.dns_server, "ph_dns_server", window, cx);
+        set_in(&self.whois_server, "ph_whois_server", window, cx);
+        set_in(&self.lookup_code, "ph_lookup_code", window, cx);
+        set_in(&self.crypto_input, "ph_crypto_input", window, cx);
 
         // Dosya & Sistem
-        set_in(
-            &self.copy_source,
-            "Ör. src/main.rs",
-            "e.g. src/main.rs",
-            window,
-            cx,
-        );
-        set_in(
-            &self.copy_destination,
-            "Ör. ./backup",
-            "e.g. ./backup",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.hash_text,
-            "Hash alınacak metin...",
-            "Text to hash...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.hash_expected,
-            "Beklenen hash (opsiyonel)",
-            "Expected hash (optional)",
-            window,
-            cx,
-        );
-        set_in(&self.search_name, "Ör. .rs", "e.g. .rs", window, cx);
-        set_in(
-            &self.search_content,
-            "Ör. run_copy",
-            "e.g. run_copy",
-            window,
-            cx,
-        );
-        set_in(
-            &self.archive_source,
-            "src veya paket.zip",
-            "src or package.zip",
-            window,
-            cx,
-        );
-        set_in(
-            &self.archive_dest,
-            "paket.zip veya ./cikti",
-            "package.zip or ./output",
-            window,
-            cx,
-        );
-        set_in(
-            &self.rename_dir,
-            "Hedef klasör",
-            "Target folder",
-            window,
-            cx,
-        );
-        set_in(&self.rename_find, "Aranacak", "Find", window, cx);
-        set_in(&self.rename_replace, "Yerine", "Replace with", window, cx);
-        set_in(
-            &self.split_source,
-            "dosya.bin veya dosya.bin.part001",
-            "file.bin or file.bin.part001",
-            window,
-            cx,
-        );
-        set_in(
-            &self.split_dest,
-            "./parcalar veya birlesik.bin",
-            "./parts or merged.bin",
-            window,
-            cx,
-        );
-        set_in(
-            &self.ps_filter,
-            "Süreç adı...",
-            "Process name...",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.clip_text,
-            "Panoya yazılacak metin...",
-            "Text to copy to clipboard...",
-            window,
-            cx,
-        );
+        set_in(&self.copy_source, "ph_copy_source", window, cx);
+        set_in(&self.copy_destination, "ph_copy_destination", window, cx);
+        set_ta(&self.hash_text, "ph_hash_text", window, cx);
+        set_in(&self.hash_expected, "ph_hash_expected", window, cx);
+        set_in(&self.search_name, "ph_search_name", window, cx);
+        set_in(&self.search_content, "ph_search_content", window, cx);
+        set_in(&self.archive_source, "ph_archive_source", window, cx);
+        set_in(&self.archive_dest, "ph_archive_dest", window, cx);
+        set_in(&self.rename_dir, "ph_rename_dir", window, cx);
+        set_in(&self.rename_find, "ph_rename_find", window, cx);
+        set_in(&self.rename_replace, "ph_rename_replace", window, cx);
+        set_in(&self.split_source, "ph_split_source", window, cx);
+        set_in(&self.split_dest, "ph_split_dest", window, cx);
+        set_in(&self.ps_filter, "ph_ps_filter", window, cx);
+        set_ta(&self.clip_text, "ph_clip_text", window, cx);
 
         // Geliştirici Araçları
-        set_ta(
-            &self.encode_input,
-            "Kodlanacak veya çözülecek metin...",
-            "Text to encode or decode...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.time_input,
-            "1700000000 veya 2026-12-22 15:30:00",
-            "1700000000 or 2026-12-22 15:30:00",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.diff_left_text,
-            "İlk metin...",
-            "First text...",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.diff_right_text,
-            "İkinci metin...",
-            "Second text...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.qr_svg_path,
-            "Opsiyonel: ./qr.svg",
-            "Optional: ./qr.svg",
-            window,
-            cx,
-        );
-        set_in(
-            &self.chmod_input,
-            "755 veya rwxr-xr-x",
-            "755 or rwxr-xr-x",
-            window,
-            cx,
-        );
-        set_in(
-            &self.cert_file,
-            "cert.pem veya cert.crt",
-            "cert.pem or cert.crt",
-            window,
-            cx,
-        );
+        set_ta(&self.encode_input, "ph_encode_input", window, cx);
+        set_in(&self.time_input, "ph_time_input", window, cx);
+        set_ta(&self.diff_left_text, "ph_diff_left_text", window, cx);
+        set_ta(&self.diff_right_text, "ph_diff_right_text", window, cx);
+        set_in(&self.qr_svg_path, "ph_qr_svg_path", window, cx);
+        set_in(&self.chmod_input, "ph_chmod_input", window, cx);
+        set_in(&self.cert_file, "ph_cert_file", window, cx);
 
         // Vektör DB (Qdrant) & RAG
-        set_in(
-            &self.vec_qdrant_key,
-            "Opsiyonel (Cloud)",
-            "Optional (Cloud)",
-            window,
-            cx,
-        );
-        set_in(
-            &self.vec_collection,
-            "ornek_koleksiyon",
-            "sample_collection",
-            window,
-            cx,
-        );
-        set_in(&self.vec_embed_key, "Opsiyonel", "Optional", window, cx);
-        set_in(&self.vec_chat_key, "Opsiyonel", "Optional", window, cx);
-        set_in(
-            &self.vec_ingest_dir,
-            "İndekslenecek klasör yolu...",
-            "Folder path to index...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.vec_ids,
-            "1,2 veya uuid (ingest için kaynak adı)",
-            "1,2 or uuid (source name for ingest)",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.vec_input,
-            "Metin, [0.1, 0.2] vektör veya JSON/JSONL noktaları...",
-            "Text, [0.1, 0.2] vector, or JSON/JSONL points...",
-            window,
-            cx,
-        );
-        set_ta(
-            &self.vec_question,
-            "Yüklediğiniz kaynaklar hakkında sorunuzu yazın...",
-            "Ask a question about your indexed sources...",
-            window,
-            cx,
-        );
-        set_in(
-            &self.pp_kill_pid,
-            "Opsiyonel PID",
-            "Optional PID",
-            window,
-            cx,
-        );
+        set_in(&self.vec_qdrant_key, "ph_vec_qdrant_key", window, cx);
+        set_in(&self.vec_collection, "ph_vec_collection", window, cx);
+        set_in(&self.vec_embed_key, "ph_vec_embed_key", window, cx);
+        set_in(&self.vec_chat_key, "ph_vec_embed_key", window, cx);
+        set_in(&self.vec_ingest_dir, "ph_vec_ingest_dir", window, cx);
+        set_in(&self.vec_ids, "ph_vec_ids", window, cx);
+        set_ta(&self.vec_input, "ph_vec_input", window, cx);
+        set_ta(&self.vec_question, "ph_vec_question", window, cx);
+        set_in(&self.pp_kill_pid, "ph_pp_kill_pid", window, cx);
     }
 }

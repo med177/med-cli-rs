@@ -114,6 +114,7 @@ impl AppShell {
                     crate::theme::sync_initial_theme(window, cx)
                 };
                 let lang = Lang::from_code(&startup_data.saved.language);
+                crate::locales::set_active_lang(lang);
                 crate::tray::set_tray_language(lang);
 
                 this.dark_mode = dark_mode;
@@ -420,7 +421,6 @@ impl AppShell {
     fn render_classic_menu_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 
-        let lang = self.lang;
         let is_editor = self.mode == ShellMode::Editor;
         let shell = cx.entity().clone();
         let editor_opt = self.editor.clone();
@@ -453,11 +453,11 @@ impl AppShell {
             .cursor_pointer()
             .ghost()
             .xsmall()
-            .label(lang.pick("Dosya", "File"))
+            .label(crate::locales::tr("file"))
             .dropdown_menu(move |mut menu, _window, _cx| {
                 let s_open = shell_file.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(lang.pick("Klasör Aç...", "Open Folder..."))
+                    PopupMenuItem::new(crate::locales::tr("open_folder_2"))
                         .icon(IconName::FolderOpen)
                         .on_click(move |_, window, cx| {
                             s_open.update(cx, |this, cx| {
@@ -481,7 +481,7 @@ impl AppShell {
 
                     menu = menu
                         .item(
-                            PopupMenuItem::new(lang.pick("Yeni Dosya", "New File"))
+                            PopupMenuItem::new(crate::locales::tr("new_file"))
                                 .icon(IconName::FilePlus)
                                 .disabled(!has_root)
                                 .on_click(move |_, window, cx| {
@@ -493,7 +493,7 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(lang.pick("Yeni Klasör", "New Folder"))
+                            PopupMenuItem::new(crate::locales::tr("new_folder_2"))
                                 .icon(IconName::FolderPlus)
                                 .disabled(!has_root)
                                 .on_click(move |_, window, cx| {
@@ -505,7 +505,7 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(lang.pick("Ağacı Yenile", "Refresh Explorer"))
+                            PopupMenuItem::new(crate::locales::tr("refresh_explorer"))
                                 .icon(IconName::RefreshCw)
                                 .disabled(!has_root)
                                 .on_click(move |_, _, cx| {
@@ -516,7 +516,7 @@ impl AppShell {
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(lang.pick("Kaydet (Ctrl+S)", "Save (Ctrl+S)"))
+                            PopupMenuItem::new(crate::locales::tr("save_ctrlplus_s"))
                                 .icon(IconName::Save)
                                 .disabled(!has_tab)
                                 .on_click(move |_, _, cx| {
@@ -526,31 +526,24 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick(
-                                    "Tümünü Kaydet (Ctrl+Shift+S)",
-                                    "Save All (Ctrl+Shift+S)",
-                                ),
-                            )
-                            .disabled(!has_tab)
-                            .on_click(move |_, _, cx| {
-                                ed_save_all.update(cx, |e, cx| {
-                                    e.save_all_tabs(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("save_all_ctrlplus_shiftplus_s"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, _, cx| {
+                                    ed_save_all.update(cx, |e, cx| {
+                                        e.save_all_tabs(cx);
+                                    });
+                                }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Sekmeyi Kapat (Ctrl+W)", "Close Tab (Ctrl+W)"),
-                            )
-                            .disabled(!has_tab)
-                            .on_click(move |_, _, cx| {
-                                ed_close.update(cx, |e, cx| {
-                                    if let Some(idx) = e.active_tab {
-                                        e.request_close_tab(idx, cx);
-                                    }
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("close_tab_ctrlplus_w"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, _, cx| {
+                                    ed_close.update(cx, |e, cx| {
+                                        if let Some(idx) = e.active_tab {
+                                            e.request_close_tab(idx, cx);
+                                        }
+                                    });
+                                }),
                         );
                 }
 
@@ -564,14 +557,18 @@ impl AppShell {
                             .unwrap_or_else(|| dir_str.clone());
                         let s_rec = shell_file.clone();
                         menu = menu.item(
-                            PopupMenuItem::new(format!("{}: {}", lang.pick("Aç", "Open"), short))
-                                .icon(IconName::Folder)
-                                .on_click(move |_, window, cx| {
-                                    let p = path.clone();
-                                    s_rec.update(cx, |this, cx| {
-                                        this.open_editor(Some(p), window, cx);
-                                    });
-                                }),
+                            PopupMenuItem::new(format!(
+                                "{}: {}",
+                                crate::locales::tr("action_open"),
+                                short
+                            ))
+                            .icon(IconName::Folder)
+                            .on_click(move |_, window, cx| {
+                                let p = path.clone();
+                                s_rec.update(cx, |this, cx| {
+                                    this.open_editor(Some(p), window, cx);
+                                });
+                            }),
                         );
                     }
                 }
@@ -594,45 +591,39 @@ impl AppShell {
                     .cursor_pointer()
                     .ghost()
                     .xsmall()
-                    .label(lang.pick("Düzen", "Edit"))
+                    .label(crate::locales::tr("edit"))
                     .dropdown_menu(move |menu, _, _| {
                         let ed_fmt = ed_edit.clone();
                         let ed_goto = ed_edit.clone();
                         let ed_enc = ed_edit.clone();
                         menu.item(
-                            PopupMenuItem::new(
-                                lang.pick("Formatla (Alt+Shift+F)", "Format (Alt+Shift+F)"),
-                            )
-                            .icon(IconName::Sparkles)
-                            .disabled(!has_tab)
-                            .on_click(move |_, window, cx| {
-                                ed_fmt.update(cx, |e, cx| {
-                                    e.format_active_tab(window, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("format_altplus_shiftplus_f"))
+                                .icon(IconName::Sparkles)
+                                .disabled(!has_tab)
+                                .on_click(move |_, window, cx| {
+                                    ed_fmt.update(cx, |e, cx| {
+                                        e.format_active_tab(window, cx);
+                                    });
+                                }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Satıra Git (Ctrl+G)", "Go to Line (Ctrl+G)"),
-                            )
-                            .disabled(!has_tab)
-                            .on_click(move |_, window, cx| {
-                                ed_goto.update(cx, |e, cx| {
-                                    e.open_go_to_line_modal(window, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("go_to_line_ctrlplus_g_2"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, window, cx| {
+                                    ed_goto.update(cx, |e, cx| {
+                                        e.open_go_to_line_modal(window, cx);
+                                    });
+                                }),
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Kodlama ve Satır Sonu...", "Encoding & Line Endings..."),
-                            )
-                            .disabled(!has_tab)
-                            .on_click(move |_, _, cx| {
-                                ed_enc.update(cx, |e, cx| {
-                                    e.open_encoding_modal(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("encoding_and_line_endings_2"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, _, cx| {
+                                    ed_enc.update(cx, |e, cx| {
+                                        e.open_encoding_modal(cx);
+                                    });
+                                }),
                         )
                     });
 
@@ -643,7 +634,7 @@ impl AppShell {
                     .cursor_pointer()
                     .ghost()
                     .xsmall()
-                    .label(lang.pick("Görünüm", "View"))
+                    .label(crate::locales::tr("view_2"))
                     .dropdown_menu(move |menu, _, _| {
                         let ed_wrap = ed_view.clone();
                         let ed_ln = ed_view.clone();
@@ -654,23 +645,15 @@ impl AppShell {
                         let ed_icon_install = ed_view.clone();
                         let ed_icon_reload = ed_view.clone();
                         let icon_label = if icon_theme_installing {
-                            lang.pick(
-                                "Material Icon Theme indiriliyor...",
-                                "Downloading Material Icon Theme...",
-                            )
-                            .to_string()
+                            crate::locales::tr("downloading_material_icon_theme").to_string()
                         } else if let Some(name) = &icon_name_for_menu {
-                            format!("{}: {}", lang.pick("Dosya İkonları", "File Icons"), name)
+                            format!("{}: {}", crate::locales::tr("file_icons"), name)
                         } else {
-                            lang.pick(
-                                "Material Icon Theme İndir ve Kur",
-                                "Install Material Icon Theme",
-                            )
-                            .to_string()
+                            crate::locales::tr("install_material_icon_theme").to_string()
                         };
                         let has_icon_theme = icon_name_for_menu.is_some();
                         menu.item(
-                            PopupMenuItem::new(lang.pick("Satır Kaydırma (Sığdır)", "Word Wrap"))
+                            PopupMenuItem::new(crate::locales::tr("word_wrap"))
                                 .checked(word_wrap)
                                 .on_click(move |_, window, cx| {
                                     ed_wrap.update(cx, |e, cx| {
@@ -679,7 +662,7 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(lang.pick("Satır Numaraları", "Line Numbers"))
+                            PopupMenuItem::new(crate::locales::tr("line_numbers"))
                                 .checked(show_ln)
                                 .on_click(move |_, window, cx| {
                                     ed_ln.update(cx, |e, cx| {
@@ -689,34 +672,30 @@ impl AppShell {
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Yakınlaştır (Ctrl+=)", "Zoom In (Ctrl+=)"),
-                            )
-                            .on_click(move |_, _, cx| {
-                                ed_zin.update(cx, |e, cx| {
-                                    e.adjust_font_size(1.0, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("zoom_in_ctrlplus")).on_click(
+                                move |_, _, cx| {
+                                    ed_zin.update(cx, |e, cx| {
+                                        e.adjust_font_size(1.0, cx);
+                                    });
+                                },
+                            ),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Uzaklaştır (Ctrl+-)", "Zoom Out (Ctrl+-)"),
-                            )
-                            .on_click(move |_, _, cx| {
-                                ed_zout.update(cx, |e, cx| {
-                                    e.adjust_font_size(-1.0, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("zoom_out_ctrlplus")).on_click(
+                                move |_, _, cx| {
+                                    ed_zout.update(cx, |e, cx| {
+                                        e.adjust_font_size(-1.0, cx);
+                                    });
+                                },
+                            ),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Boyutu Sıfırla (Ctrl+0)", "Reset Zoom (Ctrl+0)"),
-                            )
-                            .on_click(move |_, _, cx| {
-                                ed_zrst.update(cx, |e, cx| {
-                                    e.reset_font_size(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("reset_zoom_ctrlplus_0"))
+                                .on_click(move |_, _, cx| {
+                                    ed_zrst.update(cx, |e, cx| {
+                                        e.reset_font_size(cx);
+                                    });
+                                }),
                         )
                         .separator()
                         .item(
@@ -734,29 +713,25 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("İkon Temasını Yenile", "Reload Icon Theme"),
-                            )
-                            .icon(IconName::RefreshCw)
-                            .disabled(icon_theme_installing)
-                            .on_click(move |_, _, cx| {
-                                ed_icon_reload.update(cx, |e, cx| {
-                                    e.reload_icon_theme(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("reload_icon_theme"))
+                                .icon(IconName::RefreshCw)
+                                .disabled(icon_theme_installing)
+                                .on_click(move |_, _, cx| {
+                                    ed_icon_reload.update(cx, |e, cx| {
+                                        e.reload_icon_theme(cx);
+                                    });
+                                }),
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Terminal Paneli (Ctrl+`)", "Terminal Panel (Ctrl+`)"),
-                            )
-                            .icon(IconName::SquareTerminal)
-                            .checked(term_open)
-                            .on_click(move |_, window, cx| {
-                                ed_term.update(cx, |e, cx| {
-                                    e.toggle_terminal(window, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("terminal_panel_ctrlplus_tick"))
+                                .icon(IconName::SquareTerminal)
+                                .checked(term_open)
+                                .on_click(move |_, window, cx| {
+                                    ed_term.update(cx, |e, cx| {
+                                        e.toggle_terminal(window, cx);
+                                    });
+                                }),
                         )
                     });
 
@@ -766,7 +741,7 @@ impl AppShell {
                     .cursor_pointer()
                     .ghost()
                     .xsmall()
-                    .label(lang.pick("Çalıştır", "Run"))
+                    .label(crate::locales::tr("run"))
                     .dropdown_menu(move |menu, _, _| {
                         let ed_r = ed_run_m.clone();
                         let ed_b = ed_run_m.clone();
@@ -774,7 +749,7 @@ impl AppShell {
                         let ed_cfg = ed_run_m.clone();
                         let ed_ext = ed_run_m.clone();
                         menu.item(
-                            PopupMenuItem::new(lang.pick("Çalıştır (F5)", "Run (F5)"))
+                            PopupMenuItem::new(crate::locales::tr("run_f5"))
                                 .disabled(!has_root)
                                 .on_click(move |_, window, cx| {
                                     ed_r.update(cx, |e, cx| {
@@ -784,15 +759,18 @@ impl AppShell {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Build (Ctrl+Shift+B)", "Build (Ctrl+Shift+B)"),
-                            )
-                            .disabled(!has_root)
-                            .on_click(move |_, window, cx| {
-                                ed_b.update(cx, |e, cx| {
-                                    e.run_launch_config(None, zez::LaunchAction::Build, window, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("build_ctrlplus_shiftplus_b"))
+                                .disabled(!has_root)
+                                .on_click(move |_, window, cx| {
+                                    ed_b.update(cx, |e, cx| {
+                                        e.run_launch_config(
+                                            None,
+                                            zez::LaunchAction::Build,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }),
                         )
                         .item(PopupMenuItem::new("Test").disabled(!has_root).on_click(
                             move |_, window, cx| {
@@ -803,26 +781,21 @@ impl AppShell {
                         ))
                         .separator()
                         .item(
-                            PopupMenuItem::new(lang.pick(
-                                "Çalıştırma Seçeneği... (launch.json)",
-                                "Run Configuration... (launch.json)",
-                            ))
-                            .disabled(!has_root)
-                            .on_click(move |_, _, cx| {
-                                ed_cfg.update(cx, |e, cx| {
-                                    e.open_launch_modal(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("run_configuration_launch_json"))
+                                .disabled(!has_root)
+                                .on_click(move |_, _, cx| {
+                                    ed_cfg.update(cx, |e, cx| {
+                                        e.open_launch_modal(cx);
+                                    });
+                                }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                lang.pick("Dış Terminalde Aç", "Open External Terminal"),
-                            )
-                            .on_click(move |_, window, cx| {
-                                ed_ext.update(cx, |e, cx| {
-                                    e.launch_external_terminal(window, cx);
-                                });
-                            }),
+                            PopupMenuItem::new(crate::locales::tr("open_external_terminal"))
+                                .on_click(move |_, window, cx| {
+                                    ed_ext.update(cx, |e, cx| {
+                                        e.launch_external_terminal(window, cx);
+                                    });
+                                }),
                         )
                     });
 
@@ -873,7 +846,7 @@ impl AppShell {
                                     .when(mode != ShellMode::Launcher, |b| b.ghost())
                                     .xsmall()
                                     .icon(IconName::House)
-                                    .label(lang.pick("Ana Ekran", "Home"))
+                                    .label(crate::locales::tr("home"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sync_from_toolkit(cx);
                                         this.mode = ShellMode::Launcher;
@@ -887,7 +860,7 @@ impl AppShell {
                                     .when(mode != ShellMode::Toolkit, |b| b.ghost())
                                     .xsmall()
                                     .icon(IconName::LayoutGrid)
-                                    .label(lang.pick("Araç Kutusu", "Toolkit"))
+                                    .label(crate::locales::tr("toolkit"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_toolkit(window, cx);
                                     })),
@@ -899,7 +872,7 @@ impl AppShell {
                                     .when(mode != ShellMode::Editor, |b| b.ghost())
                                     .xsmall()
                                     .icon(IconName::Code)
-                                    .label(lang.pick("Kod Editörü", "Code Editor"))
+                                    .label(crate::locales::tr("code_editor"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.sync_from_toolkit(cx);
                                         this.open_editor(None, window, cx);
@@ -921,6 +894,7 @@ impl AppShell {
                             .label(lang.badge())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.lang = this.lang.toggle();
+                                crate::locales::set_active_lang(this.lang);
                                 crate::tray::set_tray_language(this.lang);
                                 this.sync_children_prefs(window, cx);
                                 this.persist_shell_config(cx);
@@ -959,7 +933,6 @@ impl AppShell {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
         let card_bg = cx.theme().popover;
-        let lang = self.lang;
 
         let recent_section =
             if self.recent_editor_dirs.is_empty() {
@@ -977,10 +950,7 @@ impl AppShell {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(muted)
-                                .child(lang.pick(
-                                    "SON AÇILAN KLASÖRLER (EDİTÖR)",
-                                    "RECENT FOLDERS (EDITOR)",
-                                )),
+                                .child(crate::locales::tr("recent_folders_editor")),
                         )
                         .child(div().flex().flex_wrap().gap_1p5().children(
                             self.recent_editor_dirs.iter().take(6).enumerate().map(
@@ -1038,16 +1008,10 @@ impl AppShell {
                                         div()
                                             .text_2xl()
                                             .font_weight(FontWeight::BOLD)
-                                            .child(lang.pick(
-                                                "Nasıl başlamak istersiniz?",
-                                                "How would you like to start?",
-                                            )),
+                                            .child(crate::locales::tr("how_would_you_like_to_start")),
                                     )
                                     .child(
-                                        div().text_sm().text_color(muted).child(lang.pick(
-                                            "Çalışma alanınızı seçin. İstediğiniz zaman üst çubuktan diğer moda geçebilirsiniz.",
-                                            "Choose your workspace. You can switch between modes anytime from the top bar.",
-                                        )),
+                                        div().text_sm().text_color(muted).child(crate::locales::tr("choose_your_workspace_you_can_switch_between")),
                                     ),
                             )
                             .child(
@@ -1087,20 +1051,14 @@ impl AppShell {
                                                                 div()
                                                                     .text_lg()
                                                                     .font_weight(FontWeight::BOLD)
-                                                                    .child(lang.pick(
-                                                                        "Araç Kutusu",
-                                                                        "Toolkit",
-                                                                    )),
+                                                                    .child(crate::locales::tr("toolkit")),
                                                             ),
                                                     )
                                                     .child(
                                                         div()
                                                             .text_sm()
                                                             .text_color(muted)
-                                                            .child(lang.pick(
-                                                                "Ağ, güvenlik, dosya, geliştirici ve yerel RAG olmak üzere 87 yerleşik araç. Ağaç menü, komut paleti ve kayıtlı ön ayarlar.",
-                                                                "87 built-in tools across network, security, files, dev utilities, and local RAG. Tree sidebar, command palette, and presets.",
-                                                            )),
+                                                            .child(crate::locales::tr("k_87_built_in_tools_across_network_security")),
                                                     ),
                                             )
                                             .child(
@@ -1108,10 +1066,7 @@ impl AppShell {
                                                     .cursor_pointer()
                                                     .primary()
                                                     .w_full()
-                                                    .label(lang.pick(
-                                                        "Araç Kutusunu Aç",
-                                                        "Open Toolkit",
-                                                    ))
+                                                    .label(crate::locales::tr("open_toolkit"))
                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                         this.open_toolkit(window, cx);
                                                     })),
@@ -1148,20 +1103,14 @@ impl AppShell {
                                                                 div()
                                                                     .text_lg()
                                                                     .font_weight(FontWeight::BOLD)
-                                                                    .child(lang.pick(
-                                                                        "Kod Editörü",
-                                                                        "Code Editor",
-                                                                    )),
+                                                                    .child(crate::locales::tr("code_editor")),
                                                             ),
                                                     )
                                                     .child(
                                                         div()
                                                             .text_sm()
                                                             .text_color(muted)
-                                                            .child(lang.pick(
-                                                                "Dizin ağacı, çoklu sekme ve tree-sitter sözdizimi renklendirme ile sade dosya görüntüleme, düzenleme, kaydetme ve silme.",
-                                                                "Clean file browsing, editing, saving, and deleting with folder tree, multi-tab view, and tree-sitter syntax highlighting.",
-                                                            )),
+                                                            .child(crate::locales::tr("clean_file_browsing_editing_saving_and_deleting")),
                                                     ),
                                             )
                                             .child(
@@ -1173,10 +1122,7 @@ impl AppShell {
                                                             .cursor_pointer()
                                                             .primary()
                                                             .flex_1()
-                                                            .label(lang.pick(
-                                                                "Editörü Aç",
-                                                                "Open Editor",
-                                                            ))
+                                                            .label(crate::locales::tr("open_editor"))
                                                             .on_click(cx.listener(
                                                                 |this, _, window, cx| {
                                                                     this.open_editor(
@@ -1190,7 +1136,7 @@ impl AppShell {
                                                             .cursor_pointer()
                                                             .outline()
                                                             .icon(IconName::FolderOpen)
-                                                            .label(lang.pick("Klasör", "Folder"))
+                                                            .label(crate::locales::tr("folder"))
                                                             .on_click(cx.listener(
                                                                 |this, _, window, cx| {
                                                                     this.open_editor(

@@ -130,20 +130,17 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tree_filter = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(lang.pick("Dosya ara...", "Search files..."))
-        });
+        let tree_filter = cx
+            .new(|cx| InputState::new(window, cx).placeholder(crate::locales::tr("search_files")));
         let modal_input = cx.new(|cx| InputState::new(window, cx));
         let terminal_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(lang.pick(
-                "Komut yazıp Enter'a basın (ör. git status, cargo check)...",
-                "Type a command and press Enter (e.g. git status, cargo check)...",
+            InputState::new(window, cx).placeholder(crate::locales::tr(
+                "type_a_command_and_press_enter_e_g_git_status",
             ))
         });
         let terminal_output_state = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder(lang.pick(
-                "Aktif proje dizininde komut çalıştırmak için aşağıya yazıp Enter'a basın (ör. git status, cargo check, npm run dev).",
-                "Type a command below and press Enter to run it in the current project folder (e.g. git status, cargo check, npm run dev).",
+            TextareaState::new(window, cx).placeholder(crate::locales::tr(
+                "type_a_command_below_and_press_enter_to_run_it",
             ))
         });
 
@@ -231,24 +228,16 @@ impl CodeEditorView {
         view
     }
 
-    pub(crate) fn t(&self, tr: &'static str, en: &'static str) -> &'static str {
-        self.lang.pick(tr, en)
-    }
-
     pub(crate) fn reload_icon_theme(&mut self, cx: &mut Context<Self>) {
         self.icon_theme = zez::discover_vscode_icon_theme();
         let msg = if let Some(theme) = &self.icon_theme {
             format!(
                 "{}: {}",
-                self.t("İkon teması yüklendi", "Icon theme loaded"),
+                crate::locales::tr("icon_theme_loaded"),
                 theme.theme_name
             )
         } else {
-            self.t(
-                "Kurulu VS Code ikon teması bulunamadı. Görünüm menüsünden indirebilirsiniz.",
-                "No installed VS Code icon theme found. You can download it from the View menu.",
-            )
-            .to_string()
+            crate::locales::tr("no_installed_vs_code_icon_theme_found_you_can").to_string()
         };
         self.status_msg = Some((self.icon_theme.is_none(), msg.into()));
         cx.notify();
@@ -261,11 +250,7 @@ impl CodeEditorView {
         self.icon_theme_installing = true;
         self.status_msg = Some((
             false,
-            self.t(
-                "Material Icon Theme indiriliyor ve kuruluyor...",
-                "Downloading and installing Material Icon Theme...",
-            )
-            .into(),
+            crate::locales::tr("downloading_and_installing_material_icon_theme").into(),
         ));
         cx.notify();
 
@@ -282,12 +267,8 @@ impl CodeEditorView {
                         this.icon_theme = Some(theme);
                         this.status_msg = Some((
                             false,
-                            format!(
-                                "{}: {}",
-                                this.t("İkon teması kuruldu", "Icon theme installed"),
-                                name
-                            )
-                            .into(),
+                            format!("{}: {}", crate::locales::tr("icon_theme_installed"), name)
+                                .into(),
                         ));
                     }
                     Err(err) => {
@@ -295,7 +276,7 @@ impl CodeEditorView {
                             true,
                             format!(
                                 "{}: {}",
-                                this.t("İkon teması kurulum hatası", "Icon theme install failed"),
+                                crate::locales::tr("icon_theme_install_failed"),
                                 err
                             )
                             .into(),
@@ -332,7 +313,7 @@ impl CodeEditorView {
     ) {
         self.dark_mode = dark_mode;
         self.lang = lang;
-        let placeholder = lang.pick("Dosya ara...", "Search files...");
+        let placeholder = crate::locales::tr("search_files");
         self.tree_filter.update(cx, |s, cx| {
             s.set_placeholder(placeholder, window, cx);
         });
@@ -346,7 +327,7 @@ impl CodeEditorView {
             .root_dir
             .as_ref()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| self.t("Klasör Seçilmedi", "No Folder Opened").to_string());
+            .unwrap_or_else(|| crate::locales::tr("no_folder_opened").to_string());
         let dirty_count = self.tabs.iter().filter(|t| t.dirty).count();
 
         div()
@@ -399,7 +380,7 @@ impl CodeEditorView {
                                 .primary()
                                 .small()
                                 .icon(IconName::Save)
-                                .label(self.t("Kaydet", "Save"))
+                                .label(crate::locales::tr("save"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.save_active_tab(cx);
                                 })),
@@ -410,7 +391,11 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .outline()
                                     .small()
-                                    .label(format!("{} ({})", self.t("Tümü", "All"), dirty_count))
+                                    .label(format!(
+                                        "{} ({})",
+                                        crate::locales::tr("all"),
+                                        dirty_count
+                                    ))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.save_all_tabs(cx);
                                     })),
@@ -422,7 +407,7 @@ impl CodeEditorView {
                             .launch_configs
                             .get(self.selected_launch_idx)
                             .map(|c| c.name.clone())
-                            .unwrap_or_else(|| self.t("Yapılandırma", "Config").to_string());
+                            .unwrap_or_else(|| crate::locales::tr("config").to_string());
                         let action_tag = match self.selected_launch_action {
                             zez::LaunchAction::Run => "Run",
                             zez::LaunchAction::Build => "Build",
@@ -438,9 +423,9 @@ impl CodeEditorView {
                             format!("{} ({}) ▾", active_cfg_name, action_tag)
                         };
                         let run_label = match self.selected_launch_action {
-                            zez::LaunchAction::Run => self.t("▶ Çalıştır", "▶ Run"),
-                            zez::LaunchAction::Build => self.t("▶ Build", "▶ Build"),
-                            zez::LaunchAction::Test => self.t("▶ Test", "▶ Test"),
+                            zez::LaunchAction::Run => crate::locales::tr("run_3"),
+                            zez::LaunchAction::Build => crate::locales::tr("build"),
+                            zez::LaunchAction::Test => crate::locales::tr("test_2"),
                         };
                         el.child(
                             Button::new("ed-launch-picker")
@@ -471,7 +456,7 @@ impl CodeEditorView {
                             .when(!self.terminal_open, |b| b.outline())
                             .small()
                             .icon(IconName::SquareTerminal)
-                            .label(self.t("Terminal", "Terminal"))
+                            .label(crate::locales::tr("terminal_2"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_terminal(window, cx);
                             })),
@@ -582,7 +567,6 @@ impl CodeEditorView {
                     .overflow_hidden()
                     .child({
                         let state_for_menu = tab.state.clone();
-                        let lang = self.lang;
                         let is_dirty = tab.dirty;
                         Editor::new(&tab.state)
                             .bordered(false)
@@ -598,55 +582,55 @@ impl CodeEditorView {
                                 let editable = enabled && !caps.is_readonly();
                                 let copyable = caps.is_copyable();
                                 menu.menu_with_disabled(
-                                    lang.pick("Geri Al (Ctrl+Z)", "Undo (Ctrl+Z)"),
+                                    crate::locales::tr("undo_ctrlplus_z"),
                                     !editable,
                                     Box::new(EdUndo),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Yinele (Ctrl+Y)", "Redo (Ctrl+Y)"),
+                                    crate::locales::tr("redo_ctrlplus_y"),
                                     !editable,
                                     Box::new(EdRedo),
                                 )
                                 .separator()
                                 .menu_with_disabled(
-                                    lang.pick("Kes (Ctrl+X)", "Cut (Ctrl+X)"),
+                                    crate::locales::tr("cut_ctrlplus_x"),
                                     !(editable && copyable),
                                     Box::new(EdCut),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Kopyala (Ctrl+C)", "Copy (Ctrl+C)"),
+                                    crate::locales::tr("copy_ctrlplus_c"),
                                     !copyable,
                                     Box::new(EdCopy),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Yapıştır (Ctrl+V)", "Paste (Ctrl+V)"),
+                                    crate::locales::tr("paste_ctrlplus_v"),
                                     !editable,
                                     Box::new(EdPaste),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Tümünü Seç (Ctrl+A)", "Select All (Ctrl+A)"),
+                                    crate::locales::tr("select_all_ctrlplus_a"),
                                     !enabled,
                                     Box::new(EdSelectAll),
                                 )
                                 .separator()
                                 .menu_with_disabled(
-                                    lang.pick("Bul... (Ctrl+F)", "Find... (Ctrl+F)"),
+                                    crate::locales::tr("find_ctrlplus_f"),
                                     !enabled,
                                     Box::new(EdSearch),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Satıra Git... (Ctrl+G)", "Go to Line... (Ctrl+G)"),
+                                    crate::locales::tr("go_to_line_ctrlplus_g"),
                                     !enabled,
                                     Box::new(GoToEditorLine),
                                 )
                                 .menu_with_disabled(
-                                    lang.pick("Formatla (Alt+Shift+F)", "Format (Alt+Shift+F)"),
+                                    crate::locales::tr("format_altplus_shiftplus_f"),
                                     !editable,
                                     Box::new(FormatEditorFile),
                                 )
                                 .separator()
                                 .menu_with_disabled(
-                                    lang.pick("Kaydet (Ctrl+S)", "Save (Ctrl+S)"),
+                                    crate::locales::tr("save_ctrlplus_s"),
                                     !(editable && is_dirty),
                                     Box::new(SaveEditorFile),
                                 )
@@ -671,24 +655,18 @@ impl CodeEditorView {
                 div()
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t("Açık dosya yok", "No open file")),
+                    .child(crate::locales::tr("no_open_file")),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(self.t(
-                        "Ctrl+S Kaydet • Ctrl+Shift+S Tümü • Ctrl+W Kapat • Ctrl+F Bul • Ctrl+G Satıra Git • Alt+Shift+F Formatla",
-                        "Ctrl+S Save • Ctrl+Shift+S Save All • Ctrl+W Close • Ctrl+F Find • Ctrl+G Go to Line • Alt+Shift+F Format",
-                    )),
-            )
+            .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                "ctrlplus_s_save_ctrlplus_shiftplus_s_save_all",
+            )))
             .child(
                 Button::new("ed-empty-open-folder")
                     .cursor_pointer()
                     .primary()
                     .small()
                     .icon(IconName::FolderOpen)
-                    .label(self.t("Klasör Aç", "Open Folder"))
+                    .label(crate::locales::tr("open_folder"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.prompt_open_folder(window, cx);
                     })),
@@ -720,7 +698,7 @@ impl CodeEditorView {
             div()
                 .text_xs()
                 .text_color(muted)
-                .child(self.t("Hazır", "Ready"))
+                .child(crate::locales::tr("ready"))
         };
 
         let right_controls: AnyElement =
@@ -744,9 +722,9 @@ impl CodeEditorView {
                             .xsmall()
                             .label(format!(
                                 "{}: {}, {}: {}",
-                                self.t("Satır", "Ln"),
+                                crate::locales::tr("ln"),
                                 line,
-                                self.t("Sütun", "Col"),
+                                crate::locales::tr("col"),
                                 col
                             ))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -759,7 +737,7 @@ impl CodeEditorView {
                             .when(self.word_wrap, |b| b.primary())
                             .when(!self.word_wrap, |b| b.ghost())
                             .xsmall()
-                            .label(self.t("Sığdır", "Wrap"))
+                            .label(crate::locales::tr("wrap"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_word_wrap(window, cx);
                             })),
@@ -837,7 +815,7 @@ impl CodeEditorView {
                             .when(self.terminal_open, |b| b.primary())
                             .when(!self.terminal_open, |b| b.ghost())
                             .xsmall()
-                            .label(self.t("Terminal", "Terminal"))
+                            .label(crate::locales::tr("terminal_2"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_terminal(window, cx);
                             })),
@@ -854,7 +832,7 @@ impl CodeEditorView {
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child(self.t("UTF-8 • tree-sitter hazır", "UTF-8 • tree-sitter ready"))
+                    .child(crate::locales::tr("utf_8_tree_sitter_ready"))
                     .into_any_element()
             };
 
@@ -888,7 +866,7 @@ impl CodeEditorView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
-                        .child(self.t("Yeni Dosya Oluştur", "Create New File")),
+                        .child(crate::locales::tr("create_new_file")),
                 )
                 .child(
                     div()
@@ -908,7 +886,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("İptal", "Cancel"))
+                                .label(crate::locales::tr("cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -919,7 +897,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .primary()
                                 .small()
-                                .label(self.t("Oluştur", "Create"))
+                                .label(crate::locales::tr("create"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_modal(window, cx);
                                 })),
@@ -934,7 +912,7 @@ impl CodeEditorView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
-                        .child(self.t("Yeni Klasör Oluştur", "Create New Folder")),
+                        .child(crate::locales::tr("create_new_folder")),
                 )
                 .child(
                     div()
@@ -954,7 +932,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("İptal", "Cancel"))
+                                .label(crate::locales::tr("cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -965,7 +943,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .primary()
                                 .small()
-                                .label(self.t("Oluştur", "Create"))
+                                .label(crate::locales::tr("create"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_modal(window, cx);
                                 })),
@@ -980,11 +958,11 @@ impl CodeEditorView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
-                        .child(self.t("Yeniden Adlandır", "Rename")),
+                        .child(crate::locales::tr("rename")),
                 )
                 .child(div().text_xs().text_color(muted).child(format!(
                     "{}: {}",
-                    self.t("Mevcut", "Current"),
+                    crate::locales::tr("current"),
                     current_name
                 )))
                 .child(Input::new(&self.modal_input).small())
@@ -998,7 +976,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("İptal", "Cancel"))
+                                .label(crate::locales::tr("cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -1009,7 +987,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .primary()
                                 .small()
-                                .label(self.t("Kaydet", "Save"))
+                                .label(crate::locales::tr("save"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_modal(window, cx);
                                 })),
@@ -1024,12 +1002,12 @@ impl CodeEditorView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
-                        .child(self.t("Satıra Git (Ctrl+G)", "Go to Line (Ctrl+G)")),
+                        .child(crate::locales::tr("go_to_line_ctrlplus_g_2")),
                 )
                 .child(div().text_xs().text_color(muted).child(format!(
                     "1 – {} {}",
                     max_lines,
-                    self.t("arası bir satır numarası girin", "enter a line number")
+                    crate::locales::tr("enter_a_line_number")
                 )))
                 .child(Input::new(&self.modal_input).small())
                 .child(
@@ -1042,7 +1020,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("İptal", "Cancel"))
+                                .label(crate::locales::tr("cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -1053,7 +1031,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .primary()
                                 .small()
-                                .label(self.t("Git", "Go"))
+                                .label(crate::locales::tr("go"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_modal(window, cx);
                                 })),
@@ -1075,7 +1053,7 @@ impl CodeEditorView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .child(self.t("Kodlama ve Satır Sonu", "Encoding & Line Endings")),
+                            .child(crate::locales::tr("encoding_and_line_endings")),
                     )
                     .child(
                         div()
@@ -1087,7 +1065,7 @@ impl CodeEditorView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(muted)
-                                    .child(self.t("KARAKTER KODLAMASI", "CHARACTER ENCODING")),
+                                    .child(crate::locales::tr("character_encoding")),
                             )
                             .child(div().flex().flex_wrap().gap_1p5().children(
                                 EditorEncoding::ALL.iter().enumerate().map(|(i, &enc)| {
@@ -1115,7 +1093,7 @@ impl CodeEditorView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(muted)
-                                    .child(self.t("SATIR SONU (EOL)", "LINE ENDING (EOL)")),
+                                    .child(crate::locales::tr("line_ending_eol")),
                             )
                             .child(
                                 div()
@@ -1153,9 +1131,8 @@ impl CodeEditorView {
                                     ),
                             ),
                     )
-                    .child(div().text_xs().text_color(muted).child(self.t(
-                        "Değişiklikler dosyayı kaydettiğinizde (Ctrl+S) uygulanır.",
-                        "Changes are written to disk when you save (Ctrl+S).",
+                    .child(div().text_xs().text_color(muted).child(crate::locales::tr(
+                        "changes_are_written_to_disk_when_you_save",
                     )))
                     .child(
                         div().flex().justify_end().child(
@@ -1163,7 +1140,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("Kapat", "Close"))
+                                .label(crate::locales::tr("close"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -1182,18 +1159,15 @@ impl CodeEditorView {
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
                         .child(if *is_dir {
-                            self.t("Klasörü Sil", "Delete Folder")
+                            crate::locales::tr("delete_folder")
                         } else {
-                            self.t("Dosyayı Sil", "Delete File")
+                            crate::locales::tr("delete_file")
                         }),
                 )
                 .child(div().text_xs().text_color(muted).child(format!(
                     "'{}' {}",
                     name,
-                    self.t(
-                        "kalıcı olarak silinecek. Bu işlem geri alınamaz.",
-                        "will be permanently deleted. This action cannot be undone."
-                    )
+                    crate::locales::tr("will_be_permanently_deleted_this_action_cannot")
                 )))
                 .child(
                     div()
@@ -1205,7 +1179,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label(self.t("İptal", "Cancel"))
+                                .label(crate::locales::tr("cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -1216,7 +1190,7 @@ impl CodeEditorView {
                                 .cursor_pointer()
                                 .danger()
                                 .small()
-                                .label(self.t("Sil", "Delete"))
+                                .label(crate::locales::tr("delete"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_modal(window, cx);
                                 })),
@@ -1233,15 +1207,12 @@ impl CodeEditorView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .child(self.t("Kaydedilmemiş Değişiklikler", "Unsaved Changes")),
+                            .child(crate::locales::tr("unsaved_changes")),
                     )
                     .child(div().text_xs().text_color(muted).child(format!(
                         "'{}' {}",
                         name,
-                        self.t(
-                            "dosyasında kaydedilmemiş değişiklikler var.",
-                            "has unsaved changes."
-                        )
+                        crate::locales::tr("has_unsaved_changes")
                     )))
                     .child(
                         div()
@@ -1254,7 +1225,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .outline()
                                     .small()
-                                    .label(self.t("İptal", "Cancel"))
+                                    .label(crate::locales::tr("cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.modal = None;
                                         cx.notify();
@@ -1265,7 +1236,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .danger()
                                     .small()
-                                    .label(self.t("Kaydetmeden Kapat", "Discard"))
+                                    .label(crate::locales::tr("discard"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.modal = None;
                                         this.force_close_tab(tab_idx, cx);
@@ -1276,7 +1247,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .primary()
                                     .small()
-                                    .label(self.t("Kaydet & Kapat", "Save & Close"))
+                                    .label(crate::locales::tr("save_and_close"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if this.save_tab(tab_idx, cx) {
                                             this.modal = None;

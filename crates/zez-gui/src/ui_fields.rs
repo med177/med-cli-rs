@@ -38,13 +38,8 @@ impl MedCliApp {
         let btn_id: SharedString = btn_id.into();
         let lbl_id = SharedString::from(format!("lbl-ta-{}", btn_id));
         let localized = self.tr_ui(label);
-        let load_lbl = self.t("Dosyadan Yükle...", "Load from File...");
-        let prompt_txt: SharedString = self
-            .t(
-                "Metin girdisi için dosya seçin",
-                "Select a file for text input",
-            )
-            .into();
+        let load_lbl = crate::locales::tr("load_from_file");
+        let prompt_txt: SharedString = crate::locales::tr("select_a_file_for_text_input").into();
         div()
             .flex()
             .flex_col()
@@ -138,12 +133,12 @@ impl MedCliApp {
         let btn_id: SharedString = btn_id.into();
         let lbl_id = SharedString::from(format!("lbl-path-{}", btn_id));
         let prompt_label: SharedString = if is_dir {
-            self.t("Klasör seçin", "Select folder").into()
+            crate::locales::tr("select_folder").into()
         } else {
-            self.t("Dosya seçin", "Select file").into()
+            crate::locales::tr("select_file").into()
         };
         let localized = self.tr_ui(label);
-        let browse_lbl = self.t("Seç...", "Browse...");
+        let browse_lbl = crate::locales::tr("browse");
 
         div()
             .flex()

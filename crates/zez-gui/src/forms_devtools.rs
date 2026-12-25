@@ -26,7 +26,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-json-file",
-                "JSON Girdisi",
+                "json_input",
                 &self.json_input,
                 px(180.),
                 cx,
@@ -41,7 +41,7 @@ impl MedCliApp {
                         Button::new("json-format")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Formatla (Pretty)"))
+                            .label(self.tr_ui("format_pretty"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_json(JsonAction::Format, window, cx);
                             })),
@@ -50,7 +50,7 @@ impl MedCliApp {
                         Button::new("json-minify")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Küçült (Minify)"))
+                            .label(self.tr_ui("minify"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_json(JsonAction::Minify, window, cx);
                             })),
@@ -59,7 +59,7 @@ impl MedCliApp {
                         Button::new("json-validate")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Doğrula"))
+                            .label(self.tr_ui("validate"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_json(JsonAction::Validate, window, cx);
                             })),
@@ -81,7 +81,7 @@ impl MedCliApp {
                     .flex_col()
                     .gap_1p5()
                     .child(
-                        Label::new(self.tr_ui("Kodlama Türü"))
+                        Label::new(self.tr_ui("encoding_kind"))
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground),
@@ -114,7 +114,7 @@ impl MedCliApp {
             )
             .child(self.textarea_with_file(
                 "load-encode-file",
-                "Metin",
+                "text",
                 &self.encode_input,
                 px(140.),
                 cx,
@@ -129,7 +129,7 @@ impl MedCliApp {
                         Button::new("enc-run-encode")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Kodla (Encode)"))
+                            .label(self.tr_ui("encode"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_encode(EncodeAction::Encode, window, cx);
                             })),
@@ -138,7 +138,7 @@ impl MedCliApp {
                         Button::new("enc-run-decode")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Çöz (Decode)"))
+                            .label(self.tr_ui("decode"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_encode(EncodeAction::Decode, window, cx);
                             })),
@@ -153,7 +153,7 @@ impl MedCliApp {
             .gap_4()
             .child(self.textarea_with_file(
                 "load-jwt-file",
-                "JWT Token (opsiyonel 'Bearer ' önekiyle)",
+                "jwt_token_optional_bearer_prefix",
                 &self.jwt_input,
                 px(140.),
                 cx,
@@ -163,7 +163,7 @@ impl MedCliApp {
                     Button::new("jwt-decode")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("JWT Çöz"))
+                        .label(self.tr_ui("decode_jwt"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_jwt(window, cx);
                         })),
@@ -182,12 +182,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Adet",
+                        "count",
                         Input::new(&self.gen_count),
                         cx,
                     )))
                     .child(div().w(px(160.)).child(self.form_field(
-                        "Şifre Uzunluğu",
+                        "password_length",
                         Input::new(&self.gen_length),
                         cx,
                     ))),
@@ -200,7 +200,7 @@ impl MedCliApp {
                     .child(
                         Checkbox::new("gen-upper")
                             .cursor_pointer()
-                            .label(self.tr_ui("Büyük harf (A-Z)"))
+                            .label(self.tr_ui("uppercase_a_z"))
                             .checked(self.gen_upper)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.gen_upper = *checked;
@@ -210,7 +210,7 @@ impl MedCliApp {
                     .child(
                         Checkbox::new("gen-lower")
                             .cursor_pointer()
-                            .label(self.tr_ui("Küçük harf (a-z)"))
+                            .label(self.tr_ui("lowercase_a_z"))
                             .checked(self.gen_lower)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.gen_lower = *checked;
@@ -220,7 +220,7 @@ impl MedCliApp {
                     .child(
                         Checkbox::new("gen-digits")
                             .cursor_pointer()
-                            .label(self.tr_ui("Rakam (0-9)"))
+                            .label(self.tr_ui("digits_0_9"))
                             .checked(self.gen_digits)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.gen_digits = *checked;
@@ -230,7 +230,7 @@ impl MedCliApp {
                     .child(
                         Checkbox::new("gen-symbols")
                             .cursor_pointer()
-                            .label(self.tr_ui("Sembol (!@#...)"))
+                            .label(self.tr_ui("symbols_athash"))
                             .checked(self.gen_symbols)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.gen_symbols = *checked;
@@ -247,7 +247,7 @@ impl MedCliApp {
                         Button::new("gen-uuid")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("UUID v4 Üret"))
+                            .label(self.tr_ui("generate_uuid_v4"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_gen_uuid(window, cx);
                             })),
@@ -256,7 +256,7 @@ impl MedCliApp {
                         Button::new("gen-password")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Şifre Üret"))
+                            .label(self.tr_ui("generate_password"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_gen_password(window, cx);
                             })),
@@ -270,7 +270,7 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "Unix Timestamp (sn/ms) veya UTC Tarih (YYYY-MM-DD HH:MM:SS)",
+                "unix_timestamp_or_utc_date",
                 Input::new(&self.time_input),
                 cx,
             ))
@@ -284,7 +284,7 @@ impl MedCliApp {
                         Button::new("time-convert")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Dönüştür"))
+                            .label(self.tr_ui("convert"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_time_convert(window, cx);
                             })),
@@ -293,7 +293,7 @@ impl MedCliApp {
                         Button::new("time-now")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Şimdiki Zaman"))
+                            .label(self.tr_ui("current_time"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_time_now(window, cx);
                             })),
@@ -306,10 +306,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Regex Deseni", Input::new(&self.regex_pattern), cx))
+            .child(self.form_field("regex_pattern", Input::new(&self.regex_pattern), cx))
             .child(self.textarea_with_file(
                 "load-regex-file",
-                "Test Metni",
+                "test_text",
                 &self.regex_text,
                 px(140.),
                 cx,
@@ -317,7 +317,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("regex-ignore-case")
                     .cursor_pointer()
-                    .label(self.tr_ui("Büyük/küçük harf duyarsız"))
+                    .label(self.tr_ui("case_insensitive"))
                     .checked(self.regex_ignore_case)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.regex_ignore_case = *checked;
@@ -329,7 +329,7 @@ impl MedCliApp {
                     Button::new("run-regex")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Test Et"))
+                        .label(self.tr_ui("test"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_regex(window, cx);
                         })),
@@ -346,7 +346,7 @@ impl MedCliApp {
             .child(
                 Checkbox::new("diff-files-mode")
                     .cursor_pointer()
-                    .label(self.tr_ui("Dosya yolu olarak karşılaştır"))
+                    .label(self.tr_ui("compare_as_file_paths"))
                     .checked(files_mode)
                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                         this.diff_files_mode = *checked;
@@ -360,14 +360,14 @@ impl MedCliApp {
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.path_field(
                         "pick-diff-left",
-                        "İlk Dosya",
+                        "first_file",
                         &self.diff_left_file,
                         false,
                         cx,
                     )))
                     .child(div().flex_1().min_w(px(180.)).child(self.path_field(
                         "pick-diff-right",
-                        "İkinci Dosya",
+                        "second_file",
                         &self.diff_right_file,
                         false,
                         cx,
@@ -384,7 +384,7 @@ impl MedCliApp {
                             .min_w(px(200.))
                             .child(self.textarea_with_file(
                                 "load-diff-left",
-                                "Sol Metin",
+                                "left_text",
                                 &self.diff_left_text,
                                 px(140.),
                                 cx,
@@ -396,7 +396,7 @@ impl MedCliApp {
                             .min_w(px(200.))
                             .child(self.textarea_with_file(
                                 "load-diff-right",
-                                "Sağ Metin",
+                                "right_text",
                                 &self.diff_right_text,
                                 px(140.),
                                 cx,
@@ -409,7 +409,7 @@ impl MedCliApp {
                     Button::new("run-diff")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Farkları Göster"))
+                        .label(self.tr_ui("show_diff"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_diff(window, cx);
                         })),
@@ -423,7 +423,7 @@ impl MedCliApp {
             .flex_col()
             .gap_4()
             .child(self.form_field(
-                "Değer (Sayı: 255 / 0xff / 0b1010 | Renk: #ff6600 / rgb(...) / hsl(...))",
+                "value_number_255_0xff_0b1010_color_hashff6600",
                 Input::new(&self.convert_input),
                 cx,
             ))
@@ -437,7 +437,7 @@ impl MedCliApp {
                         Button::new("conv-num")
                             .cursor_pointer()
                             .primary()
-                            .label(self.tr_ui("Sayı Tabanı Çevir"))
+                            .label(self.tr_ui("convert_number_base"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_convert_number(window, cx);
                             })),
@@ -446,7 +446,7 @@ impl MedCliApp {
                         Button::new("conv-color")
                             .cursor_pointer()
                             .outline()
-                            .label(self.tr_ui("Renk Çevir"))
+                            .label(self.tr_ui("convert_color"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.execute_convert_color(window, cx);
                             })),
@@ -465,12 +465,12 @@ impl MedCliApp {
                     .flex_wrap()
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "Cron İfadesi (5 alan)",
+                        "cron_expression_5_fields",
                         Input::new(&self.cron_expr),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
-                        "Sonraki Adet",
+                        "next_count",
                         Input::new(&self.cron_count),
                         cx,
                     ))),
@@ -480,7 +480,7 @@ impl MedCliApp {
                     Button::new("run-cron")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Açıkla & Hesapla"))
+                        .label(self.tr_ui("explain_and_calculate"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_cron(window, cx);
                         })),
@@ -513,7 +513,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new(self.tr_ui("Kaynak Biçim"))
+                                Label::new(self.tr_ui("source_format"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -545,7 +545,7 @@ impl MedCliApp {
                             .flex_col()
                             .gap_1p5()
                             .child(
-                                Label::new(self.tr_ui("Hedef Biçim"))
+                                Label::new(self.tr_ui("target_format"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground),
@@ -574,7 +574,7 @@ impl MedCliApp {
             )
             .child(self.textarea_with_file(
                 "load-format-file",
-                "Girdi Verisi",
+                "input_data",
                 &self.format_input,
                 px(160.),
                 cx,
@@ -584,7 +584,7 @@ impl MedCliApp {
                     Button::new("run-format")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Dönüştür"))
+                        .label(self.tr_ui("convert"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_format(window, cx);
                         })),
@@ -597,10 +597,10 @@ impl MedCliApp {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.form_field("Metin / URL", Input::new(&self.qr_content), cx))
+            .child(self.form_field("text_or_url", Input::new(&self.qr_content), cx))
             .child(self.path_field(
                 "pick-qr-svg",
-                "SVG Çıktı Yolu (opsiyonel, ör. ./qr.svg — boşsa yalnızca önizlenir)",
+                "svg_output_path_optional_e_g_qr_svg_preview",
                 &self.qr_svg_path,
                 true,
                 cx,
@@ -610,7 +610,7 @@ impl MedCliApp {
                     Button::new("run-qr")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("QR Kod Üret"))
+                        .label(self.tr_ui("generate_qr_code"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_qr(window, cx);
                         })),
@@ -652,7 +652,7 @@ impl MedCliApp {
                     })),
             )
             .child(div().w(px(140.)).child(self.form_field(
-                "Adet",
+                "count",
                 Input::new(&self.mock_count),
                 cx,
             )))
@@ -661,7 +661,7 @@ impl MedCliApp {
                     Button::new("run-mock")
                         .cursor_pointer()
                         .primary()
-                        .label(self.tr_ui("Üret"))
+                        .label(self.tr_ui("generate"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.execute_mock(window, cx);
                         })),

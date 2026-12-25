@@ -14,10 +14,7 @@ const MAX_RECENT_DIRS: usize = 8;
 
 impl CodeEditorView {
     pub(crate) fn prompt_open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = self.t(
-            "Kod Editörü için klasör seçin",
-            "Select a folder for Code Editor",
-        );
+        let prompt = crate::locales::tr("select_a_folder_for_code_editor");
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -45,7 +42,7 @@ impl CodeEditorView {
                 true,
                 format!(
                     "{}: {}",
-                    self.t("Dizin bulunamadı", "Folder not found"),
+                    crate::locales::tr("folder_not_found"),
                     abs.display()
                 )
                 .into(),
@@ -68,12 +65,7 @@ impl CodeEditorView {
 
         self.status_msg = Some((
             false,
-            format!(
-                "{}: {}",
-                self.t("Klasör açıldı", "Opened folder"),
-                abs.display()
-            )
-            .into(),
+            format!("{}: {}", crate::locales::tr("opened_folder"), abs.display()).into(),
         ));
 
         if persist {
@@ -249,7 +241,7 @@ impl CodeEditorView {
         }
         self.status_msg = Some((
             false,
-            format!("{} {}", saved, self.t("dosya kaydedildi", "file(s) saved")).into(),
+            format!("{} {}", saved, crate::locales::tr("file_s_saved")).into(),
         ));
         cx.notify();
     }
@@ -277,7 +269,7 @@ impl CodeEditorView {
                     false,
                     format!(
                         "{}: {} ({}, {})",
-                        self.t("Kaydedildi", "Saved"),
+                        crate::locales::tr("saved"),
                         name,
                         encoding.label(),
                         line_ending.label()
@@ -321,8 +313,7 @@ impl CodeEditorView {
                 } else {
                     self.status_msg = Some((
                         false,
-                        self.t("Dosya zaten düzenli", "File is already formatted")
-                            .into(),
+                        crate::locales::tr("file_is_already_formatted").into(),
                     ));
                 }
             }
@@ -376,7 +367,7 @@ impl CodeEditorView {
             false,
             format!(
                 "{}: {}",
-                self.t("Satır sonu değiştirildi", "Line ending set to"),
+                crate::locales::tr("line_ending_set_to"),
                 ending.label()
             )
             .into(),
@@ -400,9 +391,9 @@ impl CodeEditorView {
             false,
             format!(
                 "{}: {} ({})",
-                self.t("Kodlama seçildi", "Encoding set to"),
+                crate::locales::tr("encoding_set_to"),
                 encoding.label(),
-                self.t("kaydetmeyi unutmayın", "save to apply")
+                crate::locales::tr("save_to_apply")
             )
             .into(),
         ));
@@ -515,7 +506,7 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ph = self.t("örnek.rs", "example.rs");
+        let ph = crate::locales::tr("example_rs");
         self.modal_input.update(cx, |s, cx| {
             s.set_placeholder(ph, window, cx);
             s.set_value("", window, cx);
@@ -531,7 +522,7 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ph = self.t("yeni_klasor", "new_folder");
+        let ph = crate::locales::tr("new_folder");
         self.modal_input.update(cx, |s, cx| {
             s.set_placeholder(ph, window, cx);
             s.set_value("", window, cx);
@@ -598,7 +589,7 @@ impl CodeEditorView {
                         self.open_file_in_tab(path, window, cx);
                         self.status_msg = Some((
                             false,
-                            format!("{}: {}", self.t("Oluşturuldu", "Created"), name).into(),
+                            format!("{}: {}", crate::locales::tr("created"), name).into(),
                         ));
                     }
                     Err(e) => {
@@ -623,12 +614,7 @@ impl CodeEditorView {
                         self.refresh_tree(cx);
                         self.status_msg = Some((
                             false,
-                            format!(
-                                "{}: {}",
-                                self.t("Klasör oluşturuldu", "Folder created"),
-                                name
-                            )
-                            .into(),
+                            format!("{}: {}", crate::locales::tr("folder_created"), name).into(),
                         ));
                     }
                     Err(e) => {
@@ -672,12 +658,7 @@ impl CodeEditorView {
                         self.refresh_tree(cx);
                         self.status_msg = Some((
                             false,
-                            format!(
-                                "{}: {}",
-                                self.t("Yeniden adlandırıldı", "Renamed"),
-                                new_name
-                            )
-                            .into(),
+                            format!("{}: {}", crate::locales::tr("renamed"), new_name).into(),
                         ));
                     }
                     Err(e) => {
@@ -700,16 +681,13 @@ impl CodeEditorView {
                             });
                             self.status_msg = Some((
                                 false,
-                                format!("{} {}", self.t("Satır:", "Line:"), target_line).into(),
+                                format!("{} {}", crate::locales::tr("line"), target_line).into(),
                             ));
                         }
                     }
                     _ => {
-                        self.status_msg = Some((
-                            true,
-                            self.t("Geçersiz satır numarası", "Invalid line number")
-                                .into(),
-                        ));
+                        self.status_msg =
+                            Some((true, crate::locales::tr("invalid_line_number").into()));
                     }
                 }
             }
@@ -728,7 +706,7 @@ impl CodeEditorView {
                     self.refresh_tree(cx);
                     self.status_msg = Some((
                         false,
-                        format!("{}: {}", self.t("Silindi", "Deleted"), name).into(),
+                        format!("{}: {}", crate::locales::tr("deleted"), name).into(),
                     ));
                 }
                 Err(e) => {

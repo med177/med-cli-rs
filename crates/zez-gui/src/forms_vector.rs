@@ -150,9 +150,8 @@ impl MedCliApp {
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(
-                    Label::new(self.t(
-                        "Hızlı Kullanım Rehberi gizli (İndeksle → Kontrol Et → RAG Sohbet)",
-                        "Quick-Start Guide hidden (Ingest → Verify → RAG Chat)",
+                    Label::new(crate::locales::tr(
+                        "quick_start_guide_hidden_ingest_to_verify_to",
                     ))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
@@ -162,7 +161,7 @@ impl MedCliApp {
                         .cursor_pointer()
                         .ghost()
                         .small()
-                        .label(self.t("Rehberi Göster", "Show Guide"))
+                        .label(crate::locales::tr("show_guide"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.vec_show_guide = true;
                             cx.notify();
@@ -171,7 +170,7 @@ impl MedCliApp {
                 .into_any_element();
         }
 
-        let here_lbl = self.t("Buradasınız", "You are here");
+        let here_lbl = crate::locales::tr("you_are_here");
         let step_row = |id: &'static str,
                         target: Page,
                         badge: &'static str,
@@ -215,34 +214,25 @@ impl MedCliApp {
             step_row(
                 "vec-guide-step1",
                 Page::VectorIngest,
-                self.t("1) Kaynak Yükle:", "1) Ingest Sources:"),
-                self.t(
-                    "Bir klasör (ör. ./notlar/, uzantı: md,txt) veya dosya seçin; 'Kaynak Adı' verip 'Klasörü İndeksle' ya da 'Metni Yükle (Ingest)' deyin. (Embedding: bge-m3)",
-                    "Select a folder (e.g. ./notes/, ext: md,txt) or file; set a 'Source Name' and click 'Index Folder' or 'Ingest Text'. (Embedding: bge-m3)",
-                ),
-                self.t("İndeksle'ye Git", "Go to Ingest"),
+                crate::locales::tr("k_1_ingest_sources"),
+                crate::locales::tr("select_a_folder_e_g_notes_ext_md_txt_or_file"),
+                crate::locales::tr("go_to_ingest"),
                 cx,
             ),
             step_row(
                 "vec-guide-step2",
                 Page::VectorManage,
-                self.t("2) Kontrol Et:", "2) Verify:"),
-                self.t(
-                    "'Koleksiyonları Listele' ve 'Yüklü Kaynakları Listele' ile dosyalarınızın kaç parça (chunk) olarak kaydedildiğini doğrulayın; eski dosyayı tek tıkla silin.",
-                    "Use 'List Collections' and 'List Indexed Sources' to verify chunk counts; remove outdated files in one click.",
-                ),
-                self.t("Kontrol Et", "Inspect"),
+                crate::locales::tr("k_2_verify"),
+                crate::locales::tr("use_list_collections_and_list_indexed_sources"),
+                crate::locales::tr("inspect"),
                 cx,
             ),
             step_row(
                 "vec-guide-step3",
                 Page::VectorChat,
-                self.t("3) RAG Sohbet:", "3) RAG Chat:"),
-                self.t(
-                    "'Modelleri Yenile (Ollama)' ile modelinizi (ör. qwen2.5:7b) seçin, isterseniz bir kaynak filtreleyin ve sorunuzu yazıp 'Gönder (RAG Sor)' deyin. Örnek: \"Bu notlara göre restart sırası nedir?\"",
-                    "Click 'Refresh Models (Ollama)' to pick a model (e.g. qwen2.5:7b), optionally filter a source, type a question, and click 'Send (RAG Ask)'.",
-                ),
-                self.t("Sohbete Git", "Go to Chat"),
+                crate::locales::tr("k_3_rag_chat"),
+                crate::locales::tr("click_refresh_models_ollama_to_pick_a_model_e_g"),
+                crate::locales::tr("go_to_chat"),
                 cx,
             ),
         ];
@@ -262,19 +252,16 @@ impl MedCliApp {
                     .justify_between()
                     .gap_2()
                     .child(
-                        Label::new(self.t(
-                            "Örneklerle Vektör DB (RAG) Kullanım Rehberi",
-                            "Vector DB (RAG) Quick-Start Guide",
-                        ))
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD),
+                        Label::new(crate::locales::tr("vector_db_rag_quick_start_guide"))
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
                         Button::new("vec-hide-guide")
                             .cursor_pointer()
                             .ghost()
                             .small()
-                            .label(self.t("Gizle", "Hide"))
+                            .label(crate::locales::tr("hide"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.vec_show_guide = false;
                                 cx.notify();
@@ -286,9 +273,8 @@ impl MedCliApp {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(self.t(
-                        "Ön koşul: Qdrant (varsayılan http://localhost:6333) ve OpenAI uyumlu embedding/chat sunucusu (ör. Ollama http://localhost:11434) çalışıyor olmalı. Ayarlarınız otomatik kaydedilir.",
-                        "Prerequisite: Qdrant (default http://localhost:6333) and an OpenAI-compatible embedding/chat server (e.g. Ollama http://localhost:11434) must be running. Settings are saved automatically.",
+                    .child(crate::locales::tr(
+                        "prerequisite_qdrant_default_http_localhost_6333",
                     )),
             )
             .into_any_element()
@@ -485,7 +471,7 @@ impl MedCliApp {
         let all_btn = Button::new("vec-src-chip-all")
             .cursor_pointer()
             .small()
-            .label(self.t("Tümü", "All"))
+            .label(crate::locales::tr("all"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.vec_source_filter = None;
                 cx.notify();
@@ -519,7 +505,7 @@ impl MedCliApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    Label::new(self.t("Kaynak filtresi:", "Source filter:"))
+                    Label::new(crate::locales::tr("source_filter"))
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
                 )
@@ -541,15 +527,15 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(220.))
                     .max_w(px(340.))
-                    .child(self.form_field("Qdrant URL", Input::new(&self.vec_qdrant_url), cx)),
+                    .child(self.form_field("qdrant_url", Input::new(&self.vec_qdrant_url), cx)),
             )
             .child(div().w(px(160.)).child(self.form_field(
-                self.t("Koleksiyon", "Collection"),
+                crate::locales::tr("collection_2"),
                 Input::new(&self.vec_collection),
                 cx,
             )))
             .child(div().w(px(96.)).child(self.form_field(
-                self.t("Boyut", "Size"),
+                crate::locales::tr("size_2"),
                 Input::new(&self.vec_size),
                 cx,
             )));
@@ -560,35 +546,35 @@ impl MedCliApp {
             .gap_2()
             .child(self.vec_btn(
                 "vec-list-cols",
-                self.t("Koleksiyonları Listele", "List Collections"),
+                crate::locales::tr("list_collections"),
                 false,
                 Self::action_vec_list_collections,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-col-info",
-                self.t("Bilgi", "Info"),
+                crate::locales::tr("info"),
                 false,
                 Self::action_vec_collection_info,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-create-col",
-                self.t("Oluştur", "Create"),
+                crate::locales::tr("create"),
                 false,
                 Self::action_vec_create_collection,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-delete-col",
-                self.t("Koleksiyon Sil", "Delete Collection"),
+                crate::locales::tr("delete_collection"),
                 false,
                 Self::action_vec_delete_collection,
                 cx,
             ))
             .child(self.vec_btn(
                 "vec-list-sources",
-                self.t("Yüklü Kaynakları Listele", "List Indexed Sources"),
+                crate::locales::tr("list_indexed_sources"),
                 true,
                 Self::action_vec_refresh_sources,
                 cx,
@@ -600,10 +586,7 @@ impl MedCliApp {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(self.t(
-                        "Henüz kaynak listesi alınmadı.",
-                        "Source list has not been fetched yet.",
-                    ))
+                    .child(crate::locales::tr("source_list_has_not_been_fetched_yet"))
                     .into_any_element(),
             );
         } else {
@@ -636,7 +619,7 @@ impl MedCliApp {
                                         .cursor_pointer()
                                         .ghost()
                                         .small()
-                                        .label(self.t("Sohbette Filtrele", "Filter in Chat"))
+                                        .label(crate::locales::tr("filter_in_chat"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.vec_source_filter = Some(s_filter.clone());
                                             this.switch_page(Page::VectorChat, window, cx);
@@ -647,7 +630,7 @@ impl MedCliApp {
                                         .cursor_pointer()
                                         .outline()
                                         .small()
-                                        .label(self.t("Sil", "Delete"))
+                                        .label(crate::locales::tr("delete"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.action_vec_delete_source_named(
                                                 s_del.clone(),
@@ -671,7 +654,7 @@ impl MedCliApp {
             .border_1()
             .border_color(cx.theme().border)
             .child(
-                Label::new(self.t("Koleksiyondaki Kaynaklar", "Sources in Collection"))
+                Label::new(crate::locales::tr("sources_in_collection"))
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD),
             )
@@ -682,24 +665,18 @@ impl MedCliApp {
             .flex_col()
             .gap_2()
             .child(self.form_field(
-                self.t("Nokta ID'leri (virgülle)", "Point IDs (comma-separated)"),
+                crate::locales::tr("point_ids_comma_separated_2"),
                 Input::new(&self.vec_ids),
                 cx,
             ))
             .child(self.form_field(
-                self.t(
-                    "Qdrant Filtre JSON (opsiyonel)",
-                    "Qdrant Filter JSON (optional)",
-                ),
+                crate::locales::tr("qdrant_filter_json_optional"),
                 Input::new(&self.vec_filter),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-crud",
-                self.t(
-                    "Ham JSON / JSONL Nokta Verisi veya Vektör ([0.1, 0.2])",
-                    "Raw JSON / JSONL Point Data or Vector ([0.1, 0.2])",
-                ),
+                crate::locales::tr("raw_json_jsonl_point_data_or_vector_0_1_0_2_2"),
                 &self.vec_input,
                 px(110.),
                 cx,
@@ -720,14 +697,14 @@ impl MedCliApp {
                     .child(self.vec_btn("vec-scroll", "Scroll", false, Self::action_vec_scroll, cx))
                     .child(self.vec_btn(
                         "vec-search-vec",
-                        self.t("Vektör Ara", "Vector Search"),
+                        crate::locales::tr("vector_search"),
                         false,
                         Self::action_vec_search_vector,
                         cx,
                     ))
                     .child(self.vec_btn(
                         "vec-delete-pts",
-                        self.t("Nokta Sil (ID)", "Delete Points (ID)"),
+                        crate::locales::tr("delete_points_id"),
                         false,
                         Self::action_vec_delete_points,
                         cx,
