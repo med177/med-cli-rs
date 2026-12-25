@@ -185,8 +185,13 @@ pub(crate) struct CodeEditorView {
     pub(crate) global_search_input: Entity<InputState>,
     pub(crate) global_replace_input: Entity<InputState>,
     pub(crate) global_search_case: bool,
+    pub(crate) global_search_whole_word: bool,
+    pub(crate) global_search_regex: bool,
+    pub(crate) global_search_preserve_case: bool,
+    pub(crate) global_search_show_replace: bool,
     pub(crate) global_search_busy: bool,
     pub(crate) global_search_gen: u64,
+    pub(crate) global_search_debounce_gen: u64,
     pub(crate) global_search_collapsed: HashSet<PathBuf>,
     pub(crate) global_search_hits: Vec<zez::GlobalSearchHit>,
     pub(crate) _global_search_sub: Subscription,
@@ -351,10 +356,12 @@ impl CodeEditorView {
             window,
             |this, _, event: &InputEvent, _window, cx| match event {
                 InputEvent::PressEnter { .. } => {
+                    this.global_search_debounce_gen =
+                        this.global_search_debounce_gen.wrapping_add(1);
                     this.run_global_search_async(cx);
                 }
                 InputEvent::Change => {
-                    cx.notify();
+                    this.schedule_global_search(cx);
                 }
                 _ => {}
             },
@@ -443,8 +450,13 @@ impl CodeEditorView {
             global_search_input,
             global_replace_input,
             global_search_case: false,
+            global_search_whole_word: false,
+            global_search_regex: false,
+            global_search_preserve_case: false,
+            global_search_show_replace: true,
             global_search_busy: false,
             global_search_gen: 0,
+            global_search_debounce_gen: 0,
             global_search_collapsed: HashSet::new(),
             global_search_hits: Vec::new(),
             _global_search_sub: global_search_sub,

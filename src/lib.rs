@@ -37,10 +37,11 @@ pub use tools::editor::{
     delete_editor_entry, detect_editor_language, detect_editor_language_label, detect_line_ending,
     encode_editor_text, format_editor_content, format_editor_content_ex, fuzzy_match_score,
     fuzzy_search_editor_files, is_ignored_editor_dir, list_editor_dir, list_editor_files_recursive,
-    read_editor_file, rename_editor_entry, replace_in_editor_files, search_editor_content,
-    search_editor_files, validate_entry_name, write_editor_file_atomic,
-    write_editor_file_with_options, EditorEncoding, EditorEntry, EditorFileContent,
-    GlobalSearchHit, LineEnding, DEFAULT_IGNORED_DIRS, DEFAULT_MAX_EDITOR_FILE_BYTES,
+    read_editor_file, rename_editor_entry, replace_in_editor_files, replace_in_editor_files_ex,
+    search_editor_content, search_editor_content_ex, search_editor_files, validate_entry_name,
+    write_editor_file_atomic, write_editor_file_with_options, EditorEncoding, EditorEntry,
+    EditorFileContent, EditorSearchOptions, GlobalSearchHit, LineEnding, DEFAULT_IGNORED_DIRS,
+    DEFAULT_MAX_EDITOR_FILE_BYTES,
 };
 pub use tools::editor_git::{
     build_side_by_side_diff, detect_editor_git_status, fetch_editor_git_log, get_editor_git_diff,

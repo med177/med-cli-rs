@@ -544,11 +544,12 @@ impl CodeEditorView {
         if q.is_empty() {
             return;
         }
-        match zez::replace_in_editor_files(
+        let opts = self.current_search_options();
+        match zez::replace_in_editor_files_ex(
             &root,
             &q,
             &rep,
-            self.global_search_case,
+            opts,
             self.show_hidden,
             self.ignore_noisy_dirs,
         ) {

@@ -738,6 +738,15 @@ pub fn fuzzy_search_editor_files(
         .collect()
 }
 
+/// Gelişmiş proje içi arama/değiştirme seçenekleri (VS Code uyumlu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditorSearchOptions {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub use_regex: bool,
+    pub preserve_case: bool,
+}
+
 /// Proje içi içerik araması sonucu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobalSearchHit {
@@ -745,13 +754,68 @@ pub struct GlobalSearchHit {
     pub line: u32,
     pub col: u32,
     pub preview: String,
+    /// `preview` içindeki eşleşen alt metinlerin UTF-8 byte aralıkları `(start, end)`.
+    pub match_ranges: Vec<(usize, usize)>,
 }
 
-/// Proje kökündeki metin dosyalarında içerik araması yapar (`max_hits` sınırlı).
-pub fn search_editor_content(
+fn build_search_regex(query: &str, opts: EditorSearchOptions) -> Result<regex::Regex> {
+    let base = if opts.use_regex {
+        query.to_string()
+    } else {
+        regex::escape(query)
+    };
+    let pattern = if opts.whole_word {
+        format!(r"\b(?:{})\b", base)
+    } else {
+        base
+    };
+    regex::RegexBuilder::new(&pattern)
+        .case_insensitive(!opts.case_sensitive)
+        .build()
+        .map_err(|e| anyhow::anyhow!("Geçersiz arama ifadesi (regex): {}", e))
+}
+
+fn apply_preserve_case(matched: &str, replacement: &str) -> String {
+    let has_alpha = matched.chars().any(|c| c.is_alphabetic());
+    if !has_alpha {
+        return replacement.to_string();
+    }
+    let all_upper = matched
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .all(|c| c.is_uppercase());
+    if all_upper {
+        return replacement.to_uppercase();
+    }
+    let all_lower = matched
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .all(|c| c.is_lowercase());
+    if all_lower {
+        return replacement.to_lowercase();
+    }
+    let mut m_chars = matched.chars();
+    let first_upper = m_chars.next().is_some_and(|c| c.is_uppercase());
+    let rest_lower = m_chars
+        .filter(|c| c.is_alphabetic())
+        .all(|c| c.is_lowercase());
+    if first_upper && rest_lower {
+        let mut r_chars = replacement.chars();
+        if let Some(first) = r_chars.next() {
+            let mut out = String::with_capacity(replacement.len());
+            out.extend(first.to_uppercase());
+            out.push_str(&r_chars.as_str().to_lowercase());
+            return out;
+        }
+    }
+    replacement.to_string()
+}
+
+/// Proje kökündeki metin dosyalarında gelişmiş içerik araması yapar (`max_hits` sınırlı).
+pub fn search_editor_content_ex(
     root: &Path,
     query: &str,
-    case_sensitive: bool,
+    opts: EditorSearchOptions,
     show_hidden: bool,
     ignore_noisy_dirs: bool,
     max_hits: usize,
@@ -762,12 +826,7 @@ pub fn search_editor_content(
     if query.is_empty() || max_hits == 0 {
         return Ok(Vec::new());
     }
-    let needle = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
-
+    let re = build_search_regex(query, opts)?;
     let files = list_editor_files_recursive(root, 4000, show_hidden, ignore_noisy_dirs)?;
     let mut hits = Vec::new();
 
@@ -793,43 +852,80 @@ pub fn search_editor_content(
             if hits.len() >= max_hits {
                 break;
             }
-            let pos_opt = if case_sensitive {
-                line.find(&needle)
-            } else {
-                line.to_lowercase().find(&needle)
+            let Some(first_match) = re.find(line) else {
+                continue;
             };
-            if let Some(byte_pos) = pos_opt {
-                let col = if case_sensitive {
-                    line[..byte_pos].chars().count() as u32 + 1
-                } else {
-                    1
-                };
-                let trimmed = line.trim();
-                let preview: String = if trimmed.chars().count() > 140 {
-                    format!("{}…", trimmed.chars().take(139).collect::<String>())
-                } else {
-                    trimmed.to_string()
-                };
-                hits.push(GlobalSearchHit {
-                    path: entry.path.clone(),
-                    line: line_idx as u32 + 1,
-                    col,
-                    preview,
-                });
-            }
+            let col = line[..first_match.start()].chars().count() as u32 + 1;
+            let trimmed = line.trim();
+            let char_count = trimmed.chars().count();
+            let preview = if char_count > 140 {
+                // Eşleşme önizleme penceresinde mutlaka görünsün.
+                let lead_ws = line.len() - line.trim_start().len();
+                let rel_b = first_match.start().saturating_sub(lead_ws);
+                let match_char = trimmed
+                    .char_indices()
+                    .take_while(|(bi, _)| *bi < rel_b)
+                    .count();
+                let start_c = match_char.saturating_sub(40);
+                let end_c = (start_c + 120).min(char_count);
+                let slice: String = trimmed
+                    .chars()
+                    .skip(start_c)
+                    .take(end_c - start_c)
+                    .collect();
+                let prefix = if start_c > 0 { "…" } else { "" };
+                let suffix = if end_c < char_count { "…" } else { "" };
+                format!("{}{}{}", prefix, slice, suffix)
+            } else {
+                trimmed.to_string()
+            };
+            let match_ranges: Vec<(usize, usize)> = re
+                .find_iter(&preview)
+                .filter(|m| m.start() < m.end())
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            hits.push(GlobalSearchHit {
+                path: entry.path.clone(),
+                line: line_idx as u32 + 1,
+                col,
+                preview,
+                match_ranges,
+            });
         }
     }
 
     Ok(hits)
 }
 
-/// Proje kökündeki metin dosyalarında düz metin toplu değiştirme yapar.
+/// Proje kökündeki metin dosyalarında içerik araması yapar (`max_hits` sınırlı).
+pub fn search_editor_content(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    show_hidden: bool,
+    ignore_noisy_dirs: bool,
+    max_hits: usize,
+) -> Result<Vec<GlobalSearchHit>> {
+    search_editor_content_ex(
+        root,
+        query,
+        EditorSearchOptions {
+            case_sensitive,
+            ..Default::default()
+        },
+        show_hidden,
+        ignore_noisy_dirs,
+        max_hits,
+    )
+}
+
+/// Proje kökündeki metin dosyalarında gelişmiş toplu değiştirme yapar.
 /// `(değişen_dosya_sayısı, toplam_değişiklik_sayısı)` döner.
-pub fn replace_in_editor_files(
+pub fn replace_in_editor_files_ex(
     root: &Path,
     query: &str,
     replacement: &str,
-    case_sensitive: bool,
+    opts: EditorSearchOptions,
     show_hidden: bool,
     ignore_noisy_dirs: bool,
 ) -> Result<(usize, usize)> {
@@ -839,7 +935,7 @@ pub fn replace_in_editor_files(
     if query.is_empty() {
         bail!("Aranacak metin boş olamaz.");
     }
-
+    let re = build_search_regex(query, opts)?;
     let files = list_editor_files_recursive(root, 4000, show_hidden, ignore_noisy_dirs)?;
     let mut files_changed = 0usize;
     let mut total_replaced = 0usize;
@@ -858,42 +954,23 @@ pub fn replace_in_editor_files(
             continue;
         };
 
-        let (updated, count) = if case_sensitive {
-            let c = content.matches(query).count();
-            if c == 0 {
-                continue;
+        let mut count = 0usize;
+        let updated = re.replace_all(&content, |caps: &regex::Captures| {
+            count += 1;
+            let matched = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+            if opts.preserve_case {
+                apply_preserve_case(matched, replacement)
+            } else if opts.use_regex {
+                let mut dst = String::new();
+                caps.expand(replacement, &mut dst);
+                dst
+            } else {
+                replacement.to_string()
             }
-            (content.replace(query, replacement), c)
-        } else {
-            let mut out = String::with_capacity(content.len());
-            let mut c = 0usize;
-            let q_lower = query.to_lowercase();
-            let q_len = query.chars().count();
-            let chars: Vec<(usize, char)> = content.char_indices().collect();
-            let mut i = 0usize;
-            while i < chars.len() {
-                if i + q_len <= chars.len() {
-                    let start_b = chars[i].0;
-                    let end_b = if i + q_len < chars.len() {
-                        chars[i + q_len].0
-                    } else {
-                        content.len()
-                    };
-                    if content[start_b..end_b].to_lowercase() == q_lower {
-                        out.push_str(replacement);
-                        c += 1;
-                        i += q_len;
-                        continue;
-                    }
-                }
-                out.push(chars[i].1);
-                i += 1;
-            }
-            if c == 0 {
-                continue;
-            }
-            (out, c)
-        };
+        });
+        if count == 0 {
+            continue;
+        }
 
         write_editor_file_atomic(&entry.path, &updated)?;
         files_changed += 1;
@@ -901,6 +978,29 @@ pub fn replace_in_editor_files(
     }
 
     Ok((files_changed, total_replaced))
+}
+
+/// Proje kökündeki metin dosyalarında düz metin toplu değiştirme yapar.
+/// `(değişen_dosya_sayısı, toplam_değişiklik_sayısı)` döner.
+pub fn replace_in_editor_files(
+    root: &Path,
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    show_hidden: bool,
+    ignore_noisy_dirs: bool,
+) -> Result<(usize, usize)> {
+    replace_in_editor_files_ex(
+        root,
+        query,
+        replacement,
+        EditorSearchOptions {
+            case_sensitive,
+            ..Default::default()
+        },
+        show_hidden,
+        ignore_noisy_dirs,
+    )
 }
 
 /// Dosya uzantısı veya adına göre `tree-sitter` / `gpui-kit` uyumlu dil kimliğini belirler.
@@ -1144,4 +1244,85 @@ pub fn delete_editor_entry(path: &Path) -> Result<()> {
         fs::remove_file(path).with_context(|| format!("Dosya silinemedi: {}", path.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_search_options_whole_word_regex_and_highlights() {
+        let dir = std::env::temp_dir().join(format!("zez_srch_ex_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let f = dir.join("sample.txt");
+        fs::write(&f, "Regular expression\nreg and REG\nfoo42 bar\n").expect("write");
+
+        // Whole word
+        let ww = search_editor_content_ex(
+            &dir,
+            "reg",
+            EditorSearchOptions {
+                whole_word: true,
+                ..Default::default()
+            },
+            false,
+            true,
+            50,
+        )
+        .expect("whole word");
+        assert_eq!(ww.len(), 1);
+        assert_eq!(ww[0].line, 2);
+        assert_eq!(ww[0].match_ranges.len(), 2);
+        assert_eq!(
+            &ww[0].preview[ww[0].match_ranges[0].0..ww[0].match_ranges[0].1],
+            "reg"
+        );
+        assert_eq!(
+            &ww[0].preview[ww[0].match_ranges[1].0..ww[0].match_ranges[1].1],
+            "REG"
+        );
+
+        // Regex
+        let rx = search_editor_content_ex(
+            &dir,
+            r"foo\d+",
+            EditorSearchOptions {
+                use_regex: true,
+                ..Default::default()
+            },
+            false,
+            true,
+            50,
+        )
+        .expect("regex");
+        assert_eq!(rx.len(), 1);
+        assert_eq!(rx[0].line, 3);
+        assert_eq!(
+            &rx[0].preview[rx[0].match_ranges[0].0..rx[0].match_ranges[0].1],
+            "foo42"
+        );
+
+        // Preserve case replace
+        let (files, count) = replace_in_editor_files_ex(
+            &dir,
+            "reg",
+            "sim",
+            EditorSearchOptions {
+                whole_word: true,
+                preserve_case: true,
+                ..Default::default()
+            },
+            false,
+            true,
+        )
+        .expect("replace");
+        assert_eq!((files, count), (1, 2));
+        let updated = fs::read_to_string(&f).expect("read");
+        assert!(updated.contains("sim and SIM"));
+        assert!(updated.contains("Regular expression"));
+
+        assert_eq!(apply_preserve_case("Regular", "simple"), "Simple");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
