@@ -46,6 +46,8 @@ pub(crate) struct EditorConfigSnapshot {
     pub(crate) terminal_height: f32,
     pub(crate) terminal_shell: Option<String>,
     pub(crate) launch_action: String,
+    pub(crate) format_on_save: bool,
+    pub(crate) auto_save: bool,
     pub(crate) workspaces: BTreeMap<String, SavedEditorWorkspace>,
 }
 
@@ -64,6 +66,8 @@ pub(crate) struct EditorTab {
     pub(crate) line_ending: LineEnding,
     pub(crate) size: u64,
     pub(crate) dirty: bool,
+    pub(crate) last_disk_mtime: Option<std::time::SystemTime>,
+    pub(crate) disk_changed: bool,
     pub(crate) state: Entity<EditorState>,
     pub(crate) _subscription: Subscription,
 }
@@ -92,6 +96,15 @@ pub(crate) enum EditorModal {
     GoToLine {
         max_lines: usize,
     },
+    QuickOpen,
+    GlobalSearch,
+    GitDiff {
+        title: String,
+    },
+    ToolResult {
+        title: String,
+    },
+    AskProject,
     EncodingAndEol,
     LaunchConfigs,
 }
@@ -128,9 +141,34 @@ pub(crate) struct CodeEditorView {
 
     pub(crate) tabs: Vec<EditorTab>,
     pub(crate) active_tab: Option<usize>,
+    pub(crate) split_tab: Option<usize>,
+    pub(crate) code_split_state: Entity<ResizableState>,
+
+    // Hafif Git durumu (branch, dosya rozetleri ve diff önizleme)
+    pub(crate) git_branch: Option<String>,
+    pub(crate) git_statuses: HashMap<PathBuf, String>,
+    pub(crate) diff_view_state: Entity<TextareaState>,
+    pub(crate) tool_result_state: Entity<TextareaState>,
+
+    // Yerel SQLite RAG ("Projeme Sor") durumu
+    pub(crate) rag_query_input: Entity<InputState>,
+    pub(crate) rag_hits: Vec<RagSourceHit>,
+    pub(crate) rag_busy: bool,
+    pub(crate) _rag_sub: Subscription,
 
     pub(crate) modal: Option<EditorModal>,
     pub(crate) modal_input: Entity<InputState>,
+    pub(crate) quick_open_files: Vec<EditorEntry>,
+    pub(crate) quick_open_results: Vec<EditorEntry>,
+    pub(crate) quick_open_selected: usize,
+    pub(crate) global_search_input: Entity<InputState>,
+    pub(crate) global_replace_input: Entity<InputState>,
+    pub(crate) global_search_case: bool,
+    pub(crate) global_search_hits: Vec<zez::GlobalSearchHit>,
+    pub(crate) _global_search_sub: Subscription,
+    pub(crate) format_on_save: bool,
+    pub(crate) auto_save: bool,
+    pub(crate) auto_save_gen: u64,
     pub(crate) status_msg: Option<(bool, SharedString)>,
     pub(crate) _modal_input_sub: Subscription,
 
@@ -143,6 +181,9 @@ pub(crate) struct CodeEditorView {
     pub(crate) terminal_output: Vec<crate::editor_terminal::TerminalLine>,
     pub(crate) terminal_output_state: Entity<TextareaState>,
     pub(crate) terminal_history: Vec<String>,
+    pub(crate) terminal_history_idx: Option<usize>,
+    pub(crate) terminal_history_draft: String,
+    pub(crate) terminal_error_links: Vec<zez::TerminalFileLocation>,
     pub(crate) terminal_running: bool,
     pub(crate) terminal_cancel: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) terminal_last_result: Option<(bool, String)>,
@@ -192,14 +233,29 @@ impl CodeEditorView {
             .unwrap_or(DEFAULT_EDITOR_TERM_HEIGHT)
             .clamp(120.0, 1200.0);
         let launch_action = launch_action_from_str(cfg.editor_launch_action.as_deref());
+        let format_on_save = cfg.editor_format_on_save.unwrap_or(false);
+        let auto_save = cfg.editor_auto_save.unwrap_or(false);
         let workspaces = cfg.editor_workspaces.clone();
 
         let tree_split_state = cx.new(|_| ResizableState::default());
         let term_split_state = cx.new(|_| ResizableState::default());
+        let code_split_state = cx.new(|_| ResizableState::default());
+        let diff_view_state = cx.new(|cx| TextareaState::new(window, cx));
+        let tool_result_state = cx.new(|cx| TextareaState::new(window, cx));
+        let rag_query_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("ask_project_placeholder"))
+        });
 
         let tree_filter = cx
             .new(|cx| InputState::new(window, cx).placeholder(crate::locales::tr("search_files")));
         let modal_input = cx.new(|cx| InputState::new(window, cx));
+        let global_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("global_search_placeholder"))
+        });
+        let global_replace_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(crate::locales::tr("global_replace_placeholder"))
+        });
         let terminal_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::locales::tr(
                 "type_a_command_and_press_enter_e_g_git_status",
@@ -223,10 +279,18 @@ impl CodeEditorView {
         let modal_input_sub = cx.subscribe_in(
             &modal_input,
             window,
-            |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
+            |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => {
                     this.submit_modal(window, cx);
                 }
+                InputEvent::Change => {
+                    if matches!(this.modal, Some(EditorModal::QuickOpen)) {
+                        let q = state.read(cx).value().to_string();
+                        this.update_quick_open_results(&q);
+                        cx.notify();
+                    }
+                }
+                _ => {}
             },
         );
 
@@ -236,6 +300,26 @@ impl CodeEditorView {
             |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.run_terminal_input(window, cx);
+                }
+            },
+        );
+
+        let global_search_sub = cx.subscribe_in(
+            &global_search_input,
+            window,
+            |this, _, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.run_global_search(cx);
+                }
+            },
+        );
+
+        let rag_sub = cx.subscribe_in(
+            &rag_query_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.run_project_rag(false, window, cx);
                 }
             },
         );
@@ -270,8 +354,29 @@ impl CodeEditorView {
             _filter_sub: filter_sub,
             tabs: Vec::new(),
             active_tab: None,
+            split_tab: None,
+            code_split_state,
+            git_branch: None,
+            git_statuses: HashMap::new(),
+            diff_view_state,
+            tool_result_state,
+            rag_query_input,
+            rag_hits: Vec::new(),
+            rag_busy: false,
+            _rag_sub: rag_sub,
             modal: None,
             modal_input,
+            quick_open_files: Vec::new(),
+            quick_open_results: Vec::new(),
+            quick_open_selected: 0,
+            global_search_input,
+            global_replace_input,
+            global_search_case: false,
+            global_search_hits: Vec::new(),
+            _global_search_sub: global_search_sub,
+            format_on_save,
+            auto_save,
+            auto_save_gen: 0,
             status_msg: None,
             _modal_input_sub: modal_input_sub,
             terminal_open,
@@ -282,6 +387,9 @@ impl CodeEditorView {
             terminal_output: Vec::new(),
             terminal_output_state,
             terminal_history: Vec::new(),
+            terminal_history_idx: None,
+            terminal_history_draft: String::new(),
+            terminal_error_links: Vec::new(),
             terminal_running: false,
             terminal_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             terminal_last_result: None,
@@ -306,6 +414,20 @@ impl CodeEditorView {
                 view.active_tab = Some(idx);
             }
         }
+
+        // Açık sekmelerde diskten dış değişiklik kontrolü (2.5s hafif polling).
+        cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2500))
+                .await;
+            let alive = this.update_in(cx, |view, window, cx| {
+                view.check_external_file_changes(window, cx);
+            });
+            if alive.is_err() {
+                break;
+            }
+        })
+        .detach();
 
         view
     }
@@ -457,6 +579,8 @@ impl CodeEditorView {
                 .get(self.terminal_selected_shell)
                 .map(|s| s.label.clone()),
             launch_action: launch_action_to_str(self.selected_launch_action).to_string(),
+            format_on_save: self.format_on_save,
+            auto_save: self.auto_save,
             workspaces,
         }
     }
@@ -544,8 +668,8 @@ impl CodeEditorView {
                                 .small()
                                 .icon(IconName::Save)
                                 .label(crate::locales::tr("save"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.save_active_tab(cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_active_tab(window, cx);
                                 })),
                         )
                         .when(dirty_count >= 2, |row| {
@@ -559,11 +683,45 @@ impl CodeEditorView {
                                         crate::locales::tr("all"),
                                         dirty_count
                                     ))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.save_all_tabs(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.save_all_tabs(window, cx);
                                     })),
                             )
                         })
+                    })
+                    .when(self.root_dir.is_some(), |el| {
+                        el.child(
+                            Button::new("ed-ask-project-btn")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .icon(IconName::Bot)
+                                .label(crate::locales::tr("ask_project"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_ask_project_modal(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-global-search-btn")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .label("Ctrl+Shift+F")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_global_search_modal(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-quick-open-btn")
+                                .cursor_pointer()
+                                .outline()
+                                .small()
+                                .icon(IconName::Search)
+                                .label("Ctrl+P")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_quick_open_modal(window, cx);
+                                })),
+                        )
                     })
                     .when(self.root_dir.is_some(), |el| {
                         let active_cfg_name = self
@@ -628,11 +786,16 @@ impl CodeEditorView {
     }
 
     fn render_tabs_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+
         let border = cx.theme().border;
         let active_bg = cx.theme().background;
         let primary = cx.theme().primary;
         let muted = cx.theme().muted_foreground;
         let fg = cx.theme().foreground;
+        let ed_entity = cx.entity().clone();
+        let root_dir = self.root_dir.clone();
+        let tab_count = self.tabs.len();
 
         div()
             .flex_none()
@@ -657,7 +820,18 @@ impl CodeEditorView {
                         } else {
                             tab.name.clone()
                         };
+                        let tab_path = tab.path.clone();
+                        let rel_path = root_dir
+                            .as_ref()
+                            .and_then(|r| tab_path.strip_prefix(r).ok())
+                            .map(|p| p.to_string_lossy().replace('\\', "/"))
+                            .unwrap_or_else(|| tab_path.display().to_string());
+                        let ed_ctx = ed_entity.clone();
+                        let has_others = tab_count > 1;
+                        let has_right = idx + 1 < tab_count;
+
                         div()
+                            .id(SharedString::from(format!("ed-tab-wrap-{}", idx)))
                             .relative()
                             .flex()
                             .flex_none()
@@ -668,6 +842,85 @@ impl CodeEditorView {
                             .border_r_1()
                             .border_color(border)
                             .when(is_active, |el| el.bg(active_bg))
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.request_close_tab(idx, cx);
+                                }),
+                            )
+                            .context_menu(move |menu, _, _| {
+                                let ed_s = ed_ctx.clone();
+                                let ed_c = ed_ctx.clone();
+                                let ed_o = ed_ctx.clone();
+                                let ed_r = ed_ctx.clone();
+                                let ed_a = ed_ctx.clone();
+                                let p_abs = tab_path.clone();
+                                let p_rel = rel_path.clone();
+                                let p_rev = tab_path.clone();
+                                menu.item(
+                                    PopupMenuItem::new(crate::locales::tr("split_right")).on_click(
+                                        move |_, _, cx| {
+                                            ed_s.update(cx, |e, cx| {
+                                                e.split_tab = Some(idx);
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                )
+                                .separator()
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("close_tab")).on_click(
+                                        move |_, _, cx| {
+                                            ed_c.update(cx, |e, cx| e.request_close_tab(idx, cx));
+                                        },
+                                    ),
+                                )
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("close_other_tabs"))
+                                        .disabled(!has_others)
+                                        .on_click(move |_, _, cx| {
+                                            ed_o.update(cx, |e, cx| e.close_other_tabs(idx, cx));
+                                        }),
+                                )
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("close_tabs_to_right"))
+                                        .disabled(!has_right)
+                                        .on_click(move |_, _, cx| {
+                                            ed_r.update(cx, |e, cx| e.close_tabs_to_right(idx, cx));
+                                        }),
+                                )
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("close_all_tabs"))
+                                        .on_click(move |_, _, cx| {
+                                            ed_a.update(cx, |e, cx| e.close_all_tabs(cx));
+                                        }),
+                                )
+                                .separator()
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("copy_path"))
+                                        .icon(IconName::Copy)
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                p_abs.display().to_string(),
+                                            ));
+                                        }),
+                                )
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("copy_relative_path"))
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                p_rel.clone(),
+                                            ));
+                                        }),
+                                )
+                                .item(
+                                    PopupMenuItem::new(crate::locales::tr("reveal_in_explorer"))
+                                        .icon(IconName::FolderOpen)
+                                        .on_click(move |_, _, cx| {
+                                            cx.reveal_path(&p_rev);
+                                        }),
+                                )
+                            })
                             .child(
                                 Button::new(SharedString::from(format!("ed-tab-{}", idx)))
                                     .cursor_pointer()
@@ -707,6 +960,78 @@ impl CodeEditorView {
             )
     }
 
+    fn render_breadcrumb_bar(&self, tab: &EditorTab, cx: &Context<Self>) -> impl IntoElement {
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let fg = cx.theme().foreground;
+        let rel = self
+            .root_dir
+            .as_ref()
+            .and_then(|r| tab.path.strip_prefix(r).ok())
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| tab.path.display().to_string());
+        let parts: Vec<String> = rel
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect();
+        let last_idx = parts.len().saturating_sub(1);
+
+        let icon_el: AnyElement = if let Some(svg_path) = self
+            .icon_theme
+            .as_ref()
+            .and_then(|t| t.resolve_icon(&tab.name, false, false, self.dark_mode))
+        {
+            img(svg_path.to_path_buf())
+                .size(px(14.))
+                .flex_none()
+                .into_any_element()
+        } else {
+            Icon::new(IconName::File)
+                .size(px(13.))
+                .flex_none()
+                .text_color(muted)
+                .into_any_element()
+        };
+
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .h(px(26.))
+            .px_3()
+            .border_b_1()
+            .border_color(border)
+            .bg(cx.theme().background)
+            .overflow_hidden()
+            .child(icon_el)
+            .children(parts.into_iter().enumerate().flat_map(|(i, part)| {
+                let is_last = i == last_idx;
+                let mut els: Vec<AnyElement> = Vec::new();
+                if i > 0 {
+                    els.push(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("›")
+                            .into_any_element(),
+                    );
+                }
+                els.push(
+                    div()
+                        .text_xs()
+                        .when(is_last, |d| {
+                            d.font_weight(FontWeight::MEDIUM).text_color(fg)
+                        })
+                        .when(!is_last, |d| d.text_color(muted))
+                        .child(part)
+                        .into_any_element(),
+                );
+                els
+            }))
+    }
+
     fn render_editor_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(idx) = self.active_tab else {
             return self.render_empty_editor(cx).into_any_element();
@@ -714,6 +1039,249 @@ impl CodeEditorView {
         let Some(tab) = self.tabs.get(idx) else {
             return self.render_empty_editor(cx).into_any_element();
         };
+
+        let disk_banner = if tab.disk_changed {
+            let warn_bg = cx.theme().warning.opacity(0.16);
+            let warn_border = cx.theme().warning;
+            Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_1()
+                    .bg(warn_bg)
+                    .border_b_1()
+                    .border_color(warn_border)
+                    .child(
+                        div()
+                            .text_xs()
+                            .child(crate::locales::tr("file_changed_on_disk")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Button::new("ed-disk-reload")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .xsmall()
+                                    .label(crate::locales::tr("reload_from_disk"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.reload_tab_from_disk(idx, window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-disk-keep")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .xsmall()
+                                    .label(crate::locales::tr("keep_local"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(t) = this.tabs.get_mut(idx) {
+                                            t.disk_changed = false;
+                                            t.last_disk_mtime = fs::metadata(&t.path)
+                                                .and_then(|m| m.modified())
+                                                .ok();
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
+        } else {
+            None
+        };
+
+        let primary_editor = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .w_full()
+            .overflow_hidden()
+            .child({
+                let state_for_menu = tab.state.clone();
+                let is_dirty = tab.dirty;
+                Editor::new(&tab.state)
+                    .bordered(false)
+                    .text_size(px(self.font_size))
+                    .h(relative(1.0))
+                    .context_menu(move |menu, _, cx| {
+                        use gpui_kit::component::input::{
+                            Copy as EdCopy, Cut as EdCut, Paste as EdPaste, Redo as EdRedo,
+                            Search as EdSearch, SelectAll as EdSelectAll, Undo as EdUndo,
+                        };
+                        let caps = state_for_menu.read(cx).context_menu_capabilities();
+                        let enabled = !caps.is_disabled();
+                        let editable = enabled && !caps.is_readonly();
+                        let copyable = caps.is_copyable();
+                        menu.menu_with_disabled(
+                            crate::locales::tr("undo_ctrlplus_z"),
+                            !editable,
+                            Box::new(EdUndo),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("redo_ctrlplus_y"),
+                            !editable,
+                            Box::new(EdRedo),
+                        )
+                        .separator()
+                        .menu_with_disabled(
+                            crate::locales::tr("cut_ctrlplus_x"),
+                            !(editable && copyable),
+                            Box::new(EdCut),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("copy_ctrlplus_c"),
+                            !copyable,
+                            Box::new(EdCopy),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("paste_ctrlplus_v"),
+                            !editable,
+                            Box::new(EdPaste),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("select_all_ctrlplus_a"),
+                            !enabled,
+                            Box::new(EdSelectAll),
+                        )
+                        .separator()
+                        .menu_with_disabled(
+                            crate::locales::tr("find_ctrlplus_f"),
+                            !enabled,
+                            Box::new(EdSearch),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("go_to_line_ctrlplus_g"),
+                            !enabled,
+                            Box::new(GoToEditorLine),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("format_altplus_shiftplus_f"),
+                            !editable,
+                            Box::new(FormatEditorFile),
+                        )
+                        .separator()
+                        .menu_with_disabled(
+                            crate::locales::tr("git_diff"),
+                            !enabled,
+                            Box::new(ShowGitDiff),
+                        )
+                        .separator()
+                        .menu_with_disabled(
+                            crate::locales::tr("zez_json_pretty"),
+                            !copyable,
+                            Box::new(ToolJsonPretty),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("zez_b64_decode"),
+                            !copyable,
+                            Box::new(ToolB64Decode),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("zez_b64_encode"),
+                            !copyable,
+                            Box::new(ToolB64Encode),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("zez_jwt_decode"),
+                            !copyable,
+                            Box::new(ToolJwtDecode),
+                        )
+                        .menu_with_disabled(
+                            crate::locales::tr("zez_sha256"),
+                            !copyable,
+                            Box::new(ToolSha256),
+                        )
+                        .separator()
+                        .menu_with_disabled(
+                            crate::locales::tr("save_ctrlplus_s"),
+                            !(editable && is_dirty),
+                            Box::new(SaveEditorFile),
+                        )
+                    })
+            });
+
+        let editor_area: AnyElement =
+            if let Some(split_tab) = self.split_tab.and_then(|si| self.tabs.get(si)) {
+                let border = cx.theme().border;
+                let muted = cx.theme().muted_foreground;
+                let split_header = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .h(px(28.))
+                    .px_2p5()
+                    .border_b_1()
+                    .border_color(border)
+                    .bg(cx.theme().tab_bar)
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(muted)
+                            .truncate()
+                            .child(split_tab.name.clone()),
+                    )
+                    .child(
+                        Button::new("ed-split-close")
+                            .cursor_pointer()
+                            .ghost()
+                            .xsmall()
+                            .label("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.split_tab = None;
+                                cx.notify();
+                            })),
+                    );
+                let right_pane = div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .border_l_1()
+                    .border_color(border)
+                    .child(split_header)
+                    .child(
+                        div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
+                            Editor::new(&split_tab.state)
+                                .bordered(false)
+                                .text_size(px(self.font_size))
+                                .h(relative(1.0)),
+                        ),
+                    );
+
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(
+                        h_resizable("editor-code-split")
+                            .with_state(&self.code_split_state)
+                            .child(
+                                resizable_panel()
+                                    .size_range(px(220.)..px(2400.))
+                                    .child(primary_editor),
+                            )
+                            .child(
+                                resizable_panel()
+                                    .size_range(px(220.)..px(2400.))
+                                    .child(right_pane),
+                            ),
+                    )
+                    .into_any_element()
+            } else {
+                primary_editor.into_any_element()
+            };
 
         div()
             .flex()
@@ -723,85 +1291,9 @@ impl CodeEditorView {
             .min_w_0()
             .overflow_hidden()
             .child(self.render_tabs_bar(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .w_full()
-                    .overflow_hidden()
-                    .child({
-                        let state_for_menu = tab.state.clone();
-                        let is_dirty = tab.dirty;
-                        Editor::new(&tab.state)
-                            .bordered(false)
-                            .text_size(px(self.font_size))
-                            .h(relative(1.0))
-                            .context_menu(move |menu, _, cx| {
-                                use gpui_kit::component::input::{
-                                    Copy as EdCopy, Cut as EdCut, Paste as EdPaste, Redo as EdRedo,
-                                    Search as EdSearch, SelectAll as EdSelectAll, Undo as EdUndo,
-                                };
-                                let caps = state_for_menu.read(cx).context_menu_capabilities();
-                                let enabled = !caps.is_disabled();
-                                let editable = enabled && !caps.is_readonly();
-                                let copyable = caps.is_copyable();
-                                menu.menu_with_disabled(
-                                    crate::locales::tr("undo_ctrlplus_z"),
-                                    !editable,
-                                    Box::new(EdUndo),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("redo_ctrlplus_y"),
-                                    !editable,
-                                    Box::new(EdRedo),
-                                )
-                                .separator()
-                                .menu_with_disabled(
-                                    crate::locales::tr("cut_ctrlplus_x"),
-                                    !(editable && copyable),
-                                    Box::new(EdCut),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("copy_ctrlplus_c"),
-                                    !copyable,
-                                    Box::new(EdCopy),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("paste_ctrlplus_v"),
-                                    !editable,
-                                    Box::new(EdPaste),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("select_all_ctrlplus_a"),
-                                    !enabled,
-                                    Box::new(EdSelectAll),
-                                )
-                                .separator()
-                                .menu_with_disabled(
-                                    crate::locales::tr("find_ctrlplus_f"),
-                                    !enabled,
-                                    Box::new(EdSearch),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("go_to_line_ctrlplus_g"),
-                                    !enabled,
-                                    Box::new(GoToEditorLine),
-                                )
-                                .menu_with_disabled(
-                                    crate::locales::tr("format_altplus_shiftplus_f"),
-                                    !editable,
-                                    Box::new(FormatEditorFile),
-                                )
-                                .separator()
-                                .menu_with_disabled(
-                                    crate::locales::tr("save_ctrlplus_s"),
-                                    !(editable && is_dirty),
-                                    Box::new(SaveEditorFile),
-                                )
-                            })
-                    }),
-            )
+            .child(self.render_breadcrumb_bar(tab, cx))
+            .children(disk_banner)
+            .child(editor_area)
             .into_any_element()
     }
 
@@ -1001,6 +1493,23 @@ impl CodeEditorView {
                     .into_any_element()
             };
 
+        let branch_chip = self.git_branch.as_ref().map(|branch| {
+            let active_file_opt = self
+                .active_tab
+                .and_then(|i| self.tabs.get(i))
+                .map(|t| t.path.clone());
+            Button::new("ed-sb-git-branch")
+                .cursor_pointer()
+                .ghost()
+                .xsmall()
+                .label(format!("⎇ {}", branch))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(p) = active_file_opt.clone() {
+                        this.open_git_diff_modal(p, window, cx);
+                    }
+                }))
+        });
+
         div()
             .flex_none()
             .flex()
@@ -1012,7 +1521,16 @@ impl CodeEditorView {
             .border_t_1()
             .border_color(border)
             .bg(cx.theme().status_bar)
-            .child(div().flex_1().min_w_0().child(left_info))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .children(branch_chip)
+                    .child(div().flex_1().min_w_0().child(left_info)),
+            )
             .child(div().flex_none().child(right_controls))
     }
 
@@ -1203,6 +1721,582 @@ impl CodeEditorView {
                         ),
                 )
                 .into_any_element(),
+            EditorModal::QuickOpen => {
+                let root_ref = self.root_dir.as_ref();
+                let list_items: Vec<AnyElement> = if self.quick_open_results.is_empty() {
+                    vec![div()
+                        .p_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(crate::locales::tr("no_matching_files_found"))
+                        .into_any_element()]
+                } else {
+                    self.quick_open_results
+                        .iter()
+                        .enumerate()
+                        .map(|(i, entry)| {
+                            let is_sel = i == self.quick_open_selected;
+                            let path = entry.path.clone();
+                            let name = entry.name.clone();
+                            let rel = root_ref
+                                .and_then(|r| entry.path.strip_prefix(r).ok())
+                                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                                .unwrap_or_else(|| entry.path.display().to_string());
+                            let icon_el: AnyElement =
+                                if let Some(svg_path) = self.icon_theme.as_ref().and_then(|t| {
+                                    t.resolve_icon(&name, false, false, self.dark_mode)
+                                }) {
+                                    img(svg_path.to_path_buf())
+                                        .size(px(15.))
+                                        .flex_none()
+                                        .into_any_element()
+                                } else {
+                                    Icon::new(IconName::File)
+                                        .size(px(14.))
+                                        .flex_none()
+                                        .text_color(muted)
+                                        .into_any_element()
+                                };
+                            Button::new(SharedString::from(format!("ed-qo-item-{}", i)))
+                                .cursor_pointer()
+                                .ghost()
+                                .w_full()
+                                .h_auto()
+                                .justify_start()
+                                .accessibility_label(rel.clone())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .w_full()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .when(is_sel, |d| d.bg(cx.theme().list_active))
+                                        .child(icon_el)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_baseline()
+                                                .gap_2()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .child(name),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .truncate()
+                                                        .child(rel),
+                                                ),
+                                        ),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.modal = None;
+                                    this.open_file_in_tab(path.clone(), window, cx);
+                                }))
+                                .into_any_element()
+                        })
+                        .collect()
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                        match ev.keystroke.key.as_str() {
+                            "down" => {
+                                if !this.quick_open_results.is_empty() {
+                                    this.quick_open_selected = (this.quick_open_selected + 1)
+                                        % this.quick_open_results.len();
+                                    cx.notify();
+                                }
+                            }
+                            "up" => {
+                                if !this.quick_open_results.is_empty() {
+                                    this.quick_open_selected = this
+                                        .quick_open_selected
+                                        .checked_sub(1)
+                                        .unwrap_or(this.quick_open_results.len() - 1);
+                                    cx.notify();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(crate::locales::tr("quick_open_ctrlplus_p")),
+                            )
+                            .child(
+                                Button::new("ed-qo-close")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label("×")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(Input::new(&self.modal_input).small())
+                    .child(
+                        div()
+                            .max_h(px(320.))
+                            .overflow_y_scrollbar()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .children(list_items),
+                    )
+                    .into_any_element()
+            }
+            EditorModal::GlobalSearch => {
+                let root_ref = self.root_dir.as_ref();
+                let hit_items: Vec<AnyElement> = if self.global_search_hits.is_empty() {
+                    vec![div()
+                        .p_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(crate::locales::tr("no_content_matches"))
+                        .into_any_element()]
+                } else {
+                    self.global_search_hits
+                        .iter()
+                        .enumerate()
+                        .map(|(i, hit)| {
+                            let path = hit.path.clone();
+                            let line = hit.line;
+                            let col = hit.col;
+                            let rel = root_ref
+                                .and_then(|r| hit.path.strip_prefix(r).ok())
+                                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                                .unwrap_or_else(|| hit.path.display().to_string());
+                            let header = format!("{}:{}", rel, line);
+                            let preview = hit.preview.clone();
+                            Button::new(SharedString::from(format!("ed-gs-hit-{}", i)))
+                                .cursor_pointer()
+                                .ghost()
+                                .w_full()
+                                .h_auto()
+                                .justify_start()
+                                .accessibility_label(header.clone())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .w_full()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(cx.theme().primary)
+                                                .truncate()
+                                                .child(header),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(cx.theme().mono_font_family.clone())
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .truncate()
+                                                .child(preview),
+                                        ),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.modal = None;
+                                    this.open_file_at_location(
+                                        path.clone(),
+                                        line,
+                                        Some(col),
+                                        window,
+                                        cx,
+                                    );
+                                }))
+                                .into_any_element()
+                        })
+                        .collect()
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div().text_sm().font_weight(FontWeight::BOLD).child(
+                                    crate::locales::tr("global_search_ctrlplus_shiftplus_f"),
+                                ),
+                            )
+                            .child(
+                                Button::new("ed-gs-close")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label("×")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.global_search_input).small()),
+                            )
+                            .child(
+                                Button::new("ed-gs-case")
+                                    .cursor_pointer()
+                                    .when(self.global_search_case, |b| b.primary())
+                                    .when(!self.global_search_case, |b| b.outline())
+                                    .small()
+                                    .label("Aa")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.global_search_case = !this.global_search_case;
+                                        this.run_global_search(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-gs-run")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .small()
+                                    .label(crate::locales::tr("search_action"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.run_global_search(cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.global_replace_input).small()),
+                            )
+                            .child(
+                                Button::new("ed-gs-replace")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .small()
+                                    .label(crate::locales::tr("replace_all"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.run_global_replace(window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .max_h(px(340.))
+                            .overflow_y_scrollbar()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .border_t_1()
+                            .border_color(border)
+                            .pt_1p5()
+                            .children(hit_items),
+                    )
+                    .into_any_element()
+            }
+            EditorModal::GitDiff { title } => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_sm().font_weight(FontWeight::BOLD).child(format!(
+                            "{}: {}",
+                            crate::locales::tr("git_diff"),
+                            title
+                        )))
+                        .child(
+                            Button::new("ed-diff-close")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .label("×")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div().h(px(420.)).w_full().overflow_hidden().child(
+                        Textarea::new(&self.diff_view_state)
+                            .readonly(true)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_xs()
+                            .h(relative(1.0)),
+                    ),
+                )
+                .into_any_element(),
+            EditorModal::ToolResult { title } => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::BOLD)
+                                .child(title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    Button::new("ed-tool-copy")
+                                        .cursor_pointer()
+                                        .outline()
+                                        .xsmall()
+                                        .label(crate::locales::tr("copy"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let t =
+                                                this.tool_result_state.read(cx).value().to_string();
+                                            cx.write_to_clipboard(ClipboardItem::new_string(t));
+                                            this.status_msg = Some((
+                                                false,
+                                                crate::locales::tr("copied_to_clipboard").into(),
+                                            ));
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("ed-tool-close")
+                                        .cursor_pointer()
+                                        .ghost()
+                                        .xsmall()
+                                        .label("×")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.modal = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                )
+                .child(
+                    div().h(px(320.)).w_full().overflow_hidden().child(
+                        Textarea::new(&self.tool_result_state)
+                            .readonly(true)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_xs()
+                            .h(relative(1.0)),
+                    ),
+                )
+                .into_any_element(),
+            EditorModal::AskProject => {
+                let root_dir = self.root_dir.clone();
+                let hit_els: Vec<AnyElement> = if self.rag_busy {
+                    vec![div()
+                        .p_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(crate::locales::tr("running"))
+                        .into_any_element()]
+                } else if self.rag_hits.is_empty() {
+                    vec![div()
+                        .p_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(crate::locales::tr("no_rag_matches"))
+                        .into_any_element()]
+                } else {
+                    self.rag_hits
+                        .iter()
+                        .enumerate()
+                        .map(|(i, hit)| {
+                            let src = hit.source.clone();
+                            let score = hit.score;
+                            let preview: String = {
+                                let t = hit.text.replace('\n', " ");
+                                if t.chars().count() > 160 {
+                                    format!("{}…", t.chars().take(159).collect::<String>())
+                                } else {
+                                    t
+                                }
+                            };
+                            let target_opt = root_dir.as_ref().map(|r| r.join(&src));
+                            Button::new(SharedString::from(format!("ed-rag-hit-{}", i)))
+                                .cursor_pointer()
+                                .ghost()
+                                .w_full()
+                                .h_auto()
+                                .justify_start()
+                                .accessibility_label(src.clone())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .w_full()
+                                        .px_2()
+                                        .py_1()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(cx.theme().primary)
+                                                        .truncate()
+                                                        .child(src),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .child(format!("{:.2}", score)),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .truncate()
+                                                .child(preview),
+                                        ),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if let Some(p) = target_opt.clone() {
+                                        if p.is_file() {
+                                            this.modal = None;
+                                            this.open_file_in_tab(p, window, cx);
+                                        }
+                                    }
+                                }))
+                                .into_any_element()
+                        })
+                        .collect()
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(Icon::new(IconName::Bot).size(px(16.)))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(crate::locales::tr("ask_project")),
+                                    ),
+                            )
+                            .child(
+                                Button::new("ed-rag-close")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label("×")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.modal = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.rag_query_input).small()),
+                            )
+                            .child(
+                                Button::new("ed-rag-search")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .small()
+                                    .label(crate::locales::tr("search_action"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.run_project_rag(false, window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-rag-reindex")
+                                    .cursor_pointer()
+                                    .outline()
+                                    .small()
+                                    .label(crate::locales::tr("reindex_project"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.run_project_rag(true, window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .max_h(px(340.))
+                            .overflow_y_scrollbar()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .border_t_1()
+                            .border_color(border)
+                            .pt_1p5()
+                            .children(hit_els),
+                    )
+                    .into_any_element()
+            }
             EditorModal::EncodingAndEol => {
                 let (cur_enc, cur_eol) = self
                     .active_tab
@@ -1413,8 +2507,8 @@ impl CodeEditorView {
                                     .primary()
                                     .small()
                                     .label(crate::locales::tr("save_and_close"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if this.save_tab(tab_idx, cx) {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if this.save_tab(tab_idx, window, cx) {
                                             this.modal = None;
                                             this.force_close_tab(tab_idx, cx);
                                         }
@@ -1425,6 +2519,14 @@ impl CodeEditorView {
             }
         };
 
+        let modal_width = match modal {
+            EditorModal::GlobalSearch | EditorModal::GitDiff { .. } | EditorModal::AskProject => {
+                px(680.)
+            }
+            EditorModal::ToolResult { .. } => px(580.),
+            EditorModal::QuickOpen => px(540.),
+            _ => px(400.),
+        };
         Some(
             div()
                 .absolute()
@@ -1435,7 +2537,7 @@ impl CodeEditorView {
                 .bg(hsla(0.0, 0.0, 0.0, 0.45))
                 .child(
                     div()
-                        .w(px(400.))
+                        .w(modal_width)
                         .max_w(relative(0.92))
                         .p_4()
                         .rounded_lg()
@@ -1510,16 +2612,80 @@ impl Render for CodeEditorView {
             .size_full()
             .bg(bg)
             .text_color(fg)
-            .on_action(cx.listener(|this, _: &SaveEditorFile, _, cx| {
-                this.save_active_tab(cx);
+            .on_action(cx.listener(|this, _: &SaveEditorFile, window, cx| {
+                this.save_active_tab(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &SaveAllEditorFiles, _, cx| {
-                this.save_all_tabs(cx);
+            .on_action(cx.listener(|this, _: &SaveAllEditorFiles, window, cx| {
+                this.save_all_tabs(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CloseEditorTab, _, cx| {
                 if let Some(idx) = this.active_tab {
                     this.request_close_tab(idx, cx);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &NextEditorTab, _, cx| {
+                this.cycle_active_tab(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PrevEditorTab, _, cx| {
+                this.cycle_active_tab(-1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &QuickOpenEditor, window, cx| {
+                this.open_quick_open_modal(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GlobalSearchEditor, window, cx| {
+                this.open_global_search_modal(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GotoDefinition, window, cx| {
+                this.run_lsp_for_active(zez::LspQueryKind::Definition, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowGitDiff, window, cx| {
+                if let Some(p) = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.path.clone())
+                {
+                    this.open_git_diff_modal(p, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToolJsonPretty, window, cx| {
+                let sel = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.state.read(cx).selected_value().to_string())
+                    .unwrap_or_default();
+                this.run_selection_tool("json", &sel, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToolB64Decode, window, cx| {
+                let sel = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.state.read(cx).selected_value().to_string())
+                    .unwrap_or_default();
+                this.run_selection_tool("b64_dec", &sel, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToolB64Encode, window, cx| {
+                let sel = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.state.read(cx).selected_value().to_string())
+                    .unwrap_or_default();
+                this.run_selection_tool("b64_enc", &sel, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToolJwtDecode, window, cx| {
+                let sel = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.state.read(cx).selected_value().to_string())
+                    .unwrap_or_default();
+                this.run_selection_tool("jwt", &sel, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToolSha256, window, cx| {
+                let sel = this
+                    .active_tab
+                    .and_then(|i| this.tabs.get(i))
+                    .map(|t| t.state.read(cx).selected_value().to_string())
+                    .unwrap_or_default();
+                this.run_selection_tool("sha256", &sel, window, cx);
             }))
             .on_action(cx.listener(|this, _: &FormatEditorFile, window, cx| {
                 this.format_active_tab(window, cx);

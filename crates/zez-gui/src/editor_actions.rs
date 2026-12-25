@@ -83,8 +83,527 @@ impl CodeEditorView {
         ));
 
         self.save_current_workspace();
+        self.refresh_quick_open_cache();
+        self.refresh_git_status();
         if persist {
             self.emit_config_changed(cx);
+        }
+    }
+
+    pub(crate) fn refresh_git_status(&mut self) {
+        let Some(root) = self.root_dir.as_ref() else {
+            self.git_branch = None;
+            self.git_statuses.clear();
+            return;
+        };
+        if let Some(st) = zez::detect_editor_git_status(root) {
+            self.git_branch = Some(st.branch);
+            self.git_statuses = st.files;
+        } else {
+            self.git_branch = None;
+            self.git_statuses.clear();
+        }
+    }
+
+    pub(crate) fn open_git_diff_modal(
+        &mut self,
+        file: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.as_ref() else {
+            return;
+        };
+        let title = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| file.display().to_string());
+        let text = match zez::get_editor_git_diff(root, &file) {
+            Ok(d) => d,
+            Err(e) => e.to_string(),
+        };
+        self.diff_view_state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+        });
+        self.modal = Some(EditorModal::GitDiff { title });
+        cx.notify();
+    }
+
+    pub(crate) fn open_ask_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.root_dir.is_none() {
+            return;
+        }
+        self.rag_query_input.update(cx, |s, cx| {
+            s.focus(window, cx);
+        });
+        self.modal = Some(EditorModal::AskProject);
+        cx.notify();
+    }
+
+    pub(crate) fn run_project_rag(
+        &mut self,
+        reindex: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.rag_busy {
+            return;
+        }
+        let q = self.rag_query_input.read(cx).value().to_string();
+        self.rag_busy = true;
+        self.status_msg = Some((false, crate::locales::tr("running").into()));
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::query_editor_project_rag(&root, &q, reindex, 12) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, _, cx| {
+                view.rag_busy = false;
+                match res {
+                    Ok(hits) => {
+                        let c = hits.len();
+                        view.rag_hits = hits;
+                        view.status_msg =
+                            Some((false, format!("RAG: {} eşleşme bulundu", c).into()));
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn show_lsp_status_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let langs = ["rust", "go", "python", "typescript"];
+        let mut lines = Vec::new();
+        for lang in langs {
+            if let Some(spec) = zez::lsp_server_spec_for_language(lang) {
+                let installed = zez::is_lsp_server_installed(&spec);
+                let mark = if installed { "✓" } else { "✗" };
+                lines.push(format!(
+                    "{} {} ({}) — {}",
+                    mark,
+                    spec.language,
+                    spec.program,
+                    if installed {
+                        "kurulu"
+                    } else {
+                        spec.install_hint
+                    }
+                ));
+            }
+        }
+        let text = lines.join("\n");
+        self.tool_result_state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+        });
+        self.modal = Some(EditorModal::ToolResult {
+            title: crate::locales::tr("lsp_status").to_string(),
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn run_lsp_for_active(
+        &mut self,
+        kind: zez::LspQueryKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        let Some(tab) = self.active_tab.and_then(|i| self.tabs.get(i)) else {
+            return;
+        };
+        let file = tab.path.clone();
+        let lang = tab.language;
+        let content = tab.state.read(cx).value().to_string();
+        let pos = tab.state.read(cx).cursor_position();
+        self.status_msg = Some((false, "LSP sorgulanıyor...".into()));
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async move {
+            zez::run_lsp_query(
+                &root,
+                &file,
+                lang,
+                &content,
+                pos.line,
+                pos.character,
+                kind,
+                std::time::Duration::from_secs(8),
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match res {
+                Ok(zez::LspQueryResult::Location {
+                    path,
+                    line_1,
+                    col_1,
+                }) => {
+                    view.open_file_at_location(path, line_1, Some(col_1), window, cx);
+                    view.status_msg = Some((false, format!("LSP → satır {}", line_1).into()));
+                    cx.notify();
+                }
+                Ok(zez::LspQueryResult::HoverText(text)) => {
+                    view.tool_result_state.update(cx, |s, cx| {
+                        s.set_value(text, window, cx);
+                    });
+                    view.modal = Some(EditorModal::ToolResult {
+                        title: crate::locales::tr("lsp_hover").to_string(),
+                    });
+                    view.status_msg = None;
+                    cx.notify();
+                }
+                Ok(zez::LspQueryResult::Empty) => {
+                    view.status_msg = Some((false, "LSP sonuç döndürmedi.".into()));
+                    cx.notify();
+                }
+                Err(err) => {
+                    view.status_msg = Some((true, err.to_string().into()));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_selection_tool(
+        &mut self,
+        kind: &str,
+        selected: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = selected.trim();
+        if input.is_empty() {
+            self.status_msg = Some((true, crate::locales::tr("select_text_first").into()));
+            cx.notify();
+            return;
+        }
+        let (title, result) = match kind {
+            "json" => (
+                "JSON Format",
+                zez::run_json(input, zez::JsonAction::Format).map_err(|e| e.to_string()),
+            ),
+            "b64_dec" => (
+                "Base64 Decode",
+                zez::base64_decode(input)
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                    .map_err(|e| e.to_string()),
+            ),
+            "b64_enc" => (
+                "Base64 Encode",
+                Ok(zez::base64_encode(input.as_bytes(), false)),
+            ),
+            "jwt" => (
+                "JWT Decode",
+                zez::run_jwt_decode(input)
+                    .map(|d| {
+                        let notes = if d.time_notes.is_empty() {
+                            String::new()
+                        } else {
+                            format!("\n\n-- Zaman Notları --\n{}", d.time_notes.join("\n"))
+                        };
+                        format!(
+                            "-- Header --\n{}\n\n-- Payload --\n{}{}",
+                            d.header_pretty, d.payload_pretty, notes
+                        )
+                    })
+                    .map_err(|e| e.to_string()),
+            ),
+            "sha256" => {
+                let h = zez::run_hash_text(input, zez::HashAlgorithm::Sha256, None);
+                ("SHA-256", Ok(h.digest))
+            }
+            _ => (crate::locales::tr("tool_result"), Ok(input.to_string())),
+        };
+        let text = match result {
+            Ok(out) => out,
+            Err(err) => format!("Hata: {}", err),
+        };
+        self.tool_result_state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+        });
+        self.modal = Some(EditorModal::ToolResult {
+            title: title.to_string(),
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_quick_open_cache(&mut self) {
+        let Some(root) = self.root_dir.as_ref() else {
+            self.quick_open_files.clear();
+            return;
+        };
+        self.quick_open_files =
+            zez::list_editor_files_recursive(root, 4000, self.show_hidden, self.ignore_noisy_dirs)
+                .unwrap_or_default();
+    }
+
+    pub(crate) fn update_quick_open_results(&mut self, query: &str) {
+        let Some(root) = self.root_dir.as_ref() else {
+            self.quick_open_results.clear();
+            self.quick_open_selected = 0;
+            return;
+        };
+        self.quick_open_results =
+            zez::fuzzy_search_editor_files(&self.quick_open_files, root, query, 40);
+        self.quick_open_selected = 0;
+    }
+
+    pub(crate) fn open_quick_open_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.root_dir.is_none() {
+            return;
+        }
+        if self.quick_open_files.is_empty() {
+            self.refresh_quick_open_cache();
+        }
+        self.update_quick_open_results("");
+        let ph = crate::locales::tr("quick_open_placeholder");
+        self.modal_input.update(cx, |s, cx| {
+            s.set_placeholder(ph, window, cx);
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+        self.modal = Some(EditorModal::QuickOpen);
+        cx.notify();
+    }
+
+    pub(crate) fn cycle_active_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self.tabs.len();
+        if len <= 1 {
+            return;
+        }
+        let cur = self.active_tab.unwrap_or(0) as isize;
+        let next = (cur + delta).rem_euclid(len as isize) as usize;
+        self.active_tab = Some(next);
+        self.save_current_workspace();
+        self.emit_config_changed(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_other_tabs(&mut self, keep_idx: usize, cx: &mut Context<Self>) {
+        if keep_idx >= self.tabs.len() {
+            return;
+        }
+        let to_close: Vec<usize> = (0..self.tabs.len())
+            .filter(|&i| i != keep_idx)
+            .rev()
+            .collect();
+        for idx in to_close {
+            if self.tabs.get(idx).is_some_and(|t| t.dirty) {
+                self.request_close_tab(idx, cx);
+                return;
+            }
+            self.force_close_tab(idx, cx);
+        }
+    }
+
+    pub(crate) fn close_tabs_to_right(&mut self, keep_idx: usize, cx: &mut Context<Self>) {
+        if keep_idx + 1 >= self.tabs.len() {
+            return;
+        }
+        let to_close: Vec<usize> = ((keep_idx + 1)..self.tabs.len()).rev().collect();
+        for idx in to_close {
+            if self.tabs.get(idx).is_some_and(|t| t.dirty) {
+                self.request_close_tab(idx, cx);
+                return;
+            }
+            self.force_close_tab(idx, cx);
+        }
+    }
+
+    pub(crate) fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
+        let to_close: Vec<usize> = (0..self.tabs.len()).rev().collect();
+        for idx in to_close {
+            if self.tabs.get(idx).is_some_and(|t| t.dirty) {
+                self.request_close_tab(idx, cx);
+                return;
+            }
+            self.force_close_tab(idx, cx);
+        }
+    }
+
+    pub(crate) fn open_global_search_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.root_dir.is_none() {
+            return;
+        }
+        self.global_search_input.update(cx, |s, cx| {
+            s.focus(window, cx);
+        });
+        self.modal = Some(EditorModal::GlobalSearch);
+        cx.notify();
+    }
+
+    pub(crate) fn run_global_search(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.as_ref() else {
+            return;
+        };
+        let q = self.global_search_input.read(cx).value().to_string();
+        if q.trim().is_empty() {
+            self.global_search_hits.clear();
+            cx.notify();
+            return;
+        }
+        match zez::search_editor_content(
+            root,
+            &q,
+            self.global_search_case,
+            self.show_hidden,
+            self.ignore_noisy_dirs,
+            200,
+        ) {
+            Ok(hits) => {
+                let count = hits.len();
+                self.global_search_hits = hits;
+                self.status_msg = Some((false, format!("{} eşleşme bulundu", count).into()));
+            }
+            Err(err) => {
+                self.status_msg = Some((true, err.to_string().into()));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn run_global_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        let q = self.global_search_input.read(cx).value().to_string();
+        let rep = self.global_replace_input.read(cx).value().to_string();
+        if q.is_empty() {
+            return;
+        }
+        match zez::replace_in_editor_files(
+            &root,
+            &q,
+            &rep,
+            self.global_search_case,
+            self.show_hidden,
+            self.ignore_noisy_dirs,
+        ) {
+            Ok((files, count)) => {
+                self.status_msg = Some((
+                    false,
+                    format!("{} dosyada {} değişiklik yapıldı", files, count).into(),
+                ));
+                self.check_external_file_changes(window, cx);
+                self.run_global_search(cx);
+            }
+            Err(err) => {
+                self.status_msg = Some((true, err.to_string().into()));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn reload_tab_from_disk(
+        &mut self,
+        idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.tabs.get(idx).map(|t| t.path.clone()) else {
+            return;
+        };
+        let Ok(loaded) = read_editor_file(&path, DEFAULT_MAX_EDITOR_FILE_BYTES) else {
+            return;
+        };
+        let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let tab_name = if let Some(tab) = self.tabs.get_mut(idx) {
+            let name = tab.name.clone();
+            tab.encoding = loaded.encoding;
+            tab.line_ending = loaded.line_ending;
+            tab.size = loaded.size;
+            tab.dirty = false;
+            tab.disk_changed = false;
+            tab.last_disk_mtime = mtime;
+            let state = tab.state.clone();
+            state.update(cx, |s, cx| {
+                s.set_value(loaded.content, window, cx);
+            });
+            name
+        } else {
+            return;
+        };
+        // `set_value` change event `dirty` bayrağını true yapabilir; diskten yeni yüklendiği için temizle.
+        if let Some(tab) = self.tabs.get_mut(idx) {
+            tab.dirty = false;
+        }
+        self.status_msg = Some((
+            false,
+            format!("{}: {}", crate::locales::tr("reloaded_from_disk"), tab_name).into(),
+        ));
+        cx.notify();
+    }
+
+    pub(crate) fn check_external_file_changes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut to_reload = Vec::new();
+        let mut any_flagged = false;
+        for (idx, tab) in self.tabs.iter_mut().enumerate() {
+            let Ok(meta) = fs::metadata(&tab.path) else {
+                continue;
+            };
+            let Ok(mtime) = meta.modified() else {
+                continue;
+            };
+            if let Some(prev) = tab.last_disk_mtime {
+                if mtime != prev {
+                    if tab.dirty {
+                        if !tab.disk_changed {
+                            tab.disk_changed = true;
+                            any_flagged = true;
+                        }
+                    } else {
+                        to_reload.push(idx);
+                    }
+                }
+            } else {
+                tab.last_disk_mtime = Some(mtime);
+            }
+        }
+        self.refresh_git_status();
+        for idx in to_reload {
+            self.reload_tab_from_disk(idx, window, cx);
+        }
+        if any_flagged {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn open_file_at_location(
+        &mut self,
+        path: PathBuf,
+        line_1: u32,
+        col_1: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file_in_tab(path.clone(), window, cx);
+        if let Some(tab) = self.tabs.iter().find(|t| t.path == path) {
+            let pos = gpui_kit::component::input::Position {
+                line: line_1.saturating_sub(1),
+                character: col_1.unwrap_or(1).saturating_sub(1),
+            };
+            tab.state.update(cx, |s, cx| {
+                s.set_cursor_position(pos, window, cx);
+                s.focus(window, cx);
+            });
+            cx.notify();
         }
     }
 
@@ -131,6 +650,8 @@ impl CodeEditorView {
             self.load_dir_into_cache(&dir);
         }
         self.refresh_search_results();
+        self.refresh_quick_open_cache();
+        self.refresh_git_status();
         cx.notify();
     }
 
@@ -208,16 +729,36 @@ impl CodeEditorView {
         });
 
         let tab_path = path.clone();
-        let sub = cx.subscribe(&state, move |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                if let Some(tab) = this.tabs.iter_mut().find(|t| t.path == tab_path) {
-                    if !tab.dirty {
-                        tab.dirty = true;
-                        cx.notify();
+        let last_disk_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let sub = cx.subscribe_in(
+            &state,
+            window,
+            move |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    if let Some(tab) = this.tabs.iter_mut().find(|t| t.path == tab_path) {
+                        if !tab.dirty {
+                            tab.dirty = true;
+                            cx.notify();
+                        }
+                    }
+                    if this.auto_save {
+                        this.auto_save_gen = this.auto_save_gen.wrapping_add(1);
+                        let gen = this.auto_save_gen;
+                        cx.spawn_in(window, async move |this, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(1500))
+                                .await;
+                            let _ = this.update_in(cx, |view, window, cx| {
+                                if view.auto_save && view.auto_save_gen == gen {
+                                    view.save_all_tabs(window, cx);
+                                }
+                            });
+                        })
+                        .detach();
                     }
                 }
-            }
-        });
+            },
+        );
 
         self.tabs.push(EditorTab {
             path,
@@ -227,6 +768,8 @@ impl CodeEditorView {
             line_ending,
             size,
             dirty: false,
+            last_disk_mtime,
+            disk_changed: false,
             state,
             _subscription: sub,
         });
@@ -239,13 +782,13 @@ impl CodeEditorView {
         cx.notify();
     }
 
-    pub(crate) fn save_active_tab(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(idx) = self.active_tab {
-            self.save_tab(idx, cx);
+            self.save_tab(idx, window, cx);
         }
     }
 
-    pub(crate) fn save_all_tabs(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dirty_indices: Vec<usize> = self
             .tabs
             .iter()
@@ -257,7 +800,7 @@ impl CodeEditorView {
         }
         let mut saved = 0usize;
         for idx in dirty_indices {
-            if self.save_tab(idx, cx) {
+            if self.save_tab(idx, window, cx) {
                 saved += 1;
             }
         }
@@ -268,20 +811,45 @@ impl CodeEditorView {
         cx.notify();
     }
 
-    pub(crate) fn save_tab(&mut self, idx: usize, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn save_tab(
+        &mut self,
+        idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(tab) = self.tabs.get(idx) else {
             return false;
         };
         let path = tab.path.clone();
-        let content = tab.state.read(cx).value().to_string();
+        let mut content = tab.state.read(cx).value().to_string();
         let encoding = tab.encoding;
         let line_ending = tab.line_ending;
         let name = tab.name.clone();
+        let lang_id = tab.language;
+
+        if self.format_on_save {
+            if let Ok((formatted, _)) =
+                format_editor_content_ex(&content, lang_id, line_ending, Some(&name))
+            {
+                if formatted != content {
+                    content = formatted;
+                    if let Some(tab) = self.tabs.get(idx) {
+                        let c = content.clone();
+                        tab.state.update(cx, |s, cx| {
+                            s.set_value(c, window, cx);
+                        });
+                    }
+                }
+            }
+        }
 
         match write_editor_file_with_options(&path, &content, encoding, line_ending) {
             Ok(written_bytes) => {
+                let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
                 if let Some(tab) = self.tabs.get_mut(idx) {
                     tab.dirty = false;
+                    tab.disk_changed = false;
+                    tab.last_disk_mtime = mtime;
                     tab.size = written_bytes;
                 }
                 if name.eq_ignore_ascii_case("launch.json") {
@@ -298,6 +866,7 @@ impl CodeEditorView {
                     )
                     .into(),
                 ));
+                self.refresh_git_status();
                 cx.notify();
                 true
             }
@@ -507,6 +1076,13 @@ impl CodeEditorView {
             return;
         }
         self.tabs.remove(idx);
+        if let Some(si) = self.split_tab {
+            if si == idx {
+                self.split_tab = None;
+            } else if si > idx {
+                self.split_tab = Some(si - 1);
+            }
+        }
         self.active_tab = if self.tabs.is_empty() {
             None
         } else if let Some(active) = self.active_tab {
@@ -721,6 +1297,16 @@ impl CodeEditorView {
                     }
                 }
             }
+            EditorModal::QuickOpen => {
+                if let Some(entry) = self
+                    .quick_open_results
+                    .get(self.quick_open_selected)
+                    .or_else(|| self.quick_open_results.first())
+                {
+                    let p = entry.path.clone();
+                    self.open_file_in_tab(p, window, cx);
+                }
+            }
             EditorModal::ConfirmDelete { target, name, .. } => match delete_editor_entry(&target) {
                 Ok(()) => {
                     let mut idx = self.tabs.len();
@@ -747,6 +1333,10 @@ impl CodeEditorView {
             },
             EditorModal::ConfirmCloseDirty { .. }
             | EditorModal::EncodingAndEol
+            | EditorModal::GlobalSearch
+            | EditorModal::GitDiff { .. }
+            | EditorModal::ToolResult { .. }
+            | EditorModal::AskProject
             | EditorModal::LaunchConfigs => {}
         }
         cx.notify();

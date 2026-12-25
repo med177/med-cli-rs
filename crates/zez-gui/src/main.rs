@@ -50,6 +50,16 @@ actions!(
         SaveEditorFile,
         SaveAllEditorFiles,
         CloseEditorTab,
+        NextEditorTab,
+        PrevEditorTab,
+        QuickOpenEditor,
+        GlobalSearchEditor,
+        ShowGitDiff,
+        ToolJsonPretty,
+        ToolB64Decode,
+        ToolB64Encode,
+        ToolJwtDecode,
+        ToolSha256,
         FormatEditorFile,
         GoToEditorLine,
         ZoomInEditor,
@@ -57,7 +67,8 @@ actions!(
         ZoomResetEditor,
         ToggleEditorTerminal,
         RunLaunchConfig,
-        BuildLaunchConfig
+        BuildLaunchConfig,
+        GotoDefinition
     ]
 );
 
@@ -121,6 +132,10 @@ fn main() {
             KeyBinding::new("ctrl-s", SaveEditorFile, None),
             KeyBinding::new("ctrl-shift-s", SaveAllEditorFiles, None),
             KeyBinding::new("ctrl-w", CloseEditorTab, None),
+            KeyBinding::new("ctrl-tab", NextEditorTab, None),
+            KeyBinding::new("ctrl-shift-tab", PrevEditorTab, None),
+            KeyBinding::new("ctrl-p", QuickOpenEditor, None),
+            KeyBinding::new("ctrl-shift-f", GlobalSearchEditor, None),
             KeyBinding::new("alt-shift-f", FormatEditorFile, None),
             KeyBinding::new("ctrl-g", GoToEditorLine, None),
             KeyBinding::new("ctrl-=", ZoomInEditor, None),
@@ -132,6 +147,7 @@ fn main() {
             KeyBinding::new("ctrl-j", ToggleEditorTerminal, None),
             KeyBinding::new("f5", RunLaunchConfig, None),
             KeyBinding::new("ctrl-shift-b", BuildLaunchConfig, None),
+            KeyBinding::new("f12", GotoDefinition, None),
         ]);
 
         let saved_bounds = load_gui_config()

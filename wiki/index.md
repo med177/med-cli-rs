@@ -32,3 +32,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-24-code-editor-and-launcher.md](plans/2026-12-24-code-editor-and-launcher.md) — `[tamamlandı]` Yerleşik `tree-sitter` Kod Editörü ve açılış Seçim Splash Ekranı (Araç Kutusu / Editör).
 - [plans/2026-12-25-vscode-file-icons.md](plans/2026-12-25-vscode-file-icons.md) — `[tamamlandı]` Kod editörü dosya ağacında doğrudan VS Code Material Icon Theme (ve diğer `contributes.iconThemes`) SVG desteği.
 - [plans/2026-12-25-persistent-ui-state.md](plans/2026-12-25-persistent-ui-state.md) — `[tamamlandı]` Kalıcı görünüm ayarları, pencere/panel yerleşimi ve Araç Kutusu ağaç menüsü/favori durumu.
+- [plans/2026-12-25-editor-productivity-roadmap.md](plans/2026-12-25-editor-productivity-roadmap.md) — `[tamamlandı]` Kod editörü 4 paketlik kullanışlılık ve yetenek yol haritası (Paket 1–4).

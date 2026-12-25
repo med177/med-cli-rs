@@ -115,6 +115,8 @@ pub struct GuiConfig {
     pub editor_terminal_height: Option<f32>,
     pub editor_terminal_shell: Option<String>,
     pub editor_launch_action: Option<String>,
+    pub editor_format_on_save: Option<bool>,
+    pub editor_auto_save: Option<bool>,
     pub editor_workspaces: BTreeMap<String, SavedEditorWorkspace>,
 }
 

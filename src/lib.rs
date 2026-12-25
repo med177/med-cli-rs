@@ -35,11 +35,15 @@ pub use tools::devtools_roadmap::{
 pub use tools::editor::{
     convert_line_endings, create_editor_dir, create_editor_file, decode_editor_bytes,
     delete_editor_entry, detect_editor_language, detect_editor_language_label, detect_line_ending,
-    encode_editor_text, format_editor_content, format_editor_content_ex, is_ignored_editor_dir,
-    list_editor_dir, read_editor_file, rename_editor_entry, search_editor_files,
-    validate_entry_name, write_editor_file_atomic, write_editor_file_with_options, EditorEncoding,
-    EditorEntry, EditorFileContent, LineEnding, DEFAULT_IGNORED_DIRS,
-    DEFAULT_MAX_EDITOR_FILE_BYTES,
+    encode_editor_text, format_editor_content, format_editor_content_ex, fuzzy_match_score,
+    fuzzy_search_editor_files, is_ignored_editor_dir, list_editor_dir, list_editor_files_recursive,
+    read_editor_file, rename_editor_entry, replace_in_editor_files, search_editor_content,
+    search_editor_files, validate_entry_name, write_editor_file_atomic,
+    write_editor_file_with_options, EditorEncoding, EditorEntry, EditorFileContent,
+    GlobalSearchHit, LineEnding, DEFAULT_IGNORED_DIRS, DEFAULT_MAX_EDITOR_FILE_BYTES,
+};
+pub use tools::editor_git::{
+    detect_editor_git_status, get_editor_git_diff, parse_git_porcelain, GitRepoStatus,
 };
 pub use tools::editor_icons::{
     discover_vscode_icon_theme, install_material_icon_theme, parse_vscode_icon_theme,
@@ -49,9 +53,15 @@ pub use tools::editor_launch::{
     detect_default_launch_configs, load_vscode_launch_configs, parse_vscode_launch_json,
     resolve_launch_plan, strip_jsonc, LaunchAction, LaunchConfig, LaunchPlan,
 };
+pub use tools::editor_lsp::{
+    file_uri_to_path, is_lsp_server_installed, lsp_server_spec_for_language,
+    parse_lsp_query_result, path_to_file_uri, query_editor_project_rag, run_lsp_query,
+    LspQueryKind, LspQueryResult, LspServerSpec,
+};
 pub use tools::editor_terminal::{
-    detect_available_shells, open_external_terminal, resolve_cd_command,
-    run_terminal_command_streaming, TerminalShell, TerminalStreamEvent,
+    detect_available_shells, extract_terminal_file_locations, open_external_terminal,
+    resolve_cd_command, run_terminal_command_streaming, TerminalFileLocation, TerminalShell,
+    TerminalStreamEvent,
 };
 pub use tools::extras::{
     format_port_proc_report, format_secrets_report, run_kill_pid, run_port_proc_find,

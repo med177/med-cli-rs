@@ -578,6 +578,331 @@ pub fn search_editor_files(
     Ok(results)
 }
 
+/// Proje kökündeki tüm dosyaları (gürültü/gizli filtrelerine uyarak) özyinelemeli listeler.
+pub fn list_editor_files_recursive(
+    root: &Path,
+    max_files: usize,
+    show_hidden: bool,
+    ignore_noisy_dirs: bool,
+) -> Result<Vec<EditorEntry>> {
+    if !root.is_dir() {
+        bail!("Dizin bulunamadı: {}", root.display());
+    }
+    if max_files == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+
+    while let Some(current) = stack.pop() {
+        if files.len() >= max_files {
+            break;
+        }
+        let Ok(read) = fs::read_dir(&current) else {
+            continue;
+        };
+        for item in read.flatten() {
+            if files.len() >= max_files {
+                break;
+            }
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().to_string();
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            let Ok(meta) = item.metadata() else {
+                continue;
+            };
+            let is_dir = meta.is_dir();
+            if is_dir {
+                if ignore_noisy_dirs && is_ignored_editor_dir(&name) {
+                    continue;
+                }
+                stack.push(path);
+            } else {
+                files.push(EditorEntry {
+                    name,
+                    path,
+                    is_dir: false,
+                    size: meta.len(),
+                });
+            }
+        }
+    }
+
+    files.sort_by(|a, b| {
+        let ra = a
+            .path
+            .strip_prefix(root)
+            .unwrap_or(&a.path)
+            .to_string_lossy()
+            .to_lowercase();
+        let rb = b
+            .path
+            .strip_prefix(root)
+            .unwrap_or(&b.path)
+            .to_string_lossy()
+            .to_lowercase();
+        ra.cmp(&rb)
+    });
+    Ok(files)
+}
+
+/// Küçük harf duyarsız basit fuzzy eşleştirme skoru (yüksek skor = daha iyi eşleşme).
+pub fn fuzzy_match_score(query: &str, candidate: &str) -> Option<i32> {
+    let q: Vec<char> = query
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let c_lower = candidate.replace('\\', "/").to_lowercase();
+    let chars: Vec<char> = c_lower.chars().collect();
+    let file_start = c_lower.rfind('/').map(|i| i + 1).unwrap_or(0);
+
+    let mut qi = 0usize;
+    let mut score = 0i32;
+    let mut prev_match: Option<usize> = None;
+
+    for (ci, &ch) in chars.iter().enumerate() {
+        if qi < q.len() && ch == q[qi] {
+            score += 10;
+            if ci >= file_start {
+                score += 8;
+            }
+            if ci == 0 || matches!(chars[ci - 1], '/' | '_' | '-' | '.') {
+                score += 12;
+            }
+            if let Some(prev) = prev_match {
+                if ci == prev + 1 {
+                    score += 15;
+                } else {
+                    score -= ((ci - prev - 1) as i32).min(8);
+                }
+            }
+            prev_match = Some(ci);
+            qi += 1;
+        }
+    }
+
+    if qi == q.len() {
+        // Kısa dosya yollarını hafifçe öne al
+        let len_penalty = (chars.len() as i32 / 8).min(12);
+        Some(score - len_penalty)
+    } else {
+        None
+    }
+}
+
+/// Önbelleğe alınmış dosya listesinde fuzzy arama yapar ve en iyi eşleşmeleri sıralar.
+pub fn fuzzy_search_editor_files(
+    files: &[EditorEntry],
+    root: &Path,
+    query: &str,
+    max_results: usize,
+) -> Vec<EditorEntry> {
+    if max_results == 0 {
+        return Vec::new();
+    }
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return files.iter().take(max_results).cloned().collect();
+    }
+
+    let mut scored: Vec<(i32, &EditorEntry)> = files
+        .iter()
+        .filter_map(|entry| {
+            let rel = entry
+                .path
+                .strip_prefix(root)
+                .unwrap_or(&entry.path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let score = fuzzy_match_score(trimmed, &rel)?;
+            Some((score, entry))
+        })
+        .collect();
+
+    scored.sort_by(|(sa, ea), (sb, eb)| {
+        sb.cmp(sa)
+            .then_with(|| ea.name.to_lowercase().cmp(&eb.name.to_lowercase()))
+    });
+    scored
+        .into_iter()
+        .take(max_results)
+        .map(|(_, e)| e.clone())
+        .collect()
+}
+
+/// Proje içi içerik araması sonucu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalSearchHit {
+    pub path: PathBuf,
+    pub line: u32,
+    pub col: u32,
+    pub preview: String,
+}
+
+/// Proje kökündeki metin dosyalarında içerik araması yapar (`max_hits` sınırlı).
+pub fn search_editor_content(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    show_hidden: bool,
+    ignore_noisy_dirs: bool,
+    max_hits: usize,
+) -> Result<Vec<GlobalSearchHit>> {
+    if !root.is_dir() {
+        bail!("Arama kökü bir dizin değil: {}", root.display());
+    }
+    if query.is_empty() || max_hits == 0 {
+        return Ok(Vec::new());
+    }
+    let needle = if case_sensitive {
+        query.to_string()
+    } else {
+        query.to_lowercase()
+    };
+
+    let files = list_editor_files_recursive(root, 4000, show_hidden, ignore_noisy_dirs)?;
+    let mut hits = Vec::new();
+
+    for entry in files {
+        if hits.len() >= max_hits {
+            break;
+        }
+        // Büyük veya ikili dosyaları hızlıca atla
+        if entry.size > 2 * 1024 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&entry.path) else {
+            continue;
+        };
+        if bytes.iter().take(1024).any(|&b| b == 0) {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+
+        for (line_idx, line) in text.lines().enumerate() {
+            if hits.len() >= max_hits {
+                break;
+            }
+            let pos_opt = if case_sensitive {
+                line.find(&needle)
+            } else {
+                line.to_lowercase().find(&needle)
+            };
+            if let Some(byte_pos) = pos_opt {
+                let col = if case_sensitive {
+                    line[..byte_pos].chars().count() as u32 + 1
+                } else {
+                    1
+                };
+                let trimmed = line.trim();
+                let preview: String = if trimmed.chars().count() > 140 {
+                    format!("{}…", trimmed.chars().take(139).collect::<String>())
+                } else {
+                    trimmed.to_string()
+                };
+                hits.push(GlobalSearchHit {
+                    path: entry.path.clone(),
+                    line: line_idx as u32 + 1,
+                    col,
+                    preview,
+                });
+            }
+        }
+    }
+
+    Ok(hits)
+}
+
+/// Proje kökündeki metin dosyalarında düz metin toplu değiştirme yapar.
+/// `(değişen_dosya_sayısı, toplam_değişiklik_sayısı)` döner.
+pub fn replace_in_editor_files(
+    root: &Path,
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    show_hidden: bool,
+    ignore_noisy_dirs: bool,
+) -> Result<(usize, usize)> {
+    if !root.is_dir() {
+        bail!("Klasör bulunamadı: {}", root.display());
+    }
+    if query.is_empty() {
+        bail!("Aranacak metin boş olamaz.");
+    }
+
+    let files = list_editor_files_recursive(root, 4000, show_hidden, ignore_noisy_dirs)?;
+    let mut files_changed = 0usize;
+    let mut total_replaced = 0usize;
+
+    for entry in files {
+        if entry.size > 2 * 1024 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&entry.path) else {
+            continue;
+        };
+        if bytes.iter().take(1024).any(|&b| b == 0) {
+            continue;
+        }
+        let Ok(content) = String::from_utf8(bytes) else {
+            continue;
+        };
+
+        let (updated, count) = if case_sensitive {
+            let c = content.matches(query).count();
+            if c == 0 {
+                continue;
+            }
+            (content.replace(query, replacement), c)
+        } else {
+            let mut out = String::with_capacity(content.len());
+            let mut c = 0usize;
+            let q_lower = query.to_lowercase();
+            let q_len = query.chars().count();
+            let chars: Vec<(usize, char)> = content.char_indices().collect();
+            let mut i = 0usize;
+            while i < chars.len() {
+                if i + q_len <= chars.len() {
+                    let start_b = chars[i].0;
+                    let end_b = if i + q_len < chars.len() {
+                        chars[i + q_len].0
+                    } else {
+                        content.len()
+                    };
+                    if content[start_b..end_b].to_lowercase() == q_lower {
+                        out.push_str(replacement);
+                        c += 1;
+                        i += q_len;
+                        continue;
+                    }
+                }
+                out.push(chars[i].1);
+                i += 1;
+            }
+            if c == 0 {
+                continue;
+            }
+            (out, c)
+        };
+
+        write_editor_file_atomic(&entry.path, &updated)?;
+        files_changed += 1;
+        total_replaced += count;
+    }
+
+    Ok((files_changed, total_replaced))
+}
+
 /// Dosya uzantısı veya adına göre `tree-sitter` / `gpui-kit` uyumlu dil kimliğini belirler.
 pub fn detect_editor_language(path: &Path) -> &'static str {
     let file_name = path

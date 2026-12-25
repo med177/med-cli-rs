@@ -13,7 +13,8 @@ use crate::editor_view::CodeEditorView;
 use crate::prelude::*;
 use gpui_kit::component::Disableable as _;
 use zez::{
-    open_external_terminal, resolve_cd_command, run_terminal_command_streaming, TerminalStreamEvent,
+    extract_terminal_file_locations, open_external_terminal, resolve_cd_command,
+    run_terminal_command_streaming, TerminalStreamEvent,
 };
 
 const MAX_TERMINAL_LINES: usize = 1500;
@@ -144,8 +145,52 @@ impl CodeEditorView {
 
     pub(crate) fn clear_terminal_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_output.clear();
+        self.terminal_error_links.clear();
         self.terminal_last_result = None;
         self.sync_terminal_output_view(window, cx);
+        cx.notify();
+    }
+
+    fn record_terminal_error_links(&mut self, line: &str, cwd: &std::path::Path) {
+        let locs = extract_terminal_file_locations(line, cwd, self.root_dir.as_deref());
+        for loc in locs {
+            self.terminal_error_links
+                .retain(|existing| !(existing.path == loc.path && existing.line == loc.line));
+            self.terminal_error_links.push(loc);
+        }
+        if self.terminal_error_links.len() > 12 {
+            let drain = self.terminal_error_links.len() - 12;
+            self.terminal_error_links.drain(0..drain);
+        }
+    }
+
+    pub(crate) fn navigate_terminal_history(
+        &mut self,
+        older: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal_history.is_empty() {
+            return;
+        }
+        let next_idx = match (older, self.terminal_history_idx) {
+            (true, None) => {
+                self.terminal_history_draft = self.terminal_input.read(cx).value().to_string();
+                Some(0)
+            }
+            (true, Some(i)) => Some((i + 1).min(self.terminal_history.len() - 1)),
+            (false, None) => return,
+            (false, Some(0)) => None,
+            (false, Some(i)) => Some(i - 1),
+        };
+        self.terminal_history_idx = next_idx;
+        let text = match next_idx {
+            Some(i) => self.terminal_history[i].clone(),
+            None => self.terminal_history_draft.clone(),
+        };
+        self.terminal_input.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+        });
         cx.notify();
     }
 
@@ -219,6 +264,9 @@ impl CodeEditorView {
         self.terminal_history.retain(|h| h != &command);
         self.terminal_history.insert(0, command.clone());
         self.terminal_history.truncate(MAX_TERMINAL_HISTORY);
+        self.terminal_history_idx = None;
+        self.terminal_history_draft.clear();
+        self.terminal_error_links.clear();
 
         self.push_terminal_line(
             TerminalLineKind::Command,
@@ -313,9 +361,11 @@ impl CodeEditorView {
                     for ev in batch {
                         match ev {
                             TerminalStreamEvent::Stdout(line) => {
+                                view.record_terminal_error_links(&line, &cwd);
                                 view.push_terminal_line(TerminalLineKind::Stdout, line);
                             }
                             TerminalStreamEvent::Stderr(line) => {
+                                view.record_terminal_error_links(&line, &cwd);
                                 view.push_terminal_line(TerminalLineKind::Stderr, line);
                             }
                             TerminalStreamEvent::Finished {
@@ -393,6 +443,52 @@ impl CodeEditorView {
                 .text_color(if *is_err { danger } else { muted })
                 .child(text.clone())
         });
+
+        let error_links_row =
+            if self.terminal_error_links.is_empty() {
+                None
+            } else {
+                Some(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(crate::locales::tr("error_locations")),
+                        )
+                        .children(self.terminal_error_links.iter().enumerate().map(
+                            |(idx, loc)| {
+                                let path = loc.path.clone();
+                                let line = loc.line;
+                                let col = loc.col;
+                                let label = format!("↗ {}", loc.display);
+                                Button::new(SharedString::from(format!("ed-term-loc-{}", idx)))
+                                    .cursor_pointer()
+                                    .outline()
+                                    .xsmall()
+                                    .label(label)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_file_at_location(
+                                            path.clone(),
+                                            line,
+                                            col,
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                            },
+                        )),
+                )
+            };
 
         let history_row = if self.terminal_history.is_empty() {
             None
@@ -550,6 +646,7 @@ impl CodeEditorView {
                     ),
             )
             .children(history_row)
+            .children(error_links_row)
             .child(
                 div()
                     .flex_1()
@@ -587,6 +684,13 @@ impl CodeEditorView {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                                match ev.keystroke.key.as_str() {
+                                    "up" => this.navigate_terminal_history(true, window, cx),
+                                    "down" => this.navigate_terminal_history(false, window, cx),
+                                    _ => {}
+                                }
+                            }))
                             .child(Input::new(&self.terminal_input).small()),
                     )
                     .child(

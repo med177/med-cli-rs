@@ -179,6 +179,11 @@ impl CodeEditorView {
                         let is_filtered_row = row.display_rel.is_some();
                         let label_text = row.display_rel.unwrap_or_else(|| name.clone());
                         let a11y_label = label_text.clone();
+                        let git_badge = if is_dir {
+                            None
+                        } else {
+                            self.git_statuses.get(&path).cloned()
+                        };
                         let entry_icon = self.render_entry_icon(&name, is_dir, is_expanded, muted);
                         div()
                             .id(SharedString::from(format!("ed-row-{}", row_idx)))
@@ -269,9 +274,11 @@ impl CodeEditorView {
                                         );
                                 } else {
                                     let ed_open = ed_entity.clone();
+                                    let ed_diff = ed_entity.clone();
                                     let ed_ren = ed_entity.clone();
                                     let ed_del = ed_entity.clone();
                                     let p_open = path_open.clone();
+                                    let p_diff = path_open.clone();
                                     let p_ren = path_rename.clone();
                                     let p_del = path_del.clone();
                                     let p_copy = path_copy.clone();
@@ -285,6 +292,15 @@ impl CodeEditorView {
                                                     let p = p_open.clone();
                                                     ed_open.update(cx, |e, cx| {
                                                         e.open_file_in_tab(p, window, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(crate::locales::tr("git_diff"))
+                                                .on_click(move |_, window, cx| {
+                                                    let p = p_diff.clone();
+                                                    ed_diff.update(cx, |e, cx| {
+                                                        e.open_git_diff_modal(p, window, cx);
                                                     });
                                                 }),
                                         )
@@ -384,7 +400,23 @@ impl CodeEditorView {
                                                         cx.theme().muted_foreground
                                                     })
                                                     .child(label_text),
-                                            ),
+                                            )
+                                            .when_some(git_badge, |row_el, badge| {
+                                                let badge_color = match badge.as_str() {
+                                                    "A" | "U" => cx.theme().success,
+                                                    "D" => cx.theme().danger,
+                                                    _ => cx.theme().warning,
+                                                };
+                                                row_el.child(
+                                                    div()
+                                                        .flex_none()
+                                                        .pl_1()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(badge_color)
+                                                        .child(badge),
+                                                )
+                                            }),
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if is_dir {

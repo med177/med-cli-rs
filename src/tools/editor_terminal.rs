@@ -388,3 +388,182 @@ pub fn open_external_terminal(shell: &TerminalShell, cwd: &Path) -> Result<()> {
         Ok(())
     }
 }
+
+/// Terminal çıktısından ayrıştırılan tıklanabilir `dosya:satır[:sütun]` konumu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalFileLocation {
+    pub path: PathBuf,
+    pub line: u32,
+    pub col: Option<u32>,
+    pub display: String,
+}
+
+fn try_resolve_existing_file(raw: &str, cwd: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    let cleaned = raw
+        .trim()
+        .trim_matches(|c: char| matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';'));
+    if cleaned.is_empty() || cleaned.contains("://") {
+        return None;
+    }
+    let p = Path::new(cleaned);
+    if p.is_absolute() && p.is_file() {
+        return Some(p.to_path_buf());
+    }
+    let cand_cwd = cwd.join(cleaned);
+    if cand_cwd.is_file() {
+        return Some(cand_cwd);
+    }
+    if let Some(r) = root {
+        let cand_root = r.join(cleaned);
+        if cand_root.is_file() {
+            return Some(cand_root);
+        }
+    }
+    None
+}
+
+fn parse_line_col_suffix(token: &str) -> Option<(&str, u32, Option<u32>)> {
+    let trimmed = token.trim().trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '>' | '<'
+        )
+    });
+    if trimmed.is_empty() || trimmed.contains("://") {
+        return None;
+    }
+
+    // Sağdan `path:line:col` veya `path:line` ayrıştır (Windows `C:\...` sürücü harfini korur).
+    let (head, last) = trimmed.rsplit_once(':')?;
+    let last_digits = last.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let n1 = last_digits.parse::<u32>().ok()?;
+    if n1 == 0 {
+        return None;
+    }
+
+    if let Some((head2, mid)) = head.rsplit_once(':') {
+        if let Ok(n2) = mid.parse::<u32>() {
+            if n2 > 0 && !head2.is_empty() {
+                return Some((head2, n2, Some(n1)));
+            }
+        }
+    }
+
+    if head.len() <= 1 {
+        return None;
+    }
+    Some((head, n1, None))
+}
+
+/// Bir terminal çıktı satırından diskte gerçekten var olan `dosya:satır[:sütun]` referanslarını çıkarır.
+pub fn extract_terminal_file_locations(
+    line: &str,
+    cwd: &Path,
+    root: Option<&Path>,
+) -> Vec<TerminalFileLocation> {
+    let mut found = Vec::new();
+    for raw_tok in line.split_whitespace() {
+        let Some((path_part, line_no, col_no)) = parse_line_col_suffix(raw_tok) else {
+            continue;
+        };
+        let Some(resolved) = try_resolve_existing_file(path_part, cwd, root) else {
+            continue;
+        };
+        let display_path = root
+            .and_then(|r| resolved.strip_prefix(r).ok())
+            .or_else(|| resolved.strip_prefix(cwd).ok())
+            .unwrap_or(&resolved)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let display = match col_no {
+            Some(c) => format!("{}:{}:{}", display_path, line_no, c),
+            None => format!("{}:{}", display_path, line_no),
+        };
+        let loc = TerminalFileLocation {
+            path: resolved,
+            line: line_no,
+            col: col_no,
+            display,
+        };
+        if !found
+            .iter()
+            .any(|f: &TerminalFileLocation| f.path == loc.path && f.line == loc.line)
+        {
+            found.push(loc);
+        }
+    }
+
+    // Python biçimi: `File "path/to/file.py", line 42`
+    if let Some(pos) = line.find("File \"") {
+        let rest = &line[pos + 6..];
+        if let Some(end_q) = rest.find('"') {
+            let file_part = &rest[..end_q];
+            let after = &rest[end_q + 1..];
+            if let Some(lp) = after.find("line ") {
+                let num_str: String = after[lp + 5..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(line_no) = num_str.parse::<u32>() {
+                    if line_no > 0 {
+                        if let Some(resolved) = try_resolve_existing_file(file_part, cwd, root) {
+                            let display_path = root
+                                .and_then(|r| resolved.strip_prefix(r).ok())
+                                .or_else(|| resolved.strip_prefix(cwd).ok())
+                                .unwrap_or(&resolved)
+                                .to_string_lossy()
+                                .replace('\\', "/");
+                            let loc = TerminalFileLocation {
+                                path: resolved,
+                                line: line_no,
+                                col: None,
+                                display: format!("{}:{}", display_path, line_no),
+                            };
+                            if !found
+                                .iter()
+                                .any(|f| f.path == loc.path && f.line == loc.line)
+                            {
+                                found.push(loc);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn test_extract_terminal_file_locations_rust_go_python() {
+        let dir = std::env::temp_dir().join(format!("zez_term_loc_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("mkdir");
+        let file = dir.join("src").join("main.rs");
+        fs::write(&file, "fn main() {}\n").expect("write");
+
+        let rust_line = "  --> src/main.rs:12:5";
+        let r = extract_terminal_file_locations(rust_line, &dir, Some(&dir));
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].line, 12);
+        assert_eq!(r[0].col, Some(5));
+        assert_eq!(r[0].display, "src/main.rs:12:5");
+
+        let py_line = format!("  File \"{}\", line 7, in <module>", file.display());
+        let p = extract_terminal_file_locations(&py_line, &dir, Some(&dir));
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].line, 7);
+
+        let url_line = "see https://example.com:8080/foo";
+        let u = extract_terminal_file_locations(url_line, &dir, Some(&dir));
+        assert!(u.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

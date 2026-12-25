@@ -355,6 +355,8 @@ impl AppShell {
         self.saved_config.editor_terminal_height = Some(snap.terminal_height);
         self.saved_config.editor_terminal_shell = snap.terminal_shell.clone();
         self.saved_config.editor_launch_action = Some(snap.launch_action.clone());
+        self.saved_config.editor_format_on_save = Some(snap.format_on_save);
+        self.saved_config.editor_auto_save = Some(snap.auto_save);
         self.saved_config.editor_workspaces = snap.workspaces.clone();
     }
 
@@ -474,6 +476,10 @@ impl AppShell {
         let term_open = editor_opt
             .as_ref()
             .is_some_and(|e| e.read(cx).terminal_open);
+        let format_on_save = editor_opt
+            .as_ref()
+            .is_some_and(|e| e.read(cx).format_on_save);
+        let auto_save = editor_opt.as_ref().is_some_and(|e| e.read(cx).auto_save);
         let icon_theme_name = editor_opt
             .as_ref()
             .and_then(|e| e.read(cx).icon_theme.as_ref().map(|t| t.theme_name.clone()));
@@ -508,6 +514,7 @@ impl AppShell {
                 );
 
                 if let Some(ed) = ed_file.clone() {
+                    let ed_qo = ed.clone();
                     let ed_nf = ed.clone();
                     let ed_nd = ed.clone();
                     let ed_ref = ed.clone();
@@ -516,6 +523,17 @@ impl AppShell {
                     let ed_close = ed;
 
                     menu = menu
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("quick_open_ctrlplus_p"))
+                                .icon(IconName::Search)
+                                .disabled(!has_root)
+                                .on_click(move |_, window, cx| {
+                                    ed_qo.update(cx, |e, cx| {
+                                        e.open_quick_open_modal(window, cx);
+                                    });
+                                }),
+                        )
+                        .separator()
                         .item(
                             PopupMenuItem::new(crate::locales::tr("new_file"))
                                 .icon(IconName::FilePlus)
@@ -555,18 +573,18 @@ impl AppShell {
                             PopupMenuItem::new(crate::locales::tr("save_ctrlplus_s"))
                                 .icon(IconName::Save)
                                 .disabled(!has_tab)
-                                .on_click(move |_, _, cx| {
+                                .on_click(move |_, window, cx| {
                                     ed_save.update(cx, |e, cx| {
-                                        e.save_active_tab(cx);
+                                        e.save_active_tab(window, cx);
                                     });
                                 }),
                         )
                         .item(
                             PopupMenuItem::new(crate::locales::tr("save_all_ctrlplus_shiftplus_s"))
                                 .disabled(!has_tab)
-                                .on_click(move |_, _, cx| {
+                                .on_click(move |_, window, cx| {
                                     ed_save_all.update(cx, |e, cx| {
-                                        e.save_all_tabs(cx);
+                                        e.save_all_tabs(window, cx);
                                     });
                                 }),
                         )
@@ -631,8 +649,59 @@ impl AppShell {
                     .dropdown_menu(move |menu, _, _| {
                         let ed_fmt = ed_edit.clone();
                         let ed_goto = ed_edit.clone();
+                        let ed_gs = ed_edit.clone();
+                        let ed_def = ed_edit.clone();
+                        let ed_hov = ed_edit.clone();
+                        let ed_lsp = ed_edit.clone();
+                        let ed_fos = ed_edit.clone();
+                        let ed_as = ed_edit.clone();
                         let ed_enc = ed_edit.clone();
                         menu.item(
+                            PopupMenuItem::new(crate::locales::tr(
+                                "global_search_ctrlplus_shiftplus_f",
+                            ))
+                            .icon(IconName::Search)
+                            .disabled(!has_root)
+                            .on_click(move |_, window, cx| {
+                                ed_gs.update(cx, |e, cx| {
+                                    e.open_global_search_modal(window, cx);
+                                });
+                            }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("goto_definition_f12"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, window, cx| {
+                                    ed_def.update(cx, |e, cx| {
+                                        e.run_lsp_for_active(
+                                            zez::LspQueryKind::Definition,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("lsp_hover"))
+                                .disabled(!has_tab)
+                                .on_click(move |_, window, cx| {
+                                    ed_hov.update(cx, |e, cx| {
+                                        e.run_lsp_for_active(zez::LspQueryKind::Hover, window, cx);
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("lsp_status")).on_click(
+                                move |_, window, cx| {
+                                    ed_lsp.update(cx, |e, cx| {
+                                        e.show_lsp_status_modal(window, cx);
+                                    });
+                                },
+                            ),
+                        )
+                        .separator()
+                        .item(
                             PopupMenuItem::new(crate::locales::tr("format_altplus_shiftplus_f"))
                                 .icon(IconName::Sparkles)
                                 .disabled(!has_tab)
@@ -648,6 +717,29 @@ impl AppShell {
                                 .on_click(move |_, window, cx| {
                                     ed_goto.update(cx, |e, cx| {
                                         e.open_go_to_line_modal(window, cx);
+                                    });
+                                }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("format_on_save"))
+                                .checked(format_on_save)
+                                .on_click(move |_, _, cx| {
+                                    ed_fos.update(cx, |e, cx| {
+                                        e.format_on_save = !e.format_on_save;
+                                        e.emit_config_changed(cx);
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(crate::locales::tr("auto_save"))
+                                .checked(auto_save)
+                                .on_click(move |_, _, cx| {
+                                    ed_as.update(cx, |e, cx| {
+                                        e.auto_save = !e.auto_save;
+                                        e.emit_config_changed(cx);
+                                        cx.notify();
                                     });
                                 }),
                         )

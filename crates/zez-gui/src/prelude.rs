@@ -45,8 +45,10 @@ pub(crate) use crate::theme;
 pub(crate) use crate::ui_sidebar::IconSidebarGroup;
 pub(crate) use crate::{
     app_icon, BuildLaunchConfig, ClearOutput, CloseEditorTab, ClosePalette, CopyOutput,
-    FormatEditorFile, GoToEditorLine, OpenPalette, OutputViewMode, RunLaunchConfig,
-    SaveAllEditorFiles, SaveEditorFile, ToggleEditorTerminal, ToggleHistory, ZoomInEditor,
+    FormatEditorFile, GlobalSearchEditor, GoToEditorLine, GotoDefinition, NextEditorTab,
+    OpenPalette, OutputViewMode, PrevEditorTab, QuickOpenEditor, RunLaunchConfig,
+    SaveAllEditorFiles, SaveEditorFile, ShowGitDiff, ToggleEditorTerminal, ToggleHistory,
+    ToolB64Decode, ToolB64Encode, ToolJsonPretty, ToolJwtDecode, ToolSha256, ZoomInEditor,
     ZoomOutEditor, ZoomResetEditor, COMPACT_BREAKPOINT_PX, SIDEBAR_AUTO_COLLAPSE_PX,
     SIDEBAR_WIDTH_PX, SPLIT_BREAKPOINT_PX, WIDE_PADDING_BREAKPOINT_PX,
 };
