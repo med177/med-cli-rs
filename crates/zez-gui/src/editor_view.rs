@@ -105,6 +105,14 @@ pub(crate) enum EditorModal {
         title: String,
         url: String,
     },
+    ActionsSettingEdit {
+        kind: crate::editor_github_ui::ActionsSettingKind,
+        editing_existing: bool,
+    },
+    ConfirmActionsSettingDelete {
+        kind: crate::editor_github_ui::ActionsSettingKind,
+        name: String,
+    },
     ConfirmGitDiscard {
         path: PathBuf,
         rel_path: String,
@@ -203,11 +211,41 @@ pub(crate) struct CodeEditorView {
     pub(crate) gh_loading: bool,
     pub(crate) gh_busy: bool,
     pub(crate) gh_error: Option<String>,
+    // VS Code tarzı daraltılabilir bölümler ve ağaç durumu
+    pub(crate) gh_sec_current_branch_open: bool,
+    pub(crate) gh_sec_workflows_open: bool,
+    pub(crate) gh_sec_settings_open: bool,
+    pub(crate) gh_expanded_runs: HashSet<u64>,
+    pub(crate) gh_expanded_jobs: HashSet<u64>,
+    pub(crate) gh_expanded_workflows: HashSet<String>,
+    pub(crate) gh_run_jobs: HashMap<u64, Vec<zez::GitHubWorkflowJob>>,
+    pub(crate) gh_run_jobs_loading: HashSet<u64>,
+    pub(crate) gh_run_jobs_errors: HashMap<u64, String>,
+    // Settings (Environments / Secrets / Variables)
+    pub(crate) gh_set_envs_open: bool,
+    pub(crate) gh_set_secrets_open: bool,
+    pub(crate) gh_set_vars_open: bool,
+    pub(crate) gh_environments: Vec<zez::GitHubEnvironment>,
+    pub(crate) gh_secrets: Vec<zez::GitHubSecret>,
+    pub(crate) gh_variables: Vec<zez::GitHubVariable>,
+    pub(crate) gh_envs_loaded: bool,
+    pub(crate) gh_secrets_loaded: bool,
+    pub(crate) gh_vars_loaded: bool,
+    pub(crate) gh_envs_loading: bool,
+    pub(crate) gh_secrets_loading: bool,
+    pub(crate) gh_vars_loading: bool,
+    pub(crate) gh_envs_error: Option<String>,
+    pub(crate) gh_secrets_error: Option<String>,
+    pub(crate) gh_vars_error: Option<String>,
     pub(crate) gh_dispatch_branch_input: Entity<InputState>,
     pub(crate) gh_dispatch_inputs: Vec<(zez::WorkflowInput, Entity<InputState>)>,
+    pub(crate) gh_setting_name_input: Entity<InputState>,
+    pub(crate) gh_setting_value_input: Entity<InputState>,
     pub(crate) gh_log_raw: String,
     pub(crate) gh_log_lines: Vec<zez::ParsedActionsLogLine>,
     pub(crate) gh_log_errors_only: bool,
+    pub(crate) gh_log_filter_job: Option<String>,
+    pub(crate) gh_log_filter_step: Option<String>,
     pub(crate) format_on_save: bool,
     pub(crate) auto_save: bool,
     pub(crate) auto_save_gen: u64,
@@ -302,6 +340,12 @@ impl CodeEditorView {
         });
         let gh_dispatch_branch_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::locales::tr("gh_branch_label"))
+        });
+        let gh_setting_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("gh_setting_name"))
+        });
+        let gh_setting_value_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("gh_setting_value"))
         });
         let terminal_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::locales::tr(
@@ -466,11 +510,39 @@ impl CodeEditorView {
             gh_loading: false,
             gh_busy: false,
             gh_error: None,
+            gh_sec_current_branch_open: true,
+            gh_sec_workflows_open: true,
+            gh_sec_settings_open: true,
+            gh_expanded_runs: HashSet::new(),
+            gh_expanded_jobs: HashSet::new(),
+            gh_expanded_workflows: HashSet::new(),
+            gh_run_jobs: HashMap::new(),
+            gh_run_jobs_loading: HashSet::new(),
+            gh_run_jobs_errors: HashMap::new(),
+            gh_set_envs_open: false,
+            gh_set_secrets_open: false,
+            gh_set_vars_open: false,
+            gh_environments: Vec::new(),
+            gh_secrets: Vec::new(),
+            gh_variables: Vec::new(),
+            gh_envs_loaded: false,
+            gh_secrets_loaded: false,
+            gh_vars_loaded: false,
+            gh_envs_loading: false,
+            gh_secrets_loading: false,
+            gh_vars_loading: false,
+            gh_envs_error: None,
+            gh_secrets_error: None,
+            gh_vars_error: None,
             gh_dispatch_branch_input,
             gh_dispatch_inputs: Vec::new(),
+            gh_setting_name_input,
+            gh_setting_value_input,
             gh_log_raw: String::new(),
             gh_log_lines: Vec::new(),
             gh_log_errors_only: false,
+            gh_log_filter_job: None,
+            gh_log_filter_step: None,
             format_on_save,
             auto_save,
             auto_save_gen: 0,
@@ -2227,6 +2299,13 @@ impl CodeEditorView {
             EditorModal::ActionsLog { run_id, title, url } => {
                 self.render_actions_log_modal(*run_id, title, url, cx)
             }
+            EditorModal::ActionsSettingEdit {
+                kind,
+                editing_existing,
+            } => self.render_actions_setting_edit_modal(*kind, *editing_existing, cx),
+            EditorModal::ConfirmActionsSettingDelete { kind, name } => {
+                self.render_actions_setting_delete_modal(*kind, name, cx)
+            }
             EditorModal::ToolResult { title } => div()
                 .flex()
                 .flex_col()
@@ -2690,6 +2769,8 @@ impl CodeEditorView {
         let modal_width = match modal {
             EditorModal::ActionsLog { .. } => px(1080.),
             EditorModal::TriggerWorkflow { .. } => px(520.),
+            EditorModal::ActionsSettingEdit { .. } => px(460.),
+            EditorModal::ConfirmActionsSettingDelete { .. } => px(420.),
             EditorModal::AskProject => px(680.),
             EditorModal::ToolResult { .. } => px(680.),
             EditorModal::QuickOpen => px(540.),

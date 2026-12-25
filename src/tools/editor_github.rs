@@ -5,8 +5,9 @@ use anyhow::{bail, Result};
 use serde::Deserialize;
 use serde_yaml_ng::Value as YamlValue;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// `workflow_dispatch.inputs` altında tanımlanan tek bir girdi alanı.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub struct GitHubWorkflow {
 pub struct GitHubWorkflowRun {
     #[serde(rename = "databaseId")]
     pub id: u64,
+    #[serde(default)]
+    pub number: u64,
     #[serde(rename = "workflowName", default)]
     pub workflow_name: String,
     #[serde(rename = "displayTitle", default)]
@@ -51,6 +54,73 @@ pub struct GitHubWorkflowRun {
     pub url: String,
     #[serde(rename = "createdAt", default)]
     pub created_at: String,
+}
+
+/// `gh run view <id> --json jobs` çıktısındaki tek bir adım (step).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubWorkflowStep {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
+    pub number: u64,
+    #[serde(rename = "startedAt", default)]
+    pub started_at: String,
+    #[serde(rename = "completedAt", default)]
+    pub completed_at: String,
+}
+
+/// `gh run view <id> --json jobs` çıktısındaki tek bir iş (job).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubWorkflowJob {
+    #[serde(rename = "databaseId", default)]
+    pub id: u64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(rename = "startedAt", default)]
+    pub started_at: String,
+    #[serde(rename = "completedAt", default)]
+    pub completed_at: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub steps: Vec<GitHubWorkflowStep>,
+}
+
+/// GitHub Actions dağıtım ortamı (`Environments`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubEnvironment {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub html_url: String,
+}
+
+/// GitHub Actions gizli değişken adı (`Secrets` — değer GitHub tarafından asla döndürülmez).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubSecret {
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "updatedAt", default)]
+    pub updated_at: String,
+}
+
+/// GitHub Actions depo değişkeni (`Variables`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubVariable {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(rename = "updatedAt", default)]
+    pub updated_at: String,
 }
 
 /// Renkli GitHub Actions log satır türü.
@@ -402,7 +472,7 @@ pub fn fetch_github_workflow_runs(root: &Path, limit: usize) -> GitHubRunsResult
             "--limit",
             &lim,
             "--json",
-            "databaseId,workflowName,displayTitle,status,conclusion,headBranch,event,url,createdAt",
+            "databaseId,number,workflowName,displayTitle,status,conclusion,headBranch,event,url,createdAt",
         ])
         .output()
     {
@@ -502,7 +572,7 @@ pub fn trigger_github_workflow(
     Ok(format!("Workflow tetiklendi: {}{}", file_name, ref_part))
 }
 
-/// Seçili bir çalıştırmayı `gh run rerun` ile yeniden başlatır.
+/// Çalıştırmayı (`gh run rerun`) yeniden başlatır.
 pub fn rerun_github_workflow(root: &Path, run_id: u64) -> Result<String> {
     if !is_gh_cli_available() {
         bail!("GitHub CLI (gh) bulunamadı.");
@@ -521,6 +591,323 @@ pub fn rerun_github_workflow(root: &Path, run_id: u64) -> Result<String> {
         );
     }
     Ok(format!("Çalıştırma #{} yeniden başlatıldı.", run_id))
+}
+
+/// Çalışmakta veya sırada olan bir çalıştırmayı `gh run cancel` ile iptal eder.
+pub fn cancel_github_workflow_run(root: &Path, run_id: u64) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let id_s = run_id.to_string();
+    let out = gh_command(root).args(["run", "cancel", &id_s]).output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!(
+            "Çalıştırma iptal edilemedi: {}",
+            if stderr.is_empty() {
+                "bilinmeyen hata".to_string()
+            } else {
+                stderr
+            }
+        );
+    }
+    Ok(format!("Çalıştırma #{} iptal isteği gönderildi.", run_id))
+}
+
+/// Tek bir işi (`gh run rerun <run_id> --job <job_id>`) yeniden başlatır.
+pub fn rerun_github_job(root: &Path, run_id: u64, job_id: u64) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let run_s = run_id.to_string();
+    let job_s = job_id.to_string();
+    let out = gh_command(root)
+        .args(["run", "rerun", &run_s, "--job", &job_s])
+        .output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!(
+            "İş (job) yeniden çalıştırılamadı: {}",
+            if stderr.is_empty() {
+                "bilinmeyen hata".to_string()
+            } else {
+                stderr
+            }
+        );
+    }
+    Ok(format!("İş #{} yeniden başlatıldı.", job_id))
+}
+
+/// `gh run view <id> --json jobs` çıktısını ayrıştırır.
+pub fn parse_gh_run_jobs_json(json: &str) -> Result<Vec<GitHubWorkflowJob>> {
+    #[derive(Deserialize)]
+    struct Wrapper {
+        #[serde(default)]
+        jobs: Vec<GitHubWorkflowJob>,
+    }
+    let parsed: Wrapper = serde_json::from_str(json)
+        .map_err(|e| anyhow::anyhow!("İş (job) JSON yanıtı ayrıştırılamadı: {}", e))?;
+    Ok(parsed.jobs)
+}
+
+/// Bir çalıştırmanın tüm iş (job) ve adım (step) listesini getirir.
+pub fn fetch_github_run_jobs(root: &Path, run_id: u64) -> Result<Vec<GitHubWorkflowJob>> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let id_s = run_id.to_string();
+    let out = gh_command(root)
+        .args(["run", "view", &id_s, "--json", "jobs"])
+        .output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!(
+            "İş detayları alınamadı: {}",
+            if stderr.is_empty() {
+                "bilinmeyen hata".to_string()
+            } else {
+                stderr
+            }
+        );
+    }
+    parse_gh_run_jobs_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// ISO-8601 UTC zaman damgaları arasındaki süreyi kısa metin (`1m 24s`, `12s`) olarak döndürür.
+pub fn format_gh_duration(started_at: &str, completed_at: &str) -> Option<String> {
+    fn parse_iso_secs(s: &str) -> Option<i64> {
+        // Ör: `2026-12-25T13:10:05Z` veya `2026-12-25T13:10:05.123Z`
+        let b = s.as_bytes();
+        if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' {
+            return None;
+        }
+        let year: i64 = s[0..4].parse().ok()?;
+        let month: i64 = s[5..7].parse().ok()?;
+        let day: i64 = s[8..10].parse().ok()?;
+        let hour: i64 = s[11..13].parse().ok()?;
+        let min: i64 = s[14..16].parse().ok()?;
+        let sec: i64 = s[17..19].parse().ok()?;
+        // Howard Hinnant civil-from-days ters algoritması
+        let y = year - if month <= 2 { 1 } else { 0 };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = if month > 2 { month - 3 } else { month + 9 };
+        let doy = (153 * mp + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        Some(days * 86_400 + hour * 3_600 + min * 60 + sec)
+    }
+    let st = parse_iso_secs(started_at)?;
+    let en = parse_iso_secs(completed_at)?;
+    if en < st {
+        return None;
+    }
+    let secs = en - st;
+    if secs >= 3_600 {
+        Some(format!("{}h {}m", secs / 3_600, (secs % 3_600) / 60))
+    } else if secs >= 60 {
+        Some(format!("{}m {}s", secs / 60, secs % 60))
+    } else {
+        Some(format!("{}s", secs))
+    }
+}
+
+/// `gh` secret/variable/environment adı doğrulayıcısı.
+pub fn validate_gh_setting_name(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        bail!("Ad boş olamaz.");
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        bail!("Ad yalnızca ASCII harf, rakam, '_' ve '-' içerebilir.");
+    }
+    Ok(trimmed.to_string())
+}
+
+fn gh_output_error(prefix: &str, out: &std::process::Output) -> anyhow::Error {
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let detail = if !stderr.is_empty() { stderr } else { stdout };
+    anyhow::anyhow!(
+        "{}: {}",
+        prefix,
+        if detail.is_empty() {
+            "bilinmeyen hata".to_string()
+        } else {
+            detail
+        }
+    )
+}
+
+fn run_gh_with_stdin(root: &Path, args: &[&str], stdin_value: &str) -> Result<()> {
+    let mut child = gh_command(root)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(stdin_value.as_bytes())?;
+    }
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("GitHub CLI hatası", &out));
+    }
+    Ok(())
+}
+
+/// `gh api repos/{owner}/{repo}/environments` JSON yanıtını ayrıştırır.
+pub fn parse_gh_environments_json(json: &str) -> Result<Vec<GitHubEnvironment>> {
+    #[derive(Deserialize)]
+    struct Wrapper {
+        #[serde(default)]
+        environments: Vec<GitHubEnvironment>,
+    }
+    let parsed: Wrapper = serde_json::from_str(json)
+        .map_err(|e| anyhow::anyhow!("Environments JSON yanıtı ayrıştırılamadı: {}", e))?;
+    Ok(parsed.environments)
+}
+
+/// `gh secret list --json name,updatedAt` çıktısını ayrıştırır.
+pub fn parse_gh_secrets_json(json: &str) -> Result<Vec<GitHubSecret>> {
+    serde_json::from_str(json)
+        .map_err(|e| anyhow::anyhow!("Secrets JSON yanıtı ayrıştırılamadı: {}", e))
+}
+
+/// `gh variable list --json name,value,updatedAt` çıktısını ayrıştırır.
+pub fn parse_gh_variables_json(json: &str) -> Result<Vec<GitHubVariable>> {
+    serde_json::from_str(json)
+        .map_err(|e| anyhow::anyhow!("Variables JSON yanıtı ayrıştırılamadı: {}", e))
+}
+
+/// Depodaki GitHub Actions ortamlarını (`Environments`) listeler.
+pub fn fetch_github_environments(root: &Path) -> Result<Vec<GitHubEnvironment>> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let out = gh_command(root)
+        .args(["api", "repos/{owner}/{repo}/environments"])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Ortamlar alınamadı", &out));
+    }
+    parse_gh_environments_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Depoda yeni bir GitHub Actions ortamı (`Environment`) oluşturur veya günceller.
+pub fn create_github_environment(root: &Path, name: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    let endpoint = format!("repos/{{owner}}/{{repo}}/environments/{}", clean);
+    let out = gh_command(root)
+        .args(["api", "-X", "PUT", &endpoint])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Ortam oluşturulamadı", &out));
+    }
+    Ok(format!("Ortam kaydedildi: {}", clean))
+}
+
+/// Depodan bir GitHub Actions ortamını siler.
+pub fn delete_github_environment(root: &Path, name: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    let endpoint = format!("repos/{{owner}}/{{repo}}/environments/{}", clean);
+    let out = gh_command(root)
+        .args(["api", "-X", "DELETE", &endpoint])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Ortam silinemedi", &out));
+    }
+    Ok(format!("Ortam silindi: {}", clean))
+}
+
+/// Depodaki GitHub Actions secret adlarını listeler.
+pub fn fetch_github_secrets(root: &Path) -> Result<Vec<GitHubSecret>> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let out = gh_command(root)
+        .args(["secret", "list", "--json", "name,updatedAt"])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Secret listesi alınamadı", &out));
+    }
+    parse_gh_secrets_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Secret değerini CLI argümanına koymadan stdin üzerinden güvenli biçimde kaydeder.
+pub fn set_github_secret(root: &Path, name: &str, value: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    if value.is_empty() {
+        bail!("Secret değeri boş olamaz.");
+    }
+    run_gh_with_stdin(root, &["secret", "set", &clean], value)?;
+    Ok(format!("Secret kaydedildi: {}", clean))
+}
+
+/// Depodan bir GitHub Actions secret kaydını siler.
+pub fn delete_github_secret(root: &Path, name: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    let out = gh_command(root)
+        .args(["secret", "delete", &clean])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Secret silinemedi", &out));
+    }
+    Ok(format!("Secret silindi: {}", clean))
+}
+
+/// Depodaki GitHub Actions değişkenlerini (`Variables`) listeler.
+pub fn fetch_github_variables(root: &Path) -> Result<Vec<GitHubVariable>> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let out = gh_command(root)
+        .args(["variable", "list", "--json", "name,value,updatedAt"])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Değişken listesi alınamadı", &out));
+    }
+    parse_gh_variables_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Değişken değerini stdin üzerinden kaydeder.
+pub fn set_github_variable(root: &Path, name: &str, value: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    run_gh_with_stdin(root, &["variable", "set", &clean], value)?;
+    Ok(format!("Değişken kaydedildi: {}", clean))
+}
+
+/// Depodan bir GitHub Actions değişkenini siler.
+pub fn delete_github_variable(root: &Path, name: &str) -> Result<String> {
+    if !is_gh_cli_available() {
+        bail!("GitHub CLI (gh) bulunamadı.");
+    }
+    let clean = validate_gh_setting_name(name)?;
+    let out = gh_command(root)
+        .args(["variable", "delete", &clean])
+        .output()?;
+    if !out.status.success() {
+        return Err(gh_output_error("Değişken silinemedi", &out));
+    }
+    Ok(format!("Değişken silindi: {}", clean))
 }
 
 /// Çalıştırma logunu çeker (`failed_only = true` ise yalnızca hatalı adımları).
@@ -695,5 +1082,72 @@ verify\tTest\t2026-12-24T21:05:41.5000000Z ##[endgroup]
         assert_eq!(lines[2].kind, LogLineKind::Warning);
         assert_eq!(lines[3].kind, LogLineKind::Error);
         assert_eq!(lines[4].kind, LogLineKind::Success);
+    }
+
+    #[test]
+    fn test_parse_gh_run_jobs_and_settings_json() {
+        let jobs_json = r#"{
+            "jobs": [
+                {
+                    "databaseId": 9991,
+                    "name": "verify",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "startedAt": "2026-12-25T13:10:00Z",
+                    "completedAt": "2026-12-25T13:11:24Z",
+                    "url": "https://github.com/org/repo/actions/runs/1/job/9991",
+                    "steps": [
+                        {
+                            "number": 1,
+                            "name": "Set up job",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "startedAt": "2026-12-25T13:10:00Z",
+                            "completedAt": "2026-12-25T13:10:04Z"
+                        },
+                        {
+                            "number": 2,
+                            "name": "Workspace kontrolü",
+                            "status": "in_progress",
+                            "conclusion": null
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let jobs = parse_gh_run_jobs_json(jobs_json).expect("parse jobs");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, 9991);
+        assert_eq!(jobs[0].name, "verify");
+        assert_eq!(jobs[0].steps.len(), 2);
+        assert_eq!(jobs[0].steps[1].name, "Workspace kontrolü");
+        assert_eq!(
+            format_gh_duration(&jobs[0].started_at, &jobs[0].completed_at).as_deref(),
+            Some("1m 24s")
+        );
+        assert_eq!(
+            format_gh_duration(&jobs[0].steps[0].started_at, &jobs[0].steps[0].completed_at)
+                .as_deref(),
+            Some("4s")
+        );
+
+        let envs_json = r#"{"environments":[{"name":"production","html_url":"https://github.com/org/repo/settings/environments"}]}"#;
+        let envs = parse_gh_environments_json(envs_json).expect("parse envs");
+        assert_eq!(envs.len(), 1);
+        assert_eq!(envs[0].name, "production");
+
+        let secrets_json = r#"[{"name":"API_TOKEN","updatedAt":"2026-12-25T10:00:00Z"}]"#;
+        let secrets = parse_gh_secrets_json(secrets_json).expect("parse secrets");
+        assert_eq!(secrets[0].name, "API_TOKEN");
+
+        let vars_json =
+            r#"[{"name":"DEPLOY_ENV","value":"staging","updatedAt":"2026-12-25T10:00:00Z"}]"#;
+        let vars = parse_gh_variables_json(vars_json).expect("parse vars");
+        assert_eq!(vars[0].name, "DEPLOY_ENV");
+        assert_eq!(vars[0].value, "staging");
+
+        assert!(validate_gh_setting_name("MY_SECRET-1").is_ok());
+        assert!(validate_gh_setting_name("  ").is_err());
+        assert!(validate_gh_setting_name("bad name/1").is_err());
     }
 }

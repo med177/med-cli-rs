@@ -51,10 +51,16 @@ pub use tools::editor_git::{
     GitRepoStatus, ParsedDiffLine, SideBySideCell, SideBySideDiffRow,
 };
 pub use tools::editor_github::{
-    build_workflow_dispatch_args, discover_github_workflows, fetch_github_run_log,
-    fetch_github_workflow_runs, is_gh_cli_available, open_url_in_browser, parse_gh_runs_json,
-    parse_github_actions_log, parse_workflow_yaml, rerun_github_workflow, trigger_github_workflow,
-    GitHubRunsResult, GitHubWorkflow, GitHubWorkflowRun, LogLineKind, ParsedActionsLogLine,
+    build_workflow_dispatch_args, cancel_github_workflow_run, create_github_environment,
+    delete_github_environment, delete_github_secret, delete_github_variable,
+    discover_github_workflows, fetch_github_environments, fetch_github_run_jobs,
+    fetch_github_run_log, fetch_github_secrets, fetch_github_variables, fetch_github_workflow_runs,
+    format_gh_duration, is_gh_cli_available, open_url_in_browser, parse_gh_environments_json,
+    parse_gh_run_jobs_json, parse_gh_runs_json, parse_gh_secrets_json, parse_gh_variables_json,
+    parse_github_actions_log, parse_workflow_yaml, rerun_github_job, rerun_github_workflow,
+    set_github_secret, set_github_variable, trigger_github_workflow, validate_gh_setting_name,
+    GitHubEnvironment, GitHubRunsResult, GitHubSecret, GitHubVariable, GitHubWorkflow,
+    GitHubWorkflowJob, GitHubWorkflowRun, GitHubWorkflowStep, LogLineKind, ParsedActionsLogLine,
     WorkflowInput,
 };
 pub use tools::editor_icons::{

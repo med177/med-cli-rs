@@ -136,6 +136,21 @@ impl CodeEditorView {
         self.gh_workflows = zez::discover_github_workflows(&abs);
         self.gh_runs.clear();
         self.gh_error = None;
+        self.gh_expanded_runs.clear();
+        self.gh_expanded_jobs.clear();
+        self.gh_expanded_workflows.clear();
+        self.gh_run_jobs.clear();
+        self.gh_run_jobs_loading.clear();
+        self.gh_run_jobs_errors.clear();
+        self.gh_environments.clear();
+        self.gh_secrets.clear();
+        self.gh_variables.clear();
+        self.gh_envs_loaded = false;
+        self.gh_secrets_loaded = false;
+        self.gh_vars_loaded = false;
+        self.gh_envs_error = None;
+        self.gh_secrets_error = None;
+        self.gh_vars_error = None;
         if self.sidebar_mode == crate::editor_git_ui::EditorSidebarMode::GitHubActions {
             self.refresh_github_actions_async(cx);
         }
@@ -1399,6 +1414,8 @@ impl CodeEditorView {
             | EditorModal::TriggerWorkflow { .. }
             | EditorModal::ConfirmGitDiscard { .. }
             | EditorModal::ActionsLog { .. }
+            | EditorModal::ActionsSettingEdit { .. }
+            | EditorModal::ConfirmActionsSettingDelete { .. }
             | EditorModal::ToolResult { .. }
             | EditorModal::AskProject
             | EditorModal::LaunchConfigs => {}
