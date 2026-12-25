@@ -602,15 +602,15 @@ impl CodeEditorView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .w(px(44.))
-                    .h(px(44.))
+                    .w(px(48.))
+                    .h(px(48.))
                     .when(active, |d| {
                         d.child(
                             div()
                                 .absolute()
                                 .left_0()
-                                .top(px(6.))
-                                .bottom(px(6.))
+                                .top(px(2.))
+                                .bottom(px(2.))
                                 .w(px(2.))
                                 .bg(primary),
                         )
@@ -619,13 +619,13 @@ impl CodeEditorView {
                         Button::new(id)
                             .cursor_pointer()
                             .ghost()
-                            .w(px(36.))
-                            .h(px(36.))
+                            .w(px(44.))
+                            .h(px(44.))
                             .accessibility_label(label)
                             .tooltip(label)
                             .tooltip_placement(Placement::Right)
                             .on_click(on_click)
-                            .child(Icon::new(icon).size(px(20.)).text_color(if active {
+                            .child(Icon::new(icon).size(px(24.)).text_color(if active {
                                 fg
                             } else {
                                 muted
@@ -640,18 +640,18 @@ impl CodeEditorView {
                         d.child(
                             div()
                                 .absolute()
-                                .right(px(4.))
+                                .right(px(5.))
                                 .bottom(px(6.))
                                 .px(px(4.))
-                                .min_w(px(16.))
-                                .h(px(16.))
+                                .min_w(px(18.))
+                                .h(px(18.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .rounded_full()
                                 .bg(primary)
                                 .text_color(cx.theme().primary_foreground)
-                                .text_size(px(10.))
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::BOLD)
                                 .child(text),
                         )
@@ -663,7 +663,7 @@ impl CodeEditorView {
             .flex()
             .flex_col()
             .items_center()
-            .w(px(44.))
+            .w(px(48.))
             .h_full()
             .py_1()
             .border_r_1()
@@ -744,12 +744,12 @@ impl CodeEditorView {
             .and_then(|t| t.resolve_icon(&file_name, false, false, self.dark_mode))
         {
             img(svg_path.to_path_buf())
-                .size(px(14.))
+                .size(px(17.))
                 .flex_none()
                 .into_any_element()
         } else {
             Icon::new(IconName::File)
-                .size(px(13.))
+                .size(px(16.))
                 .flex_none()
                 .text_color(muted)
                 .into_any_element()
@@ -797,7 +797,7 @@ impl CodeEditorView {
                         .child(icon_el)
                         .child(
                             div()
-                                .text_xs()
+                                .text_size(px(13.))
                                 .text_color(cx.theme().foreground)
                                 .child(file_name),
                         )

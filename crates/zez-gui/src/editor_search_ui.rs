@@ -140,12 +140,12 @@ impl CodeEditorView {
                                 t.resolve_icon(&file_name, false, false, self.dark_mode)
                             }) {
                                 img(svg_path.to_path_buf())
-                                    .size(px(14.))
+                                    .size(px(17.))
                                     .flex_none()
                                     .into_any_element()
                             } else {
                                 Icon::new(IconName::File)
-                                    .size(px(13.))
+                                    .size(px(16.))
                                     .flex_none()
                                     .text_color(muted)
                                     .into_any_element()
@@ -179,14 +179,14 @@ impl CodeEditorView {
                                                 } else {
                                                     IconName::ChevronDown
                                                 })
-                                                .size(px(12.))
+                                                .size(px(14.))
                                                 .flex_none()
                                                 .text_color(muted),
                                             )
                                             .child(icon_el)
                                             .child(
                                                 div()
-                                                    .text_xs()
+                                                    .text_size(px(13.))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(fg)
                                                     .child(file_name),

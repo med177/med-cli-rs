@@ -649,7 +649,7 @@ impl CodeEditorView {
                                         .min_w_0()
                                         .child(
                                             Icon::new(IconName::Workflow)
-                                                .size(px(14.))
+                                                .size(px(16.))
                                                 .flex_none()
                                                 .text_color(if wf.supports_dispatch {
                                                     primary
@@ -659,7 +659,7 @@ impl CodeEditorView {
                                         )
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .text_size(px(13.))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(fg)
                                                 .truncate()
@@ -768,7 +768,7 @@ impl CodeEditorView {
                         .px_1()
                         .py_1()
                         .rounded_sm()
-                        .child(Icon::new(icon).size(px(14.)).flex_none().text_color(color))
+                        .child(Icon::new(icon).size(px(16.)).flex_none().text_color(color))
                         .child(
                             div()
                                 .flex_1()

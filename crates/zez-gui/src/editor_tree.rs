@@ -18,7 +18,7 @@ impl CodeEditorView {
             .and_then(|t| t.resolve_icon(name, is_dir, is_expanded, self.dark_mode))
         {
             return img(svg_path.to_path_buf())
-                .size(px(16.))
+                .size(px(19.))
                 .flex_none()
                 .into_any_element();
         }
@@ -32,7 +32,7 @@ impl CodeEditorView {
             IconName::File
         };
         Icon::new(fallback)
-            .size(px(15.))
+            .size(px(18.))
             .flex_none()
             .text_color(muted)
             .into_any_element()
@@ -355,6 +355,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .ghost()
                                     .xsmall()
+                                    .h(px(26.))
                                     .flex_1()
                                     .min_w_0()
                                     .justify_start()
@@ -369,7 +370,7 @@ impl CodeEditorView {
                                             .when(!is_filtered_row, |el| {
                                                 el.child(
                                                     div()
-                                                        .w(px(12.))
+                                                        .w(px(15.))
                                                         .flex()
                                                         .items_center()
                                                         .justify_center()
@@ -381,7 +382,7 @@ impl CodeEditorView {
                                                                 } else {
                                                                     IconName::ChevronRight
                                                                 })
-                                                                .size(px(12.))
+                                                                .size(px(15.))
                                                                 .text_color(muted),
                                                             )
                                                         }),
@@ -393,7 +394,7 @@ impl CodeEditorView {
                                                     .flex_1()
                                                     .min_w_0()
                                                     .text_left()
-                                                    .text_xs()
+                                                    .text_size(px(13.5))
                                                     .truncate()
                                                     .text_color(if is_dir || is_selected {
                                                         cx.theme().foreground
@@ -578,7 +579,7 @@ impl CodeEditorView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_xs()
+                                .text_size(px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .truncate()
