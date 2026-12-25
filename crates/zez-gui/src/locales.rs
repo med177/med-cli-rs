@@ -2047,6 +2047,8 @@ pub const ENTRIES: &[(&str, [&str; LANG_COUNT])] = &[
     ("commit_message_ph", ["Commit message...", "Commit mesajı..."]),
     ("commit", ["Commit", "Commit"]),
     ("sync", ["Sync", "Eşitle"]),
+    ("sync_changes", ["Sync Changes", "Değişiklikleri Eşitle"]),
+    ("publish_branch", ["Publish Branch", "Dalı Yayınla"]),
     ("pull", ["Pull", "Çek"]),
     ("push", ["Push", "Gönder"]),
     ("stage_all", ["Stage All", "Tümünü Ekle"]),

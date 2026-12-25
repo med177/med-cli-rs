@@ -1143,12 +1143,69 @@ impl CodeEditorView {
                 let commit_tip =
                     commit_tooltip(staged_count, unstaged_count, commit_msg_empty, busy);
 
+                let show_publish_btn =
+                    total_changes == 0 && status.upstream.is_none() && status.can_sync();
+                let show_sync_btn = total_changes == 0
+                    && status.upstream.is_some()
+                    && (status.ahead > 0 || status.behind > 0)
+                    && status.can_sync();
                 let commit_label = if staged_count > 0 {
                     format!("{} ({})", crate::locales::tr("commit"), staged_count)
                 } else if unstaged_count > 0 {
                     format!("{} ({})", crate::locales::tr("commit"), unstaged_count)
                 } else {
                     crate::locales::tr("commit").to_string()
+                };
+                let primary_action_btn: AnyElement = if show_publish_btn {
+                    Button::new("ed-git-publish-btn")
+                        .cursor_pointer()
+                        .primary()
+                        .small()
+                        .w_full()
+                        .disabled(busy)
+                        .icon(IconName::Upload)
+                        .label(crate::locales::tr("publish_branch"))
+                        .tooltip(sync_tip.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.run_git_remote_op("sync", window, cx);
+                        }))
+                        .into_any_element()
+                } else if show_sync_btn {
+                    let counts = match (status.behind, status.ahead) {
+                        (b, a) if b > 0 && a > 0 => format!(" {}↓ {}↑", b, a),
+                        (0, a) => format!(" {}↑", a),
+                        (b, 0) => format!(" {}↓", b),
+                        _ => String::new(),
+                    };
+                    let sync_btn_label =
+                        format!("{}{}", crate::locales::tr("sync_changes"), counts);
+                    Button::new("ed-git-sync-changes-btn")
+                        .cursor_pointer()
+                        .primary()
+                        .small()
+                        .w_full()
+                        .disabled(busy)
+                        .icon(IconName::RefreshCw)
+                        .label(sync_btn_label)
+                        .tooltip(sync_tip.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.run_git_remote_op("sync", window, cx);
+                        }))
+                        .into_any_element()
+                } else {
+                    Button::new("ed-git-commit-btn")
+                        .cursor_pointer()
+                        .primary()
+                        .small()
+                        .w_full()
+                        .disabled(commit_disabled)
+                        .icon(IconName::Check)
+                        .label(commit_label)
+                        .tooltip(commit_tip)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.git_commit_staged(window, cx);
+                        }))
+                        .into_any_element()
                 };
 
                 div()
@@ -1255,20 +1312,7 @@ impl CodeEditorView {
                             .border_b_1()
                             .border_color(border)
                             .child(Input::new(&self.git_commit_input).small())
-                            .child(
-                                Button::new("ed-git-commit-btn")
-                                    .cursor_pointer()
-                                    .primary()
-                                    .small()
-                                    .w_full()
-                                    .disabled(commit_disabled)
-                                    .icon(IconName::Check)
-                                    .label(commit_label)
-                                    .tooltip(commit_tip)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.git_commit_staged(window, cx);
-                                    })),
-                            ),
+                            .child(primary_action_btn),
                     )
                     .child(
                         div()
