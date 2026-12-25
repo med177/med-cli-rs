@@ -86,9 +86,13 @@ impl CodeEditorView {
         };
 
         // Terminal panelini aç ve yapılandırmanın çalışma dizinine geç.
+        let term_changed = !self.terminal_open;
         self.terminal_open = true;
         if plan.cwd.is_dir() {
             self.terminal_cwd = Some(plan.cwd.clone());
+        }
+        if term_changed {
+            self.emit_config_changed(cx);
         }
         self.status_msg = Some((false, format!("▶ {} — {}", plan.label, plan.command).into()));
         self.run_terminal_command(plan.command, window, cx);
@@ -133,6 +137,7 @@ impl CodeEditorView {
                             .label(crate::locales::tr("run_2"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected_launch_action = LaunchAction::Run;
+                                this.emit_config_changed(cx);
                                 cx.notify();
                             })),
                     )
@@ -146,6 +151,7 @@ impl CodeEditorView {
                             .label("Build")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected_launch_action = LaunchAction::Build;
+                                this.emit_config_changed(cx);
                                 cx.notify();
                             })),
                     )
@@ -159,6 +165,7 @@ impl CodeEditorView {
                             .label("Test")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected_launch_action = LaunchAction::Test;
+                                this.emit_config_changed(cx);
                                 cx.notify();
                             })),
                     ),

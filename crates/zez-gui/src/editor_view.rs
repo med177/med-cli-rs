@@ -3,20 +3,56 @@
 //! Mevcut 87 araçlı `MedCliApp` araç kutusundan ayrı bir kök görünüm olarak çalışır.
 //! Dizin ağacı, çoklu sekme ve `gpui-kit` `Editor` (`tree-sitter`) bileşenini barındırır.
 
+use std::collections::BTreeMap;
+
 use crate::prelude::*;
 use zez::{detect_editor_language_label, format_bytes, EditorEncoding, EditorEntry, LineEnding};
+
+pub(crate) const DEFAULT_EDITOR_TREE_WIDTH: f32 = 268.0;
+pub(crate) const DEFAULT_EDITOR_TERM_HEIGHT: f32 = 240.0;
+
+pub(crate) fn launch_action_to_str(action: zez::LaunchAction) -> &'static str {
+    match action {
+        zez::LaunchAction::Run => "run",
+        zez::LaunchAction::Build => "build",
+        zez::LaunchAction::Test => "test",
+    }
+}
+
+pub(crate) fn launch_action_from_str(s: Option<&str>) -> zez::LaunchAction {
+    match s {
+        Some("build") => zez::LaunchAction::Build,
+        Some("test") => zez::LaunchAction::Test,
+        _ => zez::LaunchAction::Run,
+    }
+}
+
+/// Kod editörünün üst `AppShell`'e ilettiği tam kalıcı ayar anlık görüntüsü.
+#[derive(Clone, Debug)]
+pub(crate) struct EditorConfigSnapshot {
+    pub(crate) dark_mode: bool,
+    pub(crate) lang: Lang,
+    pub(crate) recent_editor_dirs: Vec<String>,
+    pub(crate) last_editor_dir: Option<String>,
+    pub(crate) last_editor_files: Vec<String>,
+    pub(crate) last_editor_active_file: Option<String>,
+    pub(crate) editor_font_size: f32,
+    pub(crate) word_wrap: bool,
+    pub(crate) show_line_numbers: bool,
+    pub(crate) show_hidden: bool,
+    pub(crate) ignore_noisy_dirs: bool,
+    pub(crate) tree_width: f32,
+    pub(crate) terminal_open: bool,
+    pub(crate) terminal_height: f32,
+    pub(crate) terminal_shell: Option<String>,
+    pub(crate) launch_action: String,
+    pub(crate) workspaces: BTreeMap<String, SavedEditorWorkspace>,
+}
 
 /// `CodeEditorView` tarafından üst `AppShell`'e iletilen gezinme ve ayar olayları.
 #[derive(Clone, Debug)]
 pub(crate) enum EditorShellEvent {
-    ConfigChanged {
-        dark_mode: bool,
-        lang: Lang,
-        recent_editor_dirs: Vec<String>,
-        last_editor_dir: Option<String>,
-        last_editor_files: Vec<String>,
-        editor_font_size: f32,
-    },
+    ConfigChanged(Box<EditorConfigSnapshot>),
 }
 
 /// Editörde açık olan tek bir dosya sekmesi.
@@ -80,6 +116,11 @@ pub(crate) struct CodeEditorView {
     pub(crate) word_wrap: bool,
     pub(crate) show_line_numbers: bool,
     pub(crate) font_size: f32,
+    pub(crate) tree_width: f32,
+    pub(crate) terminal_height: f32,
+    pub(crate) tree_split_state: Entity<ResizableState>,
+    pub(crate) term_split_state: Entity<ResizableState>,
+    pub(crate) workspaces: BTreeMap<String, SavedEditorWorkspace>,
     pub(crate) tree_filter: Entity<InputState>,
     pub(crate) tree_filter_text: String,
     pub(crate) search_results: Vec<EditorEntry>,
@@ -123,13 +164,39 @@ impl CodeEditorView {
     pub(crate) fn new(
         dark_mode: bool,
         lang: Lang,
-        recent_dirs: Vec<String>,
+        cfg: &GuiConfig,
         initial_dir: Option<PathBuf>,
-        initial_files: Vec<PathBuf>,
-        initial_font_size: Option<f32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let recent_dirs = cfg.recent_editor_dirs.clone();
+        let initial_files: Vec<PathBuf> = cfg
+            .last_editor_files
+            .iter()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .collect();
+        let initial_active_file = cfg.last_editor_active_file.as_ref().map(PathBuf::from);
+        let initial_font_size = cfg.editor_font_size.unwrap_or(13.0).clamp(10.0, 28.0);
+        let word_wrap = cfg.editor_word_wrap.unwrap_or(false);
+        let show_line_numbers = cfg.editor_show_line_numbers.unwrap_or(true);
+        let show_hidden = cfg.editor_show_hidden.unwrap_or(false);
+        let ignore_noisy_dirs = cfg.editor_ignore_noisy_dirs.unwrap_or(true);
+        let tree_width = cfg
+            .editor_tree_width
+            .unwrap_or(DEFAULT_EDITOR_TREE_WIDTH)
+            .clamp(190.0, 520.0);
+        let terminal_open = cfg.editor_terminal_open.unwrap_or(false);
+        let terminal_height = cfg
+            .editor_terminal_height
+            .unwrap_or(DEFAULT_EDITOR_TERM_HEIGHT)
+            .clamp(120.0, 1200.0);
+        let launch_action = launch_action_from_str(cfg.editor_launch_action.as_deref());
+        let workspaces = cfg.editor_workspaces.clone();
+
+        let tree_split_state = cx.new(|_| ResizableState::default());
+        let term_split_state = cx.new(|_| ResizableState::default());
+
         let tree_filter = cx
             .new(|cx| InputState::new(window, cx).placeholder(crate::locales::tr("search_files")));
         let modal_input = cx.new(|cx| InputState::new(window, cx));
@@ -174,6 +241,11 @@ impl CodeEditorView {
         );
 
         let terminal_shells = zez::detect_available_shells();
+        let terminal_selected_shell = cfg
+            .editor_terminal_shell
+            .as_deref()
+            .and_then(|saved| terminal_shells.iter().position(|s| s.label == saved))
+            .unwrap_or(0);
 
         let mut view = Self {
             dark_mode,
@@ -182,11 +254,16 @@ impl CodeEditorView {
             recent_dirs,
             expanded_dirs: HashSet::new(),
             dir_cache: HashMap::new(),
-            show_hidden: false,
-            ignore_noisy_dirs: true,
-            word_wrap: false,
-            show_line_numbers: true,
-            font_size: initial_font_size.unwrap_or(13.0).clamp(10.0, 28.0),
+            show_hidden,
+            ignore_noisy_dirs,
+            word_wrap,
+            show_line_numbers,
+            font_size: initial_font_size,
+            tree_width,
+            terminal_height,
+            tree_split_state,
+            term_split_state,
+            workspaces,
             tree_filter,
             tree_filter_text: String::new(),
             search_results: Vec::new(),
@@ -197,9 +274,9 @@ impl CodeEditorView {
             modal_input,
             status_msg: None,
             _modal_input_sub: modal_input_sub,
-            terminal_open: false,
+            terminal_open,
             terminal_shells,
-            terminal_selected_shell: 0,
+            terminal_selected_shell,
             terminal_cwd: None,
             terminal_input,
             terminal_output: Vec::new(),
@@ -211,7 +288,7 @@ impl CodeEditorView {
             _terminal_input_sub: terminal_input_sub,
             launch_configs: Vec::new(),
             selected_launch_idx: 0,
-            selected_launch_action: zez::LaunchAction::Run,
+            selected_launch_action: launch_action,
             icon_theme: zez::discover_vscode_icon_theme(),
             icon_theme_installing: false,
         };
@@ -222,6 +299,11 @@ impl CodeEditorView {
         for file in initial_files {
             if file.is_file() {
                 view.open_file_in_tab_internal(file, false, window, cx);
+            }
+        }
+        if let Some(active_path) = initial_active_file {
+            if let Some(idx) = view.tabs.iter().position(|t| t.path == active_path) {
+                view.active_tab = Some(idx);
             }
         }
 
@@ -289,8 +371,66 @@ impl CodeEditorView {
         .detach();
     }
 
-    pub(crate) fn emit_config_changed(&self, cx: &mut Context<Self>) {
-        cx.emit(EditorShellEvent::ConfigChanged {
+    pub(crate) fn save_current_workspace(&mut self) {
+        let Some(root) = self.root_dir.as_ref() else {
+            return;
+        };
+        let key = root.display().to_string();
+        let mut expanded_dirs: Vec<String> = self
+            .expanded_dirs
+            .iter()
+            .filter(|p| p.is_dir())
+            .map(|p| p.display().to_string())
+            .collect();
+        expanded_dirs.sort();
+        let open_files: Vec<String> = self
+            .tabs
+            .iter()
+            .map(|t| t.path.display().to_string())
+            .collect();
+        let active_file = self
+            .active_tab
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.path.display().to_string());
+        self.workspaces.insert(
+            key,
+            SavedEditorWorkspace {
+                expanded_dirs,
+                open_files,
+                active_file,
+            },
+        );
+    }
+
+    pub(crate) fn config_snapshot(&self) -> EditorConfigSnapshot {
+        let mut workspaces = self.workspaces.clone();
+        if let Some(root) = self.root_dir.as_ref() {
+            let mut expanded_dirs: Vec<String> = self
+                .expanded_dirs
+                .iter()
+                .filter(|p| p.is_dir())
+                .map(|p| p.display().to_string())
+                .collect();
+            expanded_dirs.sort();
+            let open_files: Vec<String> = self
+                .tabs
+                .iter()
+                .map(|t| t.path.display().to_string())
+                .collect();
+            let active_file = self
+                .active_tab
+                .and_then(|i| self.tabs.get(i))
+                .map(|t| t.path.display().to_string());
+            workspaces.insert(
+                root.display().to_string(),
+                SavedEditorWorkspace {
+                    expanded_dirs,
+                    open_files,
+                    active_file,
+                },
+            );
+        }
+        EditorConfigSnapshot {
             dark_mode: self.dark_mode,
             lang: self.lang,
             recent_editor_dirs: self.recent_dirs.clone(),
@@ -300,8 +440,31 @@ impl CodeEditorView {
                 .iter()
                 .map(|t| t.path.display().to_string())
                 .collect(),
+            last_editor_active_file: self
+                .active_tab
+                .and_then(|i| self.tabs.get(i))
+                .map(|t| t.path.display().to_string()),
             editor_font_size: self.font_size,
-        });
+            word_wrap: self.word_wrap,
+            show_line_numbers: self.show_line_numbers,
+            show_hidden: self.show_hidden,
+            ignore_noisy_dirs: self.ignore_noisy_dirs,
+            tree_width: self.tree_width,
+            terminal_open: self.terminal_open,
+            terminal_height: self.terminal_height,
+            terminal_shell: self
+                .terminal_shells
+                .get(self.terminal_selected_shell)
+                .map(|s| s.label.clone()),
+            launch_action: launch_action_to_str(self.selected_launch_action).to_string(),
+            workspaces,
+        }
+    }
+
+    pub(crate) fn emit_config_changed(&self, cx: &mut Context<Self>) {
+        cx.emit(EditorShellEvent::ConfigChanged(Box::new(
+            self.config_snapshot(),
+        )));
     }
 
     pub(crate) fn sync_prefs(
@@ -513,6 +676,8 @@ impl CodeEditorView {
                                     .label(title)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.active_tab = Some(idx);
+                                        this.save_current_workspace();
+                                        this.emit_config_changed(cx);
                                         cx.notify();
                                     })),
                             )
@@ -1291,11 +1456,13 @@ impl Render for CodeEditorView {
         let modal_overlay = self.render_modal_overlay(cx);
 
         let tree_panel = resizable_panel()
-            .size(px(268.))
+            .size(px(self.tree_width))
             .size_range(px(190.)..px(520.))
+            .fixed()
             .child(self.render_tree_sidebar(cx));
 
         let editor_body = self.render_editor_body(cx);
+        let ed_term_resize = cx.entity().clone();
         let editor_panel = resizable_panel()
             .size(px(900.))
             .size_range(px(320.)..px(3000.))
@@ -1305,8 +1472,9 @@ impl Render for CodeEditorView {
                     .size_range(px(140.)..px(2400.))
                     .child(editor_body);
                 let term_pane = resizable_panel()
-                    .size(px(240.))
+                    .size(px(self.terminal_height))
                     .size_range(px(120.)..px(1200.))
+                    .fixed()
                     .child(self.render_terminal_panel(cx));
                 div()
                     .size_full()
@@ -1314,6 +1482,18 @@ impl Render for CodeEditorView {
                     .overflow_hidden()
                     .child(
                         v_resizable("editor-term-split")
+                            .with_state(&self.term_split_state)
+                            .on_resize(move |state, _, cx| {
+                                if let Some(h) = state.read(cx).sizes().get(1).map(|p| p.as_f32()) {
+                                    let clamped = h.clamp(120.0, 1200.0);
+                                    ed_term_resize.update(cx, |ed, cx| {
+                                        if (ed.terminal_height - clamped).abs() > 0.5 {
+                                            ed.terminal_height = clamped;
+                                            ed.emit_config_changed(cx);
+                                        }
+                                    });
+                                }
+                            })
                             .child(code_pane)
                             .child(term_pane),
                     )
@@ -1321,6 +1501,7 @@ impl Render for CodeEditorView {
             } else {
                 editor_body
             });
+        let ed_tree_resize = cx.entity().clone();
 
         div()
             .relative()
@@ -1385,6 +1566,18 @@ impl Render for CodeEditorView {
             .child(
                 div().flex_1().min_h_0().w_full().overflow_hidden().child(
                     h_resizable("editor-split")
+                        .with_state(&self.tree_split_state)
+                        .on_resize(move |state, _, cx| {
+                            if let Some(w) = state.read(cx).sizes().first().map(|p| p.as_f32()) {
+                                let clamped = w.clamp(190.0, 520.0);
+                                ed_tree_resize.update(cx, |ed, cx| {
+                                    if (ed.tree_width - clamped).abs() > 0.5 {
+                                        ed.tree_width = clamped;
+                                        ed.emit_config_changed(cx);
+                                    }
+                                });
+                            }
+                        })
                         .child(tree_panel)
                         .child(editor_panel),
                 ),

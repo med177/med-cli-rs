@@ -7,8 +7,56 @@ use std::time::Duration;
 use gpui_kit::component::{progress::Progress, spinner::Spinner};
 use zez::{discover_plugins, load_gui_config, GuiConfig, LoadedPlugin};
 
-use crate::editor_view::{CodeEditorView, EditorShellEvent};
+use crate::app::{ToolkitConfigSnapshot, ToolkitShellEvent};
+use crate::editor_view::{CodeEditorView, EditorConfigSnapshot, EditorShellEvent};
 use crate::prelude::*;
+
+/// Kayıtlı pencere sınırlarını GPUI `WindowBounds` tipine dönüştürür.
+pub(crate) fn gpui_bounds_from_saved(sb: &SavedWindowBounds) -> Option<WindowBounds> {
+    if !sb.width.is_finite()
+        || !sb.height.is_finite()
+        || !sb.x.is_finite()
+        || !sb.y.is_finite()
+        || sb.width < 480.0
+        || sb.height < 520.0
+    {
+        return None;
+    }
+    let bounds = Bounds {
+        origin: point(px(sb.x), px(sb.y)),
+        size: size(px(sb.width), px(sb.height)),
+    };
+    Some(match sb.mode.as_str() {
+        "maximized" => WindowBounds::Maximized(bounds),
+        "fullscreen" => WindowBounds::Fullscreen(bounds),
+        _ => WindowBounds::Windowed(bounds),
+    })
+}
+
+fn saved_bounds_from_gpui(wb: WindowBounds) -> Option<SavedWindowBounds> {
+    let (mode, bounds) = match wb {
+        WindowBounds::Windowed(b) => ("windowed", b),
+        WindowBounds::Maximized(b) => ("maximized", b),
+        WindowBounds::Fullscreen(b) => ("fullscreen", b),
+    };
+    let x = bounds.origin.x.as_f32();
+    let y = bounds.origin.y.as_f32();
+    let width = bounds.size.width.as_f32();
+    let height = bounds.size.height.as_f32();
+    if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
+        return None;
+    }
+    if width < 480.0 || height < 520.0 {
+        return None;
+    }
+    Some(SavedWindowBounds {
+        mode: mode.to_string(),
+        x,
+        y,
+        width,
+        height,
+    })
+}
 
 /// Arka planda toplanıp modlara aktarılan başlangıç verileri.
 pub(crate) struct StartupData {
@@ -30,36 +78,62 @@ pub(crate) struct AppShell {
     mode: ShellMode,
     startup_data: Option<StartupData>,
     runtime: Option<Arc<tokio::runtime::Runtime>>,
+    /// Tek doğruluk kaynağı: hem Araç Kutusu hem Kod Editörü hem pencere ayarları burada birleşir.
+    saved_config: GuiConfig,
     dark_mode: bool,
     lang: Lang,
-    recent_editor_dirs: Vec<String>,
-    last_editor_dir: Option<String>,
-    last_editor_files: Vec<String>,
-    editor_font_size: Option<f32>,
     toolkit: Option<Entity<MedCliApp>>,
     editor: Option<Entity<CodeEditorView>>,
+    bounds_save_gen: u64,
+    _bounds_sub: Option<Subscription>,
     stage_label: SharedString,
     progress: f32,
 }
 
 impl AppShell {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let shell = Self {
+        let mut shell = Self {
             mode: ShellMode::Loading,
             startup_data: None,
             runtime: None,
+            saved_config: GuiConfig::default(),
             dark_mode: true,
             lang: Lang::Tr,
-            recent_editor_dirs: Vec::new(),
-            last_editor_dir: None,
-            last_editor_files: Vec::new(),
-            editor_font_size: None,
             toolkit: None,
             editor: None,
+            bounds_save_gen: 0,
+            _bounds_sub: None,
             stage_label: "Sistem hazırlanıyor...".into(),
             progress: 15.,
         };
         let handle = window.window_handle();
+
+        let bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
+            if this.mode == ShellMode::Loading {
+                return;
+            }
+            let Some(next) = saved_bounds_from_gpui(window.window_bounds()) else {
+                return;
+            };
+            if this.saved_config.window_bounds.as_ref() == Some(&next) {
+                return;
+            }
+            this.saved_config.window_bounds = Some(next);
+            this.bounds_save_gen = this.bounds_save_gen.wrapping_add(1);
+            let gen = this.bounds_save_gen;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let _ = this.update(cx, |this, _cx| {
+                    if this.bounds_save_gen == gen {
+                        this.persist_shell_config();
+                    }
+                });
+            })
+            .detach();
+        });
+        shell._bounds_sub = Some(bounds_sub);
 
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
@@ -119,10 +193,9 @@ impl AppShell {
 
                 this.dark_mode = dark_mode;
                 this.lang = lang;
-                this.recent_editor_dirs = startup_data.saved.recent_editor_dirs.clone();
-                this.last_editor_dir = startup_data.saved.last_editor_dir.clone();
-                this.last_editor_files = startup_data.saved.last_editor_files.clone();
-                this.editor_font_size = startup_data.saved.editor_font_size;
+                this.saved_config = startup_data.saved.clone();
+                this.saved_config.dark_mode = dark_mode;
+                this.saved_config.language = lang.code().to_string();
                 this.runtime = Some(startup_data.runtime.clone());
                 this.startup_data = Some(startup_data);
                 this.progress = 100.;
@@ -142,29 +215,26 @@ impl AppShell {
     pub(crate) fn open_toolkit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.toolkit.is_none() {
             if let Some(mut data) = self.startup_data.take() {
-                data.saved.dark_mode = self.dark_mode;
-                data.saved.language = self.lang.code().to_string();
-                data.saved.recent_editor_dirs = self.recent_editor_dirs.clone();
-                data.saved.last_editor_dir = self.last_editor_dir.clone();
-                data.saved.last_editor_files = self.last_editor_files.clone();
-                data.saved.editor_font_size = self.editor_font_size;
+                data.saved = self.saved_config.clone();
                 let app = cx.new(|cx| MedCliApp::from_startup_data(data, window, cx));
+                cx.subscribe(
+                    &app,
+                    |this, _, event: &ToolkitShellEvent, _cx| match event {
+                        ToolkitShellEvent::ConfigChanged(snapshot) => {
+                            this.apply_toolkit_snapshot(snapshot);
+                            this.persist_shell_config();
+                        }
+                    },
+                )
+                .detach();
                 self.toolkit = Some(app);
             }
         } else if let Some(app) = &self.toolkit {
             let dark_mode = self.dark_mode;
             let lang = self.lang;
-            let recent = self.recent_editor_dirs.clone();
-            let last_dir = self.last_editor_dir.clone();
-            let last_files = self.last_editor_files.clone();
-            let font_size = self.editor_font_size;
             app.update(cx, |a, cx| {
                 a.dark_mode = dark_mode;
                 a.lang = lang;
-                a.recent_editor_dirs = recent;
-                a.last_editor_dir = last_dir;
-                a.last_editor_files = last_files;
-                a.editor_font_size = font_size;
                 cx.notify();
             });
         }
@@ -181,51 +251,24 @@ impl AppShell {
         if self.editor.is_none() {
             let dark_mode = self.dark_mode;
             let lang = self.lang;
-            let recent = self.recent_editor_dirs.clone();
+            let cfg_snapshot = self.saved_config.clone();
             let resolved_dir = initial_dir.or_else(|| {
-                self.last_editor_dir
+                cfg_snapshot
+                    .last_editor_dir
                     .as_ref()
                     .map(PathBuf::from)
                     .filter(|p| p.is_dir())
             });
-            let restore_files: Vec<PathBuf> = self
-                .last_editor_files
-                .iter()
-                .map(PathBuf::from)
-                .filter(|p| p.is_file())
-                .collect();
-            let font_size = self.editor_font_size;
             let editor = cx.new(|cx| {
-                CodeEditorView::new(
-                    dark_mode,
-                    lang,
-                    recent,
-                    resolved_dir,
-                    restore_files,
-                    font_size,
-                    window,
-                    cx,
-                )
+                CodeEditorView::new(dark_mode, lang, &cfg_snapshot, resolved_dir, window, cx)
             });
             cx.subscribe_in(
                 &editor,
                 window,
-                |this, _, event: &EditorShellEvent, _window, cx| match event {
-                    EditorShellEvent::ConfigChanged {
-                        dark_mode,
-                        lang,
-                        recent_editor_dirs,
-                        last_editor_dir,
-                        last_editor_files,
-                        editor_font_size,
-                    } => {
-                        this.dark_mode = *dark_mode;
-                        this.lang = *lang;
-                        this.recent_editor_dirs = recent_editor_dirs.clone();
-                        this.last_editor_dir = last_editor_dir.clone();
-                        this.last_editor_files = last_editor_files.clone();
-                        this.editor_font_size = Some(*editor_font_size);
-                        this.persist_shell_config(cx);
+                |this, _, event: &EditorShellEvent, _window, _cx| match event {
+                    EditorShellEvent::ConfigChanged(snapshot) => {
+                        this.apply_editor_snapshot(snapshot);
+                        this.persist_shell_config();
                     }
                 },
             )
@@ -241,24 +284,13 @@ impl AppShell {
                 ed.sync_prefs(dark_mode, lang, window, cx);
                 if let Some(dir) = initial_dir {
                     ed.set_root_dir(dir, false, cx);
-                    return Some((
-                        ed.recent_dirs.clone(),
-                        ed.root_dir.as_ref().map(|p| p.display().to_string()),
-                        ed.tabs
-                            .iter()
-                            .map(|t| t.path.display().to_string())
-                            .collect::<Vec<_>>(),
-                        ed.font_size,
-                    ));
+                    return Some(ed.config_snapshot());
                 }
                 None
             });
-            if let Some((recent, last_dir, last_files, font_size)) = updated_snapshot {
-                self.recent_editor_dirs = recent;
-                self.last_editor_dir = last_dir;
-                self.last_editor_files = last_files;
-                self.editor_font_size = Some(font_size);
-                self.persist_shell_config(cx);
+            if let Some(snapshot) = updated_snapshot {
+                self.apply_editor_snapshot(&snapshot);
+                self.persist_shell_config();
             }
         }
         self.mode = ShellMode::Editor;
@@ -282,57 +314,61 @@ impl AppShell {
             let a = app.read(cx);
             self.dark_mode = a.dark_mode;
             self.lang = a.lang;
+            self.saved_config.dark_mode = self.dark_mode;
+            self.saved_config.language = self.lang.code().to_string();
         }
     }
 
-    fn persist_shell_config(&mut self, cx: &App) {
-        if let Some(app) = &self.toolkit {
-            let dark = self.dark_mode;
-            let lang = self.lang;
-            let recent = self.recent_editor_dirs.clone();
-            let last_dir = self.last_editor_dir.clone();
-            let last_files = self.last_editor_files.clone();
-            let font_size = self.editor_font_size;
-            // `MedCliApp` oluşturulduysa güncel editör ayarlarını diske yaz ve sync et.
-            if app.read(cx).recent_editor_dirs != recent
-                || app.read(cx).dark_mode != dark
-                || app.read(cx).lang != lang
-                || app.read(cx).last_editor_dir != last_dir
-                || app.read(cx).last_editor_files != last_files
-                || app.read(cx).editor_font_size != font_size
-            {
-                let mut cfg = self
-                    .startup_data
-                    .as_ref()
-                    .map(|d| d.saved.clone())
-                    .unwrap_or_else(load_gui_config);
-                cfg.dark_mode = dark;
-                cfg.language = lang.code().to_string();
-                cfg.recent_editor_dirs = recent;
-                cfg.last_editor_dir = last_dir;
-                cfg.last_editor_files = last_files;
-                cfg.editor_font_size = font_size;
-                if let Some(rt) = &self.runtime {
-                    rt.spawn_blocking(move || {
-                        let _ = save_gui_config(&cfg);
-                    });
-                }
-            }
-            return;
-        }
+    fn apply_toolkit_snapshot(&mut self, snap: &ToolkitConfigSnapshot) {
+        self.dark_mode = snap.dark_mode;
+        self.lang = snap.lang;
+        self.saved_config.dark_mode = snap.dark_mode;
+        self.saved_config.language = snap.lang.code().to_string();
+        self.saved_config.favorites = snap.favorites.clone();
+        self.saved_config.history = snap.history.clone();
+        self.saved_config.vector = snap.vector.clone();
+        self.saved_config.presets = snap.presets.clone();
+        self.saved_config.open_tabs = snap.open_tabs.clone();
+        self.saved_config.toolkit_active_page = Some(snap.active_page.clone());
+        self.saved_config.toolkit_collapsed_groups = Some(snap.collapsed_groups.clone());
+        self.saved_config.toolkit_sidebar_collapsed = snap.sidebar_collapsed;
+        self.saved_config.toolkit_split_layout = snap.split_layout;
+        self.saved_config.toolkit_main_split_width = snap.main_split_width;
+    }
+
+    fn apply_editor_snapshot(&mut self, snap: &EditorConfigSnapshot) {
+        self.dark_mode = snap.dark_mode;
+        self.lang = snap.lang;
+        self.saved_config.dark_mode = snap.dark_mode;
+        self.saved_config.language = snap.lang.code().to_string();
+        self.saved_config.recent_editor_dirs = snap.recent_editor_dirs.clone();
+        self.saved_config.last_editor_dir = snap.last_editor_dir.clone();
+        self.saved_config.last_editor_files = snap.last_editor_files.clone();
+        self.saved_config.last_editor_active_file = snap.last_editor_active_file.clone();
+        self.saved_config.editor_font_size = Some(snap.editor_font_size);
+        self.saved_config.editor_word_wrap = Some(snap.word_wrap);
+        self.saved_config.editor_show_line_numbers = Some(snap.show_line_numbers);
+        self.saved_config.editor_show_hidden = Some(snap.show_hidden);
+        self.saved_config.editor_ignore_noisy_dirs = Some(snap.ignore_noisy_dirs);
+        self.saved_config.editor_tree_width = Some(snap.tree_width);
+        self.saved_config.editor_terminal_open = Some(snap.terminal_open);
+        self.saved_config.editor_terminal_height = Some(snap.terminal_height);
+        self.saved_config.editor_terminal_shell = snap.terminal_shell.clone();
+        self.saved_config.editor_launch_action = Some(snap.launch_action.clone());
+        self.saved_config.editor_workspaces = snap.workspaces.clone();
+    }
+
+    fn persist_shell_config(&mut self) {
+        self.saved_config.dark_mode = self.dark_mode;
+        self.saved_config.language = self.lang.code().to_string();
         if let Some(data) = &mut self.startup_data {
-            data.saved.dark_mode = self.dark_mode;
-            data.saved.language = self.lang.code().to_string();
-            data.saved.recent_editor_dirs = self.recent_editor_dirs.clone();
-            data.saved.last_editor_dir = self.last_editor_dir.clone();
-            data.saved.last_editor_files = self.last_editor_files.clone();
-            data.saved.editor_font_size = self.editor_font_size;
-            let cfg = data.saved.clone();
-            if let Some(rt) = &self.runtime {
-                rt.spawn_blocking(move || {
-                    let _ = save_gui_config(&cfg);
-                });
-            }
+            data.saved = self.saved_config.clone();
+        }
+        let cfg = self.saved_config.clone();
+        if let Some(rt) = &self.runtime {
+            rt.spawn_blocking(move || {
+                let _ = save_gui_config(&cfg);
+            });
         }
     }
 
@@ -424,7 +460,7 @@ impl AppShell {
         let is_editor = self.mode == ShellMode::Editor;
         let shell = cx.entity().clone();
         let editor_opt = self.editor.clone();
-        let recent_dirs = self.recent_editor_dirs.clone();
+        let recent_dirs = self.saved_config.recent_editor_dirs.clone();
         let has_root = editor_opt
             .as_ref()
             .is_some_and(|e| e.read(cx).root_dir.is_some());
@@ -897,7 +933,7 @@ impl AppShell {
                                 crate::locales::set_active_lang(this.lang);
                                 crate::tray::set_tray_language(this.lang);
                                 this.sync_children_prefs(window, cx);
-                                this.persist_shell_config(cx);
+                                this.persist_shell_config();
                                 cx.notify();
                             })),
                     )
@@ -920,7 +956,7 @@ impl AppShell {
                                 };
                                 Theme::change(mode, Some(window), cx);
                                 this.sync_children_prefs(window, cx);
-                                this.persist_shell_config(cx);
+                                this.persist_shell_config();
                                 cx.notify();
                             })),
                     ),
@@ -934,27 +970,31 @@ impl AppShell {
         let border = cx.theme().border;
         let card_bg = cx.theme().popover;
 
-        let recent_section =
-            if self.recent_editor_dirs.is_empty() {
-                None
-            } else {
-                Some(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1p5()
-                        .w_full()
-                        .pt_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(muted)
-                                .child(crate::locales::tr("recent_folders_editor")),
-                        )
-                        .child(div().flex().flex_wrap().gap_1p5().children(
-                            self.recent_editor_dirs.iter().take(6).enumerate().map(
-                                |(idx, dir_str)| {
+        let recent_section = if self.saved_config.recent_editor_dirs.is_empty() {
+            None
+        } else {
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .w_full()
+                    .pt_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted)
+                            .child(crate::locales::tr("recent_folders_editor")),
+                    )
+                    .child(
+                        div().flex().flex_wrap().gap_1p5().children(
+                            self.saved_config
+                                .recent_editor_dirs
+                                .iter()
+                                .take(6)
+                                .enumerate()
+                                .map(|(idx, dir_str)| {
                                     let path = PathBuf::from(dir_str);
                                     let short = path
                                         .file_name()
@@ -972,11 +1012,11 @@ impl AppShell {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.open_editor(Some(path.clone()), window, cx);
                                     }))
-                                },
-                            ),
-                        )),
-                )
-            };
+                                }),
+                        ),
+                    ),
+            )
+        };
 
         div()
             .flex()

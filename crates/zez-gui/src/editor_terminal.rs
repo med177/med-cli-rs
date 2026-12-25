@@ -119,6 +119,7 @@ impl CodeEditorView {
                 s.focus(window, cx);
             });
         }
+        self.emit_config_changed(cx);
         cx.notify();
     }
 
@@ -381,6 +382,7 @@ impl CodeEditorView {
                 .label(shell.label.clone())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.terminal_selected_shell = idx;
+                    this.emit_config_changed(cx);
                     cx.notify();
                 }))
         });
@@ -541,6 +543,7 @@ impl CodeEditorView {
                                     .label("×")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.terminal_open = false;
+                                        this.emit_config_changed(cx);
                                         cx.notify();
                                     })),
                             ),

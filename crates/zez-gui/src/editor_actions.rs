@@ -49,6 +49,9 @@ impl CodeEditorView {
             ));
             return;
         }
+        // Önce mevcut çalışma alanının açık klasör/sekme durumunu sakla.
+        self.save_current_workspace();
+
         self.root_dir = Some(abs.clone());
         self.terminal_cwd = Some(abs.clone());
         self.reload_launch_configs();
@@ -56,9 +59,20 @@ impl CodeEditorView {
         self.expanded_dirs.insert(abs.clone());
         self.dir_cache.clear();
         self.load_dir_into_cache(&abs);
+
+        // Hedef çalışma alanında daha önce açılmış klasörleri geri yükle.
+        let dir_str = abs.display().to_string();
+        if let Some(saved_ws) = self.workspaces.get(&dir_str).cloned() {
+            for d in saved_ws.expanded_dirs {
+                let p = PathBuf::from(d);
+                if p.is_dir() && p.starts_with(&abs) {
+                    self.expanded_dirs.insert(p.clone());
+                    self.load_dir_into_cache(&p);
+                }
+            }
+        }
         self.refresh_search_results();
 
-        let dir_str = abs.display().to_string();
         self.recent_dirs.retain(|d| d != &dir_str);
         self.recent_dirs.insert(0, dir_str);
         self.recent_dirs.truncate(MAX_RECENT_DIRS);
@@ -68,6 +82,7 @@ impl CodeEditorView {
             format!("{}: {}", crate::locales::tr("opened_folder"), abs.display()).into(),
         ));
 
+        self.save_current_workspace();
         if persist {
             self.emit_config_changed(cx);
         }
@@ -93,6 +108,8 @@ impl CodeEditorView {
                 self.load_dir_into_cache(&dir);
             }
         }
+        self.save_current_workspace();
+        self.emit_config_changed(cx);
         cx.notify();
     }
 
@@ -151,6 +168,10 @@ impl CodeEditorView {
         if let Some(existing_idx) = self.tabs.iter().position(|t| t.path == path) {
             self.active_tab = Some(existing_idx);
             self.status_msg = None;
+            if persist {
+                self.save_current_workspace();
+                self.emit_config_changed(cx);
+            }
             cx.notify();
             return;
         }
@@ -212,6 +233,7 @@ impl CodeEditorView {
         self.active_tab = Some(self.tabs.len() - 1);
         self.status_msg = None;
         if persist {
+            self.save_current_workspace();
             self.emit_config_changed(cx);
         }
         cx.notify();
@@ -408,6 +430,7 @@ impl CodeEditorView {
                 s.set_soft_wrap(wrap, window, cx);
             });
         }
+        self.emit_config_changed(cx);
         cx.notify();
     }
 
@@ -419,6 +442,7 @@ impl CodeEditorView {
                 s.set_line_number(show, window, cx);
             });
         }
+        self.emit_config_changed(cx);
         cx.notify();
     }
 
@@ -496,6 +520,7 @@ impl CodeEditorView {
         } else {
             Some(0)
         };
+        self.save_current_workspace();
         self.emit_config_changed(cx);
         cx.notify();
     }
@@ -585,6 +610,7 @@ impl CodeEditorView {
                 match create_editor_file(&path) {
                     Ok(()) => {
                         self.expanded_dirs.insert(parent_dir);
+                        self.save_current_workspace();
                         self.refresh_tree(cx);
                         self.open_file_in_tab(path, window, cx);
                         self.status_msg = Some((
@@ -611,7 +637,9 @@ impl CodeEditorView {
                     Ok(()) => {
                         self.expanded_dirs.insert(parent_dir);
                         self.expanded_dirs.insert(path);
+                        self.save_current_workspace();
                         self.refresh_tree(cx);
+                        self.emit_config_changed(cx);
                         self.status_msg = Some((
                             false,
                             format!("{}: {}", crate::locales::tr("folder_created"), name).into(),
@@ -655,7 +683,9 @@ impl CodeEditorView {
                         if self.expanded_dirs.remove(&target) {
                             self.expanded_dirs.insert(new_path);
                         }
+                        self.save_current_workspace();
                         self.refresh_tree(cx);
+                        self.emit_config_changed(cx);
                         self.status_msg = Some((
                             false,
                             format!("{}: {}", crate::locales::tr("renamed"), new_name).into(),
@@ -703,7 +733,9 @@ impl CodeEditorView {
                     }
                     self.expanded_dirs
                         .retain(|p| p != &target && !p.starts_with(&target));
+                    self.save_current_workspace();
                     self.refresh_tree(cx);
+                    self.emit_config_changed(cx);
                     self.status_msg = Some((
                         false,
                         format!("{}: {}", crate::locales::tr("deleted"), name).into(),

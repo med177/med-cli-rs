@@ -120,8 +120,12 @@ impl Render for MedCliApp {
             .child(self.render_presets_bar(page, cx));
 
         let main_pane = if is_split {
-            let form_initial_w = (content_w * 0.45).clamp(360., 760.);
+            let form_initial_w = self
+                .main_split_width
+                .unwrap_or(content_w * 0.45)
+                .clamp(340., 960.);
             let output_initial_w = (content_w - form_initial_w).max(360.);
+            let app_resize = cx.entity().clone();
             let form_panel = resizable_panel()
                 .size(px(form_initial_w))
                 .size_range(px(340.)..px(960.))
@@ -170,6 +174,17 @@ impl Render for MedCliApp {
                 .child(
                     div().flex_1().min_h_0().w_full().child(
                         h_resizable("main-split")
+                            .with_state(&self.main_split_state)
+                            .on_resize(move |state, _, cx| {
+                                if let Some(w) = state.read(cx).sizes().first().map(|p| p.as_f32())
+                                {
+                                    let clamped = w.clamp(340., 960.);
+                                    app_resize.update(cx, |a, cx| {
+                                        a.main_split_width = Some(clamped);
+                                        a.persist_config(cx);
+                                    });
+                                }
+                            })
                             .child(form_panel)
                             .child(output_panel),
                     ),

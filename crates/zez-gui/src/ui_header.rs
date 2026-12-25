@@ -143,7 +143,7 @@ impl MedCliApp {
                                             this.switch_page(next, window, cx);
                                         }
                                     }
-                                    this.persist_config();
+                                    this.persist_config(cx);
                                     cx.notify();
                                 })),
                         )
@@ -229,7 +229,7 @@ impl MedCliApp {
                         });
                         this.preset_name
                             .update(cx, |s, cx| s.set_value("", window, cx));
-                        this.persist_config();
+                        this.persist_config(cx);
                         cx.notify();
                     })),
             );
@@ -262,7 +262,7 @@ impl MedCliApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if idx < this.presets.len() {
                                     this.presets.remove(idx);
-                                    this.persist_config();
+                                    this.persist_config(cx);
                                     cx.notify();
                                 }
                             })),
@@ -300,6 +300,7 @@ impl MedCliApp {
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.split_layout = Some(!is_split);
+                this.persist_config(cx);
                 cx.notify();
             }));
 
@@ -323,6 +324,7 @@ impl MedCliApp {
                             .accessibility_label("Kenar çubuğunu aç/kapat")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.sidebar_collapsed = Some(!sidebar_collapsed);
+                                this.persist_config(cx);
                                 cx.notify();
                             })),
                     )

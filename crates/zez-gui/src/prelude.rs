@@ -16,7 +16,7 @@ pub(crate) use gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::{Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState},
         label::Label,
-        resizable::{h_resizable, resizable_panel, v_resizable},
+        resizable::{h_resizable, resizable_panel, v_resizable, ResizableState},
         scroll::ScrollableElement as _,
         separator::Separator,
         sidebar::{
@@ -35,9 +35,9 @@ pub(crate) use zez::{
     format_vector_pretty, load_gui_config, normalize_markdown_display, resolve_absolute_path,
     run_time_now, save_gui_config, ArchiveAction, DataFormat, DnsRecordType, EncodeKind,
     EscapeKind, GuiConfig, HashAlgorithm, HttpMethod, MockKind, QrPreview, RagSourceHit,
-    SavedHistoryEntry, SavedVectorSettings, SourceSummary, VectorDistance, DEFAULT_CHAT_MODEL,
-    DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS,
-    DEFAULT_QDRANT_URL,
+    SavedEditorWorkspace, SavedHistoryEntry, SavedVectorSettings, SavedWindowBounds, SourceSummary,
+    VectorDistance, DEFAULT_CHAT_MODEL, DEFAULT_CHAT_URL, DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 
 pub(crate) use crate::app::{HistoryEntry, MedCliApp, PageOutput, RagChatTurn};

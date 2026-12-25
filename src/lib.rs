@@ -4,7 +4,8 @@ pub use tools::{resolve_absolute_path, resolve_text_or_file};
 
 pub use tools::config::{
     gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
-    GuiConfig, SavedHistoryEntry, SavedPreset, SavedVectorSettings,
+    GuiConfig, SavedEditorWorkspace, SavedHistoryEntry, SavedPreset, SavedVectorSettings,
+    SavedWindowBounds,
 };
 pub use tools::devtools::{
     base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
@@ -670,6 +671,7 @@ mod tests {
             last_editor_dir: Some("/tmp/demo".to_string()),
             last_editor_files: vec!["/tmp/demo/main.rs".to_string()],
             editor_font_size: Some(14.0),
+            ..Default::default()
         };
         save_gui_config_to(&cfg_path, &cfg)?;
         let loaded = load_gui_config_from(&cfg_path)?;

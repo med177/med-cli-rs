@@ -27,6 +27,31 @@ pub(crate) struct RagChatTurn {
     pub hits: Vec<RagSourceHit>,
 }
 
+/// Araç Kutusu'nun üst `AppShell`'e ilettiği tam kalıcı ayar anlık görüntüsü.
+#[derive(Clone, Debug)]
+pub(crate) struct ToolkitConfigSnapshot {
+    pub(crate) dark_mode: bool,
+    pub(crate) lang: Lang,
+    pub(crate) favorites: Vec<String>,
+    pub(crate) history: Vec<SavedHistoryEntry>,
+    pub(crate) vector: SavedVectorSettings,
+    pub(crate) presets: Vec<zez::SavedPreset>,
+    pub(crate) open_tabs: Vec<String>,
+    pub(crate) active_page: String,
+    pub(crate) collapsed_groups: Vec<String>,
+    pub(crate) sidebar_collapsed: Option<bool>,
+    pub(crate) split_layout: Option<bool>,
+    pub(crate) main_split_width: Option<f32>,
+}
+
+/// `MedCliApp` tarafından üst `AppShell`'e iletilen kalıcı yapılandırma olayları.
+#[derive(Clone, Debug)]
+pub(crate) enum ToolkitShellEvent {
+    ConfigChanged(Box<ToolkitConfigSnapshot>),
+}
+
+const SIDEBAR_GROUP_KEYS: [&str; 6] = ["fav", "net", "files", "dev", "vec", "plugins"];
+
 pub(crate) struct MedCliApp {
     pub(crate) runtime: Arc<tokio::runtime::Runtime>,
     pub(crate) active_page: Page,
@@ -34,10 +59,6 @@ pub(crate) struct MedCliApp {
     pub(crate) lang: Lang,
     pub(crate) favorites: Vec<Page>,
     pub(crate) open_tabs: Vec<Page>,
-    pub(crate) recent_editor_dirs: Vec<String>,
-    pub(crate) last_editor_dir: Option<String>,
-    pub(crate) last_editor_files: Vec<String>,
-    pub(crate) editor_font_size: Option<f32>,
     pub(crate) presets: Vec<zez::SavedPreset>,
     pub(crate) preset_name: Entity<InputState>,
     pub(crate) cancel_flag: Arc<std::sync::atomic::AtomicBool>,
@@ -58,6 +79,8 @@ pub(crate) struct MedCliApp {
     pub(crate) sidebar_collapsed: Option<bool>,
     /// `None`: içerik genişliğine göre otomatik yan yana / alt alta yerleşim.
     pub(crate) split_layout: Option<bool>,
+    pub(crate) main_split_width: Option<f32>,
+    pub(crate) main_split_state: Entity<ResizableState>,
 
     // Ağ & Güvenlik alanları
     pub(crate) req_url: Entity<InputState>,
@@ -254,6 +277,8 @@ pub(crate) struct MedCliApp {
     pub(crate) _subscriptions: Vec<Subscription>,
 }
 
+impl EventEmitter<ToolkitShellEvent> for MedCliApp {}
+
 impl MedCliApp {
     pub(crate) fn from_startup_data(
         data: crate::startup::StartupData,
@@ -263,7 +288,11 @@ impl MedCliApp {
         let runtime = data.runtime;
         let saved = data.saved;
         let plugins_list = data.plugins;
-        let dark_mode = theme::sync_initial_theme(window, cx);
+        let dark_mode = if !saved.language.is_empty() {
+            saved.dark_mode
+        } else {
+            theme::sync_initial_theme(window, cx)
+        };
         let lang = Lang::from_code(&saved.language);
         let favorites: Vec<Page> = saved
             .favorites
@@ -271,10 +300,6 @@ impl MedCliApp {
             .filter_map(|id| Page::from_id(id))
             .collect();
         let presets = saved.presets.clone();
-        let recent_editor_dirs = saved.recent_editor_dirs.clone();
-        let last_editor_dir = saved.last_editor_dir.clone();
-        let last_editor_files = saved.last_editor_files.clone();
-        let editor_font_size = saved.editor_font_size;
         let mut open_tabs: Vec<Page> = saved
             .open_tabs
             .iter()
@@ -368,20 +393,34 @@ impl MedCliApp {
             replace_source: vec_replace_source,
         };
 
-        let initial_page = favorites.first().copied().unwrap_or(Page::Request);
+        let initial_page = saved
+            .toolkit_active_page
+            .as_deref()
+            .and_then(Page::from_id)
+            .or_else(|| favorites.first().copied())
+            .unwrap_or(Page::Request);
         if !open_tabs.contains(&initial_page) {
             open_tabs.insert(0, initial_page);
         }
         let preset_name = inp("Ön ayar adı...", "", window, cx);
         let roadmap = crate::forms_roadmap::RoadmapState::new(window, cx);
-        let mut initial_collapsed: HashSet<&'static str> =
-            ["net", "files", "dev", "vec", "plugins"]
-                .into_iter()
-                .collect();
-        // Favori yoksa Ağ & Güvenlik açık gelsin ki başlangıç ekranı boş kalmasın
-        if favorites.is_empty() {
-            initial_collapsed.remove("net");
-        }
+        let initial_collapsed: HashSet<&'static str> =
+            if let Some(saved_groups) = saved.toolkit_collapsed_groups {
+                SIDEBAR_GROUP_KEYS
+                    .into_iter()
+                    .filter(|k| saved_groups.iter().any(|sg| sg == k))
+                    .collect()
+            } else {
+                let mut defaults: HashSet<&'static str> = ["net", "files", "dev", "vec", "plugins"]
+                    .into_iter()
+                    .collect();
+                // Favori yoksa Ağ & Güvenlik açık gelsin ki başlangıç ekranı boş kalmasın
+                if favorites.is_empty() {
+                    defaults.remove("net");
+                }
+                defaults
+            };
+        let main_split_state = cx.new(|_| ResizableState::default());
 
         let mut app = Self {
             runtime,
@@ -390,10 +429,6 @@ impl MedCliApp {
             lang,
             favorites,
             open_tabs,
-            recent_editor_dirs,
-            last_editor_dir,
-            last_editor_files,
-            editor_font_size,
             presets,
             preset_name,
             cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -408,8 +443,10 @@ impl MedCliApp {
             table_filter,
             table_sort: None,
             save_path: inp("./cikti.txt", "", window, cx),
-            sidebar_collapsed: None,
-            split_layout: None,
+            sidebar_collapsed: saved.toolkit_sidebar_collapsed,
+            split_layout: saved.toolkit_split_layout,
+            main_split_width: saved.toolkit_main_split_width,
+            main_split_state,
 
             req_url: inp("https://httpbin.org/get", "https://httpbin.org/get", window, cx),
             req_method: HttpMethod::Get,
@@ -618,10 +655,16 @@ impl MedCliApp {
         crate::i18n::ui_key(text)
     }
 
-    pub(crate) fn persist_config(&self) {
-        let cfg = GuiConfig {
+    pub(crate) fn config_snapshot(&self) -> ToolkitConfigSnapshot {
+        let mut collapsed_groups: Vec<String> = self
+            .collapsed_groups
+            .iter()
+            .map(|k| (*k).to_string())
+            .collect();
+        collapsed_groups.sort();
+        ToolkitConfigSnapshot {
             dark_mode: self.dark_mode,
-            language: self.lang.code().to_string(),
+            lang: self.lang,
             favorites: self.favorites.iter().map(|p| p.id().to_string()).collect(),
             history: self
                 .history
@@ -638,18 +681,21 @@ impl MedCliApp {
             vector: self.saved_vector_settings.clone(),
             presets: self.presets.clone(),
             open_tabs: self.open_tabs.iter().map(|p| p.id().to_string()).collect(),
-            recent_editor_dirs: self.recent_editor_dirs.clone(),
-            last_editor_dir: self.last_editor_dir.clone(),
-            last_editor_files: self.last_editor_files.clone(),
-            editor_font_size: self.editor_font_size,
-        };
-        // Disk yazmasını arka plan thread havuzuna taşı; UI donmasın.
-        self.runtime.spawn_blocking(move || {
-            let _ = save_gui_config(&cfg);
-        });
+            active_page: self.active_page.id().to_string(),
+            collapsed_groups,
+            sidebar_collapsed: self.sidebar_collapsed,
+            split_layout: self.split_layout,
+            main_split_width: self.main_split_width,
+        }
     }
 
-    pub(crate) fn snapshot_and_persist_vector_settings(&mut self, cx: &App) {
+    pub(crate) fn persist_config(&self, cx: &mut Context<Self>) {
+        cx.emit(ToolkitShellEvent::ConfigChanged(Box::new(
+            self.config_snapshot(),
+        )));
+    }
+
+    pub(crate) fn snapshot_and_persist_vector_settings(&mut self, cx: &mut Context<Self>) {
         self.saved_vector_settings = SavedVectorSettings {
             qdrant_url: self.vec_qdrant_url.read(cx).value().trim().to_string(),
             collection: self.vec_collection.read(cx).value().trim().to_string(),
@@ -664,7 +710,7 @@ impl MedCliApp {
             extensions: self.vec_extensions.read(cx).value().trim().to_string(),
             replace_source: self.vec_replace_source,
         };
-        self.persist_config();
+        self.persist_config(cx);
     }
 
     pub(crate) fn toggle_favorite(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -673,7 +719,7 @@ impl MedCliApp {
         } else {
             self.favorites.push(page);
         }
-        self.persist_config();
+        self.persist_config(cx);
         cx.notify();
     }
 }

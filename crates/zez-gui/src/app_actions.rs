@@ -30,8 +30,8 @@ impl MedCliApp {
         self.roadmap.load_page(next_page, window, cx);
         if !self.open_tabs.contains(&next_page) {
             self.open_tabs.push(next_page);
-            self.persist_config();
         }
+        self.persist_config(cx);
         self.output_view = None;
         self.table_sort = None;
         let saved = self
@@ -82,7 +82,7 @@ impl MedCliApp {
             },
         );
         self.history.truncate(25);
-        self.persist_config();
+        self.persist_config(cx);
 
         let path_for_page = if page == self.active_page {
             self.last_output_path.clone()
@@ -233,7 +233,7 @@ impl MedCliApp {
     pub(crate) fn delete_history_entry(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.history.len() {
             self.history.remove(index);
-            self.persist_config();
+            self.persist_config(cx);
             cx.notify();
         }
     }
@@ -243,7 +243,7 @@ impl MedCliApp {
             return;
         }
         self.history.clear();
-        self.persist_config();
+        self.persist_config(cx);
         self.last_status = Some((false, crate::locales::tr("history_cleared").into()));
         cx.notify();
     }

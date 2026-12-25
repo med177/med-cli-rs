@@ -441,6 +441,7 @@ impl CodeEditorView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.show_hidden = !this.show_hidden;
                                                 this.refresh_tree(cx);
+                                                this.emit_config_changed(cx);
                                             })),
                                     )
                                     .child(
@@ -453,6 +454,7 @@ impl CodeEditorView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.ignore_noisy_dirs = !this.ignore_noisy_dirs;
                                                 this.refresh_tree(cx);
+                                                this.emit_config_changed(cx);
                                             })),
                                     ),
                             ),

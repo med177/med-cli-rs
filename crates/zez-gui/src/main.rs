@@ -124,6 +124,8 @@ fn main() {
             KeyBinding::new("alt-shift-f", FormatEditorFile, None),
             KeyBinding::new("ctrl-g", GoToEditorLine, None),
             KeyBinding::new("ctrl-=", ZoomInEditor, None),
+            KeyBinding::new("ctrl-+", ZoomInEditor, None),
+            KeyBinding::new("ctrl-shift-=", ZoomInEditor, None),
             KeyBinding::new("ctrl--", ZoomOutEditor, None),
             KeyBinding::new("ctrl-0", ZoomResetEditor, None),
             KeyBinding::new("ctrl-`", ToggleEditorTerminal, None),
@@ -132,12 +134,15 @@ fn main() {
             KeyBinding::new("ctrl-shift-b", BuildLaunchConfig, None),
         ]);
 
+        let saved_bounds = load_gui_config()
+            .window_bounds
+            .and_then(|sb| startup::gpui_bounds_from_saved(&sb));
+        let initial_bounds = saved_bounds.unwrap_or_else(|| {
+            WindowBounds::Windowed(Bounds::centered(None, size(px(1240.), px(860.)), cx))
+        });
+
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1240.), px(860.)),
-                cx,
-            ))),
+            window_bounds: Some(initial_bounds),
             window_min_size: Some(size(px(480.), px(520.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("zez — Araç Kutusu & Kod Editörü".into()),

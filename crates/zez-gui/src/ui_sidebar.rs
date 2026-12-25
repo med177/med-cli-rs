@@ -210,6 +210,7 @@ impl MedCliApp {
                     if !this.collapsed_groups.remove(key) {
                         this.collapsed_groups.insert(key);
                     }
+                    this.persist_config(cx);
                     cx.notify();
                 });
             });
