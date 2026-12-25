@@ -6,6 +6,7 @@ pub mod devtools_plus;
 pub mod devtools_roadmap;
 pub mod editor;
 pub mod editor_git;
+pub mod editor_github;
 pub mod editor_icons;
 pub mod editor_launch;
 pub mod editor_lsp;

@@ -97,7 +97,14 @@ pub(crate) enum EditorModal {
         max_lines: usize,
     },
     QuickOpen,
-    GlobalSearch,
+    TriggerWorkflow {
+        workflow: zez::GitHubWorkflow,
+    },
+    ActionsLog {
+        run_id: u64,
+        title: String,
+        url: String,
+    },
     ConfirmGitDiscard {
         path: PathBuf,
         rel_path: String,
@@ -106,6 +113,7 @@ pub(crate) enum EditorModal {
     ToolResult {
         title: String,
     },
+    #[allow(dead_code)]
     AskProject,
     EncodingAndEol,
     LaunchConfigs,
@@ -156,6 +164,7 @@ pub(crate) struct CodeEditorView {
     pub(crate) git_commit_input: Entity<InputState>,
     pub(crate) git_busy: bool,
     pub(crate) git_refresh_in_flight: bool,
+    pub(crate) git_refresh_pending: bool,
     pub(crate) git_diff_gen: u64,
     pub(crate) git_diff_cache: HashMap<(PathBuf, bool), crate::editor_git_ui::ActiveGitDiff>,
     pub(crate) active_diff: Option<crate::editor_git_ui::ActiveGitDiff>,
@@ -176,8 +185,24 @@ pub(crate) struct CodeEditorView {
     pub(crate) global_search_input: Entity<InputState>,
     pub(crate) global_replace_input: Entity<InputState>,
     pub(crate) global_search_case: bool,
+    pub(crate) global_search_busy: bool,
+    pub(crate) global_search_gen: u64,
+    pub(crate) global_search_collapsed: HashSet<PathBuf>,
     pub(crate) global_search_hits: Vec<zez::GlobalSearchHit>,
     pub(crate) _global_search_sub: Subscription,
+
+    // GitHub Actions paneli durumu
+    pub(crate) gh_workflows: Vec<zez::GitHubWorkflow>,
+    pub(crate) gh_runs: Vec<zez::GitHubWorkflowRun>,
+    pub(crate) gh_available: bool,
+    pub(crate) gh_loading: bool,
+    pub(crate) gh_busy: bool,
+    pub(crate) gh_error: Option<String>,
+    pub(crate) gh_dispatch_branch_input: Entity<InputState>,
+    pub(crate) gh_dispatch_inputs: Vec<(zez::WorkflowInput, Entity<InputState>)>,
+    pub(crate) gh_log_raw: String,
+    pub(crate) gh_log_lines: Vec<zez::ParsedActionsLogLine>,
+    pub(crate) gh_log_errors_only: bool,
     pub(crate) format_on_save: bool,
     pub(crate) auto_save: bool,
     pub(crate) auto_save_gen: u64,
@@ -270,6 +295,9 @@ impl CodeEditorView {
             InputState::new(window, cx)
                 .placeholder(crate::locales::tr("global_replace_placeholder"))
         });
+        let gh_dispatch_branch_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locales::tr("gh_branch_label"))
+        });
         let terminal_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::locales::tr(
                 "type_a_command_and_press_enter_e_g_git_status",
@@ -321,20 +349,28 @@ impl CodeEditorView {
         let global_search_sub = cx.subscribe_in(
             &global_search_input,
             window,
-            |this, _, event: &InputEvent, _window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.run_global_search(cx);
+            |this, _, event: &InputEvent, _window, cx| match event {
+                InputEvent::PressEnter { .. } => {
+                    this.run_global_search_async(cx);
                 }
+                InputEvent::Change => {
+                    cx.notify();
+                }
+                _ => {}
             },
         );
 
         let git_commit_sub = cx.subscribe_in(
             &git_commit_input,
             window,
-            |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => {
                     this.git_commit_staged(window, cx);
                 }
+                InputEvent::Change => {
+                    cx.notify();
+                }
+                _ => {}
             },
         );
 
@@ -389,6 +425,7 @@ impl CodeEditorView {
             git_commit_input,
             git_busy: false,
             git_refresh_in_flight: false,
+            git_refresh_pending: false,
             git_diff_gen: 0,
             git_diff_cache: HashMap::new(),
             active_diff: None,
@@ -406,8 +443,22 @@ impl CodeEditorView {
             global_search_input,
             global_replace_input,
             global_search_case: false,
+            global_search_busy: false,
+            global_search_gen: 0,
+            global_search_collapsed: HashSet::new(),
             global_search_hits: Vec::new(),
             _global_search_sub: global_search_sub,
+            gh_workflows: Vec::new(),
+            gh_runs: Vec::new(),
+            gh_available: false,
+            gh_loading: false,
+            gh_busy: false,
+            gh_error: None,
+            gh_dispatch_branch_input,
+            gh_dispatch_inputs: Vec::new(),
+            gh_log_raw: String::new(),
+            gh_log_lines: Vec::new(),
+            gh_log_errors_only: false,
             format_on_save,
             auto_save,
             auto_save_gen: 0,
@@ -436,7 +487,7 @@ impl CodeEditorView {
         };
 
         if let Some(dir) = initial_dir {
-            view.set_root_dir(dir, false, cx);
+            view.set_root_dir(dir, false, window, cx);
         }
         for file in initial_files {
             if file.is_file() {
@@ -682,6 +733,8 @@ impl CodeEditorView {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::RefreshCw)
+                                .accessibility_label(crate::locales::tr("ed_tip_refresh_tree"))
+                                .tooltip(crate::locales::tr("ed_tip_refresh_tree"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_tree(cx);
                                 })),
@@ -702,6 +755,7 @@ impl CodeEditorView {
                                 .small()
                                 .icon(IconName::Save)
                                 .label(crate::locales::tr("save"))
+                                .tooltip(crate::locales::tr("ed_tip_save"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.save_active_tab(window, cx);
                                 })),
@@ -717,6 +771,7 @@ impl CodeEditorView {
                                         crate::locales::tr("all"),
                                         dirty_count
                                     ))
+                                    .tooltip(crate::locales::tr("ed_tip_save_all"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.save_all_tabs(window, cx);
                                     })),
@@ -725,24 +780,14 @@ impl CodeEditorView {
                     })
                     .when(self.root_dir.is_some(), |el| {
                         el.child(
-                            Button::new("ed-ask-project-btn")
-                                .cursor_pointer()
-                                .outline()
-                                .small()
-                                .icon(IconName::Bot)
-                                .label(crate::locales::tr("ask_project"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_ask_project_modal(window, cx);
-                                })),
-                        )
-                        .child(
                             Button::new("ed-global-search-btn")
                                 .cursor_pointer()
                                 .outline()
                                 .small()
                                 .label("Ctrl+Shift+F")
+                                .tooltip(crate::locales::tr("ed_tip_global_search"))
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_global_search_modal(window, cx);
+                                    this.open_global_search_panel(window, cx);
                                 })),
                         )
                         .child(
@@ -752,6 +797,7 @@ impl CodeEditorView {
                                 .small()
                                 .icon(IconName::Search)
                                 .label("Ctrl+P")
+                                .tooltip(crate::locales::tr("ed_tip_quick_open"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_quick_open_modal(window, cx);
                                 })),
@@ -788,6 +834,7 @@ impl CodeEditorView {
                                 .outline()
                                 .small()
                                 .label(short_cfg)
+                                .tooltip(crate::locales::tr("ed_tip_launch_picker"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_launch_modal(cx);
                                 })),
@@ -798,6 +845,7 @@ impl CodeEditorView {
                                 .primary()
                                 .small()
                                 .label(run_label)
+                                .tooltip(crate::locales::tr("ed_tip_launch_run"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     let action = this.selected_launch_action;
                                     this.run_launch_config(None, action, window, cx);
@@ -812,6 +860,7 @@ impl CodeEditorView {
                             .small()
                             .icon(IconName::SquareTerminal)
                             .label(crate::locales::tr("terminal_2"))
+                            .tooltip(crate::locales::tr("ed_tip_toggle_terminal"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_terminal(window, cx);
                             })),
@@ -860,6 +909,8 @@ impl CodeEditorView {
                         .ghost()
                         .xsmall()
                         .label("×")
+                        .accessibility_label(crate::locales::tr("diff_tip_close"))
+                        .tooltip(crate::locales::tr("diff_tip_close"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.active_diff = None;
                             cx.notify();
@@ -1950,76 +2001,39 @@ impl CodeEditorView {
                     )
                     .into_any_element()
             }
-            EditorModal::GlobalSearch => {
-                let root_ref = self.root_dir.as_ref();
-                let hit_items: Vec<AnyElement> = if self.global_search_hits.is_empty() {
-                    vec![div()
-                        .p_3()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(crate::locales::tr("no_content_matches"))
-                        .into_any_element()]
-                } else {
-                    self.global_search_hits
-                        .iter()
-                        .enumerate()
-                        .map(|(i, hit)| {
-                            let path = hit.path.clone();
-                            let line = hit.line;
-                            let col = hit.col;
-                            let rel = root_ref
-                                .and_then(|r| hit.path.strip_prefix(r).ok())
-                                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                                .unwrap_or_else(|| hit.path.display().to_string());
-                            let header = format!("{}:{}", rel, line);
-                            let preview = hit.preview.clone();
-                            Button::new(SharedString::from(format!("ed-gs-hit-{}", i)))
-                                .cursor_pointer()
-                                .ghost()
-                                .w_full()
-                                .h_auto()
-                                .justify_start()
-                                .accessibility_label(header.clone())
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .w_full()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_sm()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(cx.theme().primary)
-                                                .truncate()
-                                                .child(header),
-                                        )
-                                        .child(
-                                            div()
-                                                .font_family(cx.theme().mono_font_family.clone())
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .truncate()
-                                                .child(preview),
-                                        ),
-                                )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.modal = None;
-                                    this.open_file_at_location(
-                                        path.clone(),
-                                        line,
-                                        Some(col),
-                                        window,
-                                        cx,
-                                    );
-                                }))
-                                .into_any_element()
-                        })
-                        .collect()
-                };
+            EditorModal::TriggerWorkflow { workflow } => {
+                let wf_run = workflow.clone();
+                let input_rows: Vec<AnyElement> = self
+                    .gh_dispatch_inputs
+                    .iter()
+                    .map(|(meta, state)| {
+                        let label_text = if meta.required {
+                            format!("{} *", meta.name)
+                        } else {
+                            meta.name.clone()
+                        };
+                        let hint = if !meta.options.is_empty() {
+                            format!("{} ({})", meta.description, meta.options.join(" | "))
+                        } else {
+                            meta.description.clone()
+                        };
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(label_text),
+                            )
+                            .when(!hint.trim().is_empty(), |d| {
+                                d.child(div().text_size(px(11.)).text_color(muted).child(hint))
+                            })
+                            .child(Input::new(state).small())
+                            .into_any_element()
+                    })
+                    .collect();
 
                 div()
                     .flex()
@@ -2031,16 +2045,31 @@ impl CodeEditorView {
                             .items_center()
                             .justify_between()
                             .child(
-                                div().text_sm().font_weight(FontWeight::BOLD).child(
-                                    crate::locales::tr("global_search_ctrlplus_shiftplus_f"),
-                                ),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(
+                                        Icon::new(IconName::Workflow)
+                                            .size(px(16.))
+                                            .text_color(cx.theme().primary),
+                                    )
+                                    .child(format!(
+                                        "{}: {}",
+                                        crate::locales::tr("gh_trigger_title"),
+                                        workflow.name
+                                    )),
                             )
                             .child(
-                                Button::new("ed-gs-close")
+                                Button::new("ed-gh-disp-close")
                                     .cursor_pointer()
                                     .ghost()
                                     .xsmall()
                                     .label("×")
+                                    .accessibility_label(crate::locales::tr("close"))
+                                    .tooltip(crate::locales::tr("close"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.modal = None;
                                         cx.notify();
@@ -2049,71 +2078,74 @@ impl CodeEditorView {
                     )
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.global_search_input).small()),
-                            )
-                            .child(
-                                Button::new("ed-gs-case")
-                                    .cursor_pointer()
-                                    .when(self.global_search_case, |b| b.primary())
-                                    .when(!self.global_search_case, |b| b.outline())
-                                    .small()
-                                    .label("Aa")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.global_search_case = !this.global_search_case;
-                                        this.run_global_search(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("ed-gs-run")
-                                    .cursor_pointer()
-                                    .primary()
-                                    .small()
-                                    .label(crate::locales::tr("search_action"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.run_global_search(cx);
-                                    })),
-                            ),
+                            .text_xs()
+                            .text_color(muted)
+                            .child(workflow.file_name.clone()),
                     )
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap_1p5()
+                            .flex_col()
+                            .gap_1()
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.global_replace_input).small()),
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(crate::locales::tr("gh_branch_label")),
                             )
+                            .child(Input::new(&self.gh_dispatch_branch_input).small()),
+                    )
+                    .when(!input_rows.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .pt_1()
+                                .border_t_1()
+                                .border_color(border)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(muted)
+                                        .child(crate::locales::tr("gh_inputs_label")),
+                                )
+                                .children(input_rows),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .pt_1()
                             .child(
-                                Button::new("ed-gs-replace")
+                                Button::new("ed-gh-disp-cancel")
                                     .cursor_pointer()
                                     .outline()
                                     .small()
-                                    .label(crate::locales::tr("replace_all"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.run_global_replace(window, cx);
+                                    .label(crate::locales::tr("cancel"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.modal = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-gh-disp-run")
+                                    .cursor_pointer()
+                                    .primary()
+                                    .small()
+                                    .disabled(self.gh_busy)
+                                    .icon(IconName::Play)
+                                    .label(crate::locales::tr("run"))
+                                    .tooltip(crate::locales::tr("gh_tip_run_workflow"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.modal = None;
+                                        this.run_workflow_dispatch(wf_run.clone(), cx);
                                     })),
                             ),
-                    )
-                    .child(
-                        div()
-                            .max_h(px(340.))
-                            .overflow_y_scrollbar()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .border_t_1()
-                            .border_color(border)
-                            .pt_1p5()
-                            .children(hit_items),
                     )
                     .into_any_element()
             }
@@ -2166,7 +2198,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .danger()
                                     .small()
-                                    .label(crate::locales::tr("discard"))
+                                    .label(crate::locales::tr("git_discard"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.modal = None;
                                         this.confirm_git_discard(
@@ -2180,23 +2212,35 @@ impl CodeEditorView {
                     )
                     .into_any_element()
             }
+            EditorModal::ActionsLog { run_id, title, url } => {
+                self.render_actions_log_modal(*run_id, title, url, cx)
+            }
             EditorModal::ToolResult { title } => div()
                 .flex()
                 .flex_col()
                 .gap_2()
+                .w_full()
+                .min_w_0()
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_2()
+                        .w_full()
+                        .min_w_0()
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
+                                .truncate()
                                 .child(title.clone()),
                         )
                         .child(
                             div()
+                                .flex_none()
                                 .flex()
                                 .items_center()
                                 .gap_1()
@@ -2630,9 +2674,12 @@ impl CodeEditorView {
             }
         };
 
+        let is_actions_log = matches!(modal, EditorModal::ActionsLog { .. });
         let modal_width = match modal {
-            EditorModal::GlobalSearch | EditorModal::AskProject => px(680.),
-            EditorModal::ToolResult { .. } => px(580.),
+            EditorModal::ActionsLog { .. } => px(1080.),
+            EditorModal::TriggerWorkflow { .. } => px(520.),
+            EditorModal::AskProject => px(680.),
+            EditorModal::ToolResult { .. } => px(680.),
             EditorModal::QuickOpen => px(540.),
             _ => px(400.),
         };
@@ -2643,11 +2690,13 @@ impl CodeEditorView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(hsla(0.0, 0.0, 0.0, 0.45))
+                .bg(hsla(0.0, 0.0, 0.0, 0.50))
                 .child(
                     div()
                         .w(modal_width)
-                        .max_w(relative(0.92))
+                        .max_w(relative(0.94))
+                        .when(is_actions_log, |d| d.h(px(640.)).max_h(relative(0.86)))
+                        .overflow_hidden()
                         .p_4()
                         .rounded_lg()
                         .border_1()
@@ -2670,8 +2719,14 @@ impl Render for CodeEditorView {
             crate::editor_git_ui::EditorSidebarMode::Explorer => {
                 self.render_tree_sidebar(cx).into_any_element()
             }
+            crate::editor_git_ui::EditorSidebarMode::Search => {
+                self.render_search_sidebar(cx).into_any_element()
+            }
             crate::editor_git_ui::EditorSidebarMode::SourceControl => {
                 self.render_source_control_sidebar(cx).into_any_element()
+            }
+            crate::editor_git_ui::EditorSidebarMode::GitHubActions => {
+                self.render_github_actions_sidebar(cx).into_any_element()
             }
         };
         let tree_panel = resizable_panel()
@@ -2750,7 +2805,7 @@ impl Render for CodeEditorView {
                 this.open_quick_open_modal(window, cx);
             }))
             .on_action(cx.listener(|this, _: &GlobalSearchEditor, window, cx| {
-                this.open_global_search_modal(window, cx);
+                this.open_global_search_panel(window, cx);
             }))
             .on_action(cx.listener(|this, _: &GotoDefinition, window, cx| {
                 this.run_lsp_for_active(zez::LspQueryKind::Definition, window, cx);
@@ -2838,7 +2893,7 @@ impl Render for CodeEditorView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 if let Some(first) = paths.paths().first() {
                     if first.is_dir() {
-                        this.set_root_dir(first.clone(), true, cx);
+                        this.set_root_dir(first.clone(), true, window, cx);
                         cx.notify();
                     } else if first.is_file() {
                         this.open_file_in_tab(first.clone(), window, cx);

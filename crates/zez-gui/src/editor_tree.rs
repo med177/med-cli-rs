@@ -112,6 +112,7 @@ impl CodeEditorView {
                             .small()
                             .icon(IconName::FolderOpen)
                             .label(crate::locales::tr("select_folder_2"))
+                            .tooltip(crate::locales::tr("ed_tip_select_folder"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.prompt_open_folder(window, cx);
                             })),
@@ -135,8 +136,8 @@ impl CodeEditorView {
                                     .truncate()
                                     .child(format!("▸ {}", short)),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_root_dir(path.clone(), true, cx);
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_root_dir(path.clone(), true, window, cx);
                                 cx.notify();
                             }))
                     }))
@@ -470,6 +471,7 @@ impl CodeEditorView {
                                             .when(!self.show_hidden, |b| b.ghost())
                                             .xsmall()
                                             .label(".*")
+                                            .tooltip(crate::locales::tr("ed_tip_toggle_hidden"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.show_hidden = !this.show_hidden;
                                                 this.refresh_tree(cx);
@@ -483,6 +485,7 @@ impl CodeEditorView {
                                             .when(!self.ignore_noisy_dirs, |b| b.ghost())
                                             .xsmall()
                                             .label(crate::locales::tr("filter"))
+                                            .tooltip(crate::locales::tr("ed_tip_toggle_ignore"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.ignore_noisy_dirs = !this.ignore_noisy_dirs;
                                                 this.refresh_tree(cx);

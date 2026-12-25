@@ -44,10 +44,17 @@ pub use tools::editor::{
 };
 pub use tools::editor_git::{
     build_side_by_side_diff, detect_editor_git_status, fetch_editor_git_log, get_editor_git_diff,
-    get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull, git_push, git_stage_all,
-    git_stage_file, git_sync, git_unstage_all, git_unstage_file, parse_git_log,
+    get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull, git_push, git_smart_commit,
+    git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file, parse_git_log,
     parse_git_porcelain, parse_unified_diff, DiffLineKind, GitCommitSummary, GitFileChange,
     GitRepoStatus, ParsedDiffLine, SideBySideCell, SideBySideDiffRow,
+};
+pub use tools::editor_github::{
+    build_workflow_dispatch_args, discover_github_workflows, fetch_github_run_log,
+    fetch_github_workflow_runs, is_gh_cli_available, open_url_in_browser, parse_gh_runs_json,
+    parse_github_actions_log, parse_workflow_yaml, rerun_github_workflow, trigger_github_workflow,
+    GitHubRunsResult, GitHubWorkflow, GitHubWorkflowRun, LogLineKind, ParsedActionsLogLine,
+    WorkflowInput,
 };
 pub use tools::editor_icons::{
     discover_vscode_icon_theme, install_material_icon_theme, parse_vscode_icon_theme,

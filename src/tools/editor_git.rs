@@ -17,21 +17,86 @@ pub struct GitFileChange {
 }
 
 /// Bir Git deposunun detaylı özet durumu.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitRepoStatus {
     pub branch: String,
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    /// Uzak depo (remote) yapılandırılmış mı?
+    pub has_remote: bool,
+    /// Varsayılan uzak depo adı (`origin` varsa öncelikli).
+    pub default_remote: Option<String>,
+    /// Ayrılmış HEAD (detached HEAD) durumunda mı?
+    pub is_detached: bool,
+    /// Dalda en az bir commit var mı?
+    pub has_commits: bool,
     pub staged: Vec<GitFileChange>,
     pub unstaged: Vec<GitFileChange>,
     /// Tam dosya yolu -> dosya ağacında gösterilecek kısa durum rozeti (`"M"`, `"A"`, `"D"`, `"R"`, `"U"`).
     pub files: HashMap<PathBuf, String>,
 }
 
+impl Default for GitRepoStatus {
+    fn default() -> Self {
+        Self {
+            branch: String::new(),
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            has_remote: false,
+            default_remote: None,
+            is_detached: false,
+            has_commits: true,
+            staged: Vec::new(),
+            unstaged: Vec::new(),
+            files: HashMap::new(),
+        }
+    }
+}
+
 impl GitRepoStatus {
     pub fn total_changes(&self) -> usize {
         self.staged.len() + self.unstaged.len()
+    }
+
+    /// İzlenen dosyalarda henüz commit edilmemiş değişiklik (staged veya unstaged) var mı?
+    pub fn has_tracked_changes(&self) -> bool {
+        self.staged.iter().any(|c| !c.is_untracked) || self.unstaged.iter().any(|c| !c.is_untracked)
+    }
+
+    /// Uzak depo bağlantısı (upstream veya en az bir remote) mevcut mu?
+    pub fn has_any_remote(&self) -> bool {
+        self.upstream.is_some() || self.has_remote
+    }
+
+    /// Standart Git kurallarına göre `git pull` çalıştırılabilir mi?
+    pub fn can_pull(&self) -> bool {
+        !self.is_detached && self.upstream.is_some() && !self.has_tracked_changes()
+    }
+
+    /// Standart Git kurallarına göre `git push` (veya yeni dalı yayınlama) çalıştırılabilir mi?
+    pub fn can_push(&self) -> bool {
+        if self.is_detached || !self.has_commits {
+            return false;
+        }
+        if self.upstream.is_some() {
+            self.ahead > 0 && self.behind == 0
+        } else {
+            self.has_remote
+        }
+    }
+
+    /// Standart Git kurallarına göre `Sync` (`pull --rebase` + gerekirse `push` veya `push -u`) çalıştırılabilir mi?
+    pub fn can_sync(&self) -> bool {
+        if self.is_detached {
+            return false;
+        }
+        if self.upstream.is_some() {
+            !self.has_tracked_changes()
+        } else {
+            self.has_commits && self.has_remote
+        }
     }
 }
 
@@ -123,18 +188,40 @@ fn parse_branch_header(rest: &str, status: &mut GitRepoStatus) {
     } else {
         (branch_part, None)
     };
-    let branch = head.strip_prefix("No commits yet on ").unwrap_or(head);
-    status.branch = branch.to_string();
-    status.upstream = upstream;
-
+    if let Some(unborn) = head.strip_prefix("No commits yet on ") {
+        status.has_commits = false;
+        status.is_detached = false;
+        status.branch = unborn.trim().to_string();
+    } else if head == "HEAD (no branch)" || head == "HEAD" {
+        status.is_detached = true;
+        status.branch = "HEAD".to_string();
+    } else {
+        status.is_detached = false;
+        status.branch = head.to_string();
+    }
+    let mut upstream_gone = false;
     if let Some(track) = tracking_part {
         for part in track.split(',') {
             let p = part.trim();
-            if let Some(n) = p.strip_prefix("ahead ") {
+            if p == "gone" {
+                upstream_gone = true;
+            } else if let Some(n) = p.strip_prefix("ahead ") {
                 status.ahead = n.trim().parse().unwrap_or(0);
             } else if let Some(n) = p.strip_prefix("behind ") {
                 status.behind = n.trim().parse().unwrap_or(0);
             }
+        }
+    }
+    if upstream_gone {
+        if let Some(up) = upstream.as_deref() {
+            status.has_remote = true;
+            status.default_remote = up.split('/').next().map(str::to_string);
+        }
+        status.upstream = None;
+    } else {
+        status.upstream = upstream;
+        if status.upstream.is_some() {
+            status.has_remote = true;
         }
     }
 }
@@ -215,6 +302,27 @@ pub fn parse_git_porcelain(root: &Path, output: &str) -> GitRepoStatus {
     status
 }
 
+fn detect_default_remote(root: &Path) -> Option<String> {
+    let out = git_command(root).args(["remote"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let remotes: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if remotes.is_empty() {
+        return None;
+    }
+    if remotes.contains(&"origin") {
+        Some("origin".to_string())
+    } else {
+        Some(remotes[0].to_string())
+    }
+}
+
 /// Verilen dizin bir Git deposuysa aktif branch, upstream, ahead/behind ve değişiklik listelerini döner.
 pub fn detect_editor_git_status(root: &Path) -> Option<GitRepoStatus> {
     if !root.is_dir() {
@@ -231,6 +339,15 @@ pub fn detect_editor_git_status(root: &Path) -> Option<GitRepoStatus> {
     let mut status = parse_git_porcelain(root, &text);
     if status.branch.is_empty() {
         status.branch = "HEAD".to_string();
+        status.is_detached = true;
+    }
+    if status.upstream.is_none() {
+        let remote = detect_default_remote(root);
+        status.has_remote = remote.is_some();
+        status.default_remote = remote;
+    } else if let Some(up) = status.upstream.as_deref() {
+        status.has_remote = true;
+        status.default_remote = up.split('/').next().map(str::to_string);
     }
     Some(status)
 }
@@ -329,6 +446,32 @@ pub fn git_commit(root: &Path, message: &str) -> Result<String> {
     }
 }
 
+/// VS Code Smart Commit davranışı: aşamalandırılmış dosya varsa yalnızca onları commit eder;
+/// yoksa tüm değişiklikleri (`git add -A`) ekleyip commit eder.
+pub fn git_smart_commit(root: &Path, message: &str) -> Result<String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        bail!("Commit mesajı boş olamaz.");
+    }
+    let status = detect_editor_git_status(root);
+    let auto_stage = match status.as_ref() {
+        Some(st) if st.staged.is_empty() && !st.unstaged.is_empty() => true,
+        Some(st) if st.staged.is_empty() && st.unstaged.is_empty() => {
+            bail!("Commit edilecek değişiklik yok.");
+        }
+        _ => false,
+    };
+    if auto_stage {
+        git_stage_all(root)?;
+    }
+    let summary = git_commit(root, msg)?;
+    if auto_stage {
+        Ok(format!("{} (tümü eklendi)", summary))
+    } else {
+        Ok(summary)
+    }
+}
+
 /// Uzak depodan değişiklikleri çeker (`git pull`).
 pub fn git_pull(root: &Path) -> Result<String> {
     let out = run_git_checked(root, &["pull"], "Pull başarısız")?;
@@ -339,8 +482,36 @@ pub fn git_pull(root: &Path) -> Result<String> {
     })
 }
 
-/// Yerel commit'leri uzak depoya gönderir (`git push`).
+/// Yerel commit'leri uzak depoya gönderir (`git push` veya upstream yoksa `git push -u`).
 pub fn git_push(root: &Path) -> Result<String> {
+    if let Some(status) = detect_editor_git_status(root) {
+        if status.is_detached {
+            bail!("Ayrılmış HEAD modunda push yapılamaz.");
+        }
+        if !status.has_commits {
+            bail!("Gönderilecek commit yok.");
+        }
+        if status.upstream.is_none() {
+            let Some(remote) = status.default_remote.as_deref() else {
+                bail!("Uzak depo (remote) yapılandırılmamış.");
+            };
+            let _ = run_git_checked(
+                root,
+                &["push", "-u", remote, &status.branch],
+                "Dal yayınlanamadı (push -u)",
+            )?;
+            return Ok(format!(
+                "Dal yayınlandı ve upstream ayarlandı ({}/{}).",
+                remote, status.branch
+            ));
+        }
+        if status.behind > 0 {
+            bail!("Uzak dal ileride; önce Pull veya Sync çalıştırın.");
+        }
+        if status.ahead == 0 {
+            return Ok("Gönderilecek yerel commit yok.".to_string());
+        }
+    }
     let out = run_git_checked(root, &["push"], "Push başarısız")?;
     Ok(if out.is_empty() {
         "Push tamamlandı.".to_string()
@@ -349,15 +520,55 @@ pub fn git_push(root: &Path) -> Result<String> {
     })
 }
 
-/// Uzak depo ile senkronize eder (`git pull --rebase` ardından `git push`).
+/// Uzak depo ile senkronize eder (`git pull --rebase` ardından gerekirse `git push`;
+/// upstream yoksa yeni dalı `git push -u` ile yayınlar).
 pub fn git_sync(root: &Path) -> Result<String> {
-    let _ = run_git_checked(
+    let status = detect_editor_git_status(root);
+    if let Some(st) = status.as_ref() {
+        if st.is_detached {
+            bail!("Ayrılmış HEAD modunda eşitleme yapılamaz.");
+        }
+        if st.upstream.is_none() {
+            if !st.has_commits {
+                bail!("Yayınlanacak commit yok.");
+            }
+            let Some(remote) = st.default_remote.as_deref() else {
+                bail!("Uzak depo (remote) yapılandırılmamış.");
+            };
+            let _ = run_git_checked(
+                root,
+                &["push", "-u", remote, &st.branch],
+                "Dal yayınlanamadı (push -u)",
+            )?;
+            return Ok(format!(
+                "Dal yayınlandı ve upstream ayarlandı ({}/{}).",
+                remote, st.branch
+            ));
+        }
+        if st.has_tracked_changes() {
+            bail!("Eşitlemek için önce izlenen dosyaları commit veya geri alın.");
+        }
+    }
+
+    let pull_out = run_git_checked(
         root,
         &["pull", "--rebase"],
         "Sync (pull --rebase) başarısız",
     )?;
-    let _ = run_git_checked(root, &["push"], "Sync (push) başarısız")?;
-    Ok("Senkronizasyon tamamlandı (pull + push).".to_string())
+    let needs_push = detect_editor_git_status(root).is_some_and(|st| st.ahead > 0);
+    if needs_push {
+        let _ = run_git_checked(root, &["push"], "Sync (push) başarısız")?;
+        return Ok("Senkronizasyon tamamlandı (pull + push).".to_string());
+    }
+    let lower = pull_out.to_ascii_lowercase();
+    if pull_out.is_empty() || lower.contains("already up to date") || lower.contains("up to date") {
+        Ok("Güncel (uzak dal ile senkron).".to_string())
+    } else {
+        Ok(format!(
+            "Senkronizasyon tamamlandı (pull): {}",
+            pull_out.lines().last().unwrap_or(&pull_out)
+        ))
+    }
 }
 
 fn synthetic_untracked_diff(rel: &str, file: &Path) -> Result<String> {
@@ -859,5 +1070,161 @@ diff --git a/src/a.rs b/src/a.rs
         assert_eq!(commits[0].short_hash, "abc1234");
         assert_eq!(commits[0].subject, "ci fix");
         assert!(commits[0].refs.contains("main"));
+    }
+
+    #[test]
+    fn test_git_action_enable_rules() {
+        let root = Path::new("D:\\proj");
+
+        // Temiz ve güncel (upstream var, ahead=0, behind=0)
+        let clean = parse_git_porcelain(root, "## main...origin/main\n");
+        assert!(clean.can_pull());
+        assert!(!clean.can_push());
+        assert!(clean.can_sync());
+
+        // Commit sonrası (ahead=1, temiz)
+        let ahead = parse_git_porcelain(root, "## main...origin/main [ahead 1]\n");
+        assert!(ahead.can_pull());
+        assert!(ahead.can_push());
+        assert!(ahead.can_sync());
+
+        // Uzak dal ileride (behind=2, ahead=0)
+        let behind = parse_git_porcelain(root, "## main...origin/main [behind 2]\n");
+        assert!(behind.can_pull());
+        assert!(!behind.can_push());
+        assert!(behind.can_sync());
+
+        // Çatallı (ahead=1, behind=1)
+        let diverged = parse_git_porcelain(root, "## main...origin/main [ahead 1, behind 1]\n");
+        assert!(diverged.can_pull());
+        assert!(!diverged.can_push());
+        assert!(diverged.can_sync());
+
+        // İzlenen dosya kirli (ahead=1)
+        let dirty = parse_git_porcelain(root, "## main...origin/main [ahead 1]\n M src/main.rs\n");
+        assert!(!dirty.can_pull());
+        assert!(dirty.can_push());
+        assert!(!dirty.can_sync());
+
+        // Yalnızca izlenmeyen dosya (untracked) -> pull/sync engellenmez
+        let untracked_only =
+            parse_git_porcelain(root, "## main...origin/main [ahead 1]\n?? notes.txt\n");
+        assert!(untracked_only.can_pull());
+        assert!(untracked_only.can_push());
+        assert!(untracked_only.can_sync());
+
+        // Upstream yok, remote yok
+        let no_remote = parse_git_porcelain(root, "## feat\n");
+        assert!(!no_remote.can_pull());
+        assert!(!no_remote.can_push());
+        assert!(!no_remote.can_sync());
+
+        // Upstream yok, remote var (yayınlanabilir)
+        let mut publish = parse_git_porcelain(root, "## feat\n");
+        publish.has_remote = true;
+        publish.default_remote = Some("origin".to_string());
+        assert!(!publish.can_pull());
+        assert!(publish.can_push());
+        assert!(publish.can_sync());
+
+        // Ayrılmış HEAD
+        let detached = parse_git_porcelain(root, "## HEAD (no branch)\n");
+        assert!(detached.is_detached);
+        assert!(!detached.can_pull());
+        assert!(!detached.can_push());
+        assert!(!detached.can_sync());
+
+        // İlk commit henüz yok
+        let mut unborn = parse_git_porcelain(root, "## No commits yet on main\n");
+        unborn.has_remote = true;
+        assert!(!unborn.has_commits);
+        assert!(!unborn.can_pull());
+        assert!(!unborn.can_push());
+        assert!(!unborn.can_sync());
+
+        // Boş clone'da ilk commit veya silinmiş uzak dal ([gone])
+        let gone = parse_git_porcelain(root, "## main...origin/main [gone]\n");
+        assert!(gone.upstream.is_none());
+        assert!(gone.has_remote);
+        assert_eq!(gone.default_remote.as_deref(), Some("origin"));
+        assert!(!gone.can_pull());
+        assert!(gone.can_push());
+        assert!(gone.can_sync());
+    }
+
+    #[test]
+    fn test_git_sync_after_commit_with_local_bare_remote() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("zez_git_sync_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let bare = base.join("remote.git");
+        let work = base.join("work");
+        fs::create_dir_all(&bare).expect("mkdir bare");
+
+        let _ = run_git_checked(&bare, &["init", "--bare"], "init bare").expect("bare");
+        let _ = run_git_checked(
+            &base,
+            &["clone", bare.to_str().unwrap_or(""), "work"],
+            "clone",
+        )
+        .expect("clone");
+        let _ = run_git_checked(&work, &["config", "user.email", "t@example.com"], "email");
+        let _ = run_git_checked(&work, &["config", "user.name", "Test"], "name");
+
+        // İlk commit ve push -u (sync ile dal yayınlama)
+        let f = work.join("a.txt");
+        fs::write(&f, "v1\n").expect("write");
+        git_stage_file(&work, &f).expect("stage");
+        git_commit(&work, "ilk").expect("commit");
+        let st_pre = detect_editor_git_status(&work).expect("status pre");
+        assert!(st_pre.has_remote);
+        assert!(st_pre.can_sync());
+        assert!(st_pre.can_push());
+        assert!(!st_pre.can_pull());
+
+        let pub_msg = git_sync(&work).expect("sync publish");
+        assert!(pub_msg.contains("yayınlandı"));
+
+        let st_clean = detect_editor_git_status(&work).expect("status clean");
+        assert!(st_clean.upstream.is_some());
+        assert_eq!(st_clean.ahead, 0);
+        assert!(!st_clean.can_push());
+        assert!(st_clean.can_sync());
+
+        // İkinci commit sonrası Sync pull --rebase + push yapmalı
+        fs::write(&f, "v2\n").expect("write v2");
+        git_stage_file(&work, &f).expect("stage v2");
+        let dirty_st = detect_editor_git_status(&work).expect("status dirty");
+        assert!(!dirty_st.can_sync());
+        assert!(!dirty_st.can_pull());
+
+        git_commit(&work, "ikinci").expect("commit v2");
+        let ahead_st = detect_editor_git_status(&work).expect("status ahead");
+        assert_eq!(ahead_st.ahead, 1);
+        assert!(ahead_st.can_sync());
+        assert!(ahead_st.can_push());
+
+        let sync_msg = git_sync(&work).expect("sync after commit");
+        assert!(sync_msg.contains("pull + push"));
+        let final_st = detect_editor_git_status(&work).expect("status final");
+        assert_eq!(final_st.ahead, 0);
+        assert!(!final_st.can_push());
+
+        // Güncelken tekrar sync hata vermemeli
+        let noop_msg = git_sync(&work).expect("sync noop");
+        assert!(noop_msg.contains("Güncel"));
+
+        // Smart Commit: stage etmeden doğrudan commit (untracked + modified)
+        let f2 = work.join("b.txt");
+        fs::write(&f2, "smart\n").expect("write b");
+        let smart_msg = git_smart_commit(&work, "smart commit").expect("smart commit");
+        assert!(smart_msg.contains("tümü eklendi"));
+        let st_after_smart = detect_editor_git_status(&work).expect("status after smart");
+        assert_eq!(st_after_smart.total_changes(), 0);
+        assert_eq!(st_after_smart.ahead, 1);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

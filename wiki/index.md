@@ -35,3 +35,5 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-25-editor-productivity-roadmap.md](plans/2026-12-25-editor-productivity-roadmap.md) — `[tamamlandı]` Kod editörü 4 paketlik kullanışlılık ve yetenek yol haritası (Paket 1–4).
 - [plans/2026-12-25-vscode-git-panel.md](plans/2026-12-25-vscode-git-panel.md) — `[tamamlandı]` VS Code tarzı Git Kaynak Kontrol paneli (Stage/Unstage/Discard/Commit/Sync) ve editör içi renkli Diff görünümü.
 - [plans/2026-12-25-vscode-activity-bar-and-sbs-diff.md](plans/2026-12-25-vscode-activity-bar-and-sbs-diff.md) — `[tamamlandı]` VS Code Activity Bar, alt commit geçmişi ve yan yana renkli Diff görünümü.
+- [plans/2026-12-25-git-sync-rules-and-tooltips.md](plans/2026-12-25-git-sync-rules-and-tooltips.md) — `[tamamlandı]` Git Sync kuralları, buton aktif/pasif mantığı ve tooltip ipuçları.
+- [plans/2026-12-25-search-sidebar-and-github-actions.md](plans/2026-12-25-search-sidebar-and-github-actions.md) — `[tamamlandı]` VS Code tarzı sol arama paneli ve GitHub Actions paneli.

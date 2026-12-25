@@ -8,21 +8,118 @@
 use crate::editor_view::{CodeEditorView, EditorModal};
 use crate::prelude::*;
 use zez::{
-    build_side_by_side_diff, get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull,
-    git_push, git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file,
+    build_side_by_side_diff, get_editor_git_diff_scoped, git_discard_file, git_pull, git_push,
+    git_smart_commit, git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file,
     parse_unified_diff, DiffLineKind, GitFileChange, ParsedDiffLine, SideBySideCell,
     SideBySideDiffRow,
 };
 
+fn sync_tooltip(status: &zez::GitRepoStatus, busy: bool) -> SharedString {
+    if busy {
+        return crate::locales::tr("git_tip_busy").into();
+    }
+    if status.is_detached {
+        return crate::locales::tr("git_tip_detached").into();
+    }
+    if status.upstream.is_none() {
+        if !status.has_remote {
+            return crate::locales::tr("git_tip_no_remote").into();
+        }
+        if !status.has_commits {
+            return crate::locales::tr("git_tip_no_commits").into();
+        }
+        return crate::locales::tr("git_tip_sync_publish").into();
+    }
+    if status.has_tracked_changes() {
+        return crate::locales::tr("git_tip_dirty_tracked").into();
+    }
+    match (status.behind, status.ahead) {
+        (b, a) if b > 0 && a > 0 => crate::locales::tr("git_tip_sync_both").into(),
+        (0, a) if a > 0 => crate::locales::tr("git_tip_sync_ahead").into(),
+        (b, 0) if b > 0 => crate::locales::tr("git_tip_sync_behind").into(),
+        _ => crate::locales::tr("git_tip_sync_check").into(),
+    }
+}
+
+fn pull_tooltip(status: &zez::GitRepoStatus, busy: bool) -> SharedString {
+    if busy {
+        return crate::locales::tr("git_tip_busy").into();
+    }
+    if status.is_detached {
+        return crate::locales::tr("git_tip_detached").into();
+    }
+    if status.upstream.is_none() {
+        return crate::locales::tr("git_tip_no_upstream").into();
+    }
+    if status.has_tracked_changes() {
+        return crate::locales::tr("git_tip_dirty_tracked").into();
+    }
+    if status.behind > 0 {
+        crate::locales::tr("git_tip_pull_behind").into()
+    } else {
+        crate::locales::tr("git_tip_pull").into()
+    }
+}
+
+fn push_tooltip(status: &zez::GitRepoStatus, busy: bool) -> SharedString {
+    if busy {
+        return crate::locales::tr("git_tip_busy").into();
+    }
+    if status.is_detached {
+        return crate::locales::tr("git_tip_detached").into();
+    }
+    if !status.has_commits {
+        return crate::locales::tr("git_tip_no_commits").into();
+    }
+    if status.upstream.is_none() {
+        return if status.has_remote {
+            crate::locales::tr("git_tip_push_publish").into()
+        } else {
+            crate::locales::tr("git_tip_no_remote").into()
+        };
+    }
+    if status.behind > 0 {
+        return crate::locales::tr("git_tip_push_behind").into();
+    }
+    if status.ahead == 0 {
+        return crate::locales::tr("git_tip_push_clean").into();
+    }
+    crate::locales::tr("git_tip_push").into()
+}
+
+fn commit_tooltip(
+    staged_count: usize,
+    unstaged_count: usize,
+    msg_empty: bool,
+    busy: bool,
+) -> SharedString {
+    if busy {
+        return crate::locales::tr("git_tip_busy").into();
+    }
+    if staged_count == 0 && unstaged_count == 0 {
+        return crate::locales::tr("git_tip_commit_no_changes").into();
+    }
+    if msg_empty {
+        return crate::locales::tr("git_tip_commit_no_msg").into();
+    }
+    if staged_count > 0 {
+        crate::locales::tr("git_tip_commit").into()
+    } else {
+        crate::locales::tr("git_tip_commit_smart").into()
+    }
+}
+
 /// Çok büyük dosyalarda GPUI layout akıcılığını korumak için gösterilecek maksimum diff satırı.
 const MAX_RENDERED_DIFF_LINES: usize = 800;
 
-/// Sol kenar çubuğu görünüm modu (`Dosyalar` / `Git`).
+/// Sol kenar çubuğu görünüm modu (`Dosyalar` / `Ara` / `Git` / `GitHub Actions`).
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum EditorSidebarMode {
     #[default]
     Explorer,
+    Search,
     SourceControl,
+    GitHubActions,
 }
 
 /// Editör alanında açık olan formatlı ve renkli Git Diff görünümü.
@@ -385,22 +482,24 @@ impl CodeEditorView {
             cx.notify();
             return;
         }
-        let has_staged = self
+        let (has_staged, has_unstaged) = self
             .git_status
             .as_ref()
-            .is_some_and(|s| !s.staged.is_empty());
-        if !has_staged {
-            self.status_msg = Some((true, "Önce en az bir dosyayı aşamalandırın (+).".into()));
+            .map(|s| (!s.staged.is_empty(), !s.unstaged.is_empty()))
+            .unwrap_or((false, false));
+        if !has_staged && !has_unstaged {
+            self.status_msg = Some((true, crate::locales::tr("git_tip_commit_no_changes").into()));
             cx.notify();
             return;
         }
+        let auto_staged = !has_staged && has_unstaged;
         self.git_busy = true;
         self.status_msg = Some((false, "Commit oluşturuluyor...".into()));
         cx.notify();
 
         let task = cx
             .background_executor()
-            .spawn(async move { git_commit(&root, &msg) });
+            .spawn(async move { git_smart_commit(&root, &msg) });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |view, window, cx| {
@@ -410,7 +509,7 @@ impl CodeEditorView {
                         view.git_commit_input.update(cx, |s, cx| {
                             s.set_value("", window, cx);
                         });
-                        if view.active_diff.as_ref().is_some_and(|d| d.staged) {
+                        if auto_staged || view.active_diff.as_ref().is_some_and(|d| d.staged) {
                             view.active_diff = None;
                         }
                         view.git_diff_cache.clear();
@@ -487,72 +586,77 @@ impl CodeEditorView {
             .map(|s| s.total_changes())
             .unwrap_or(0);
         let is_exp = self.sidebar_mode == EditorSidebarMode::Explorer;
+        let is_search = self.sidebar_mode == EditorSidebarMode::Search;
         let is_git = self.sidebar_mode == EditorSidebarMode::SourceControl;
-        let is_search = matches!(self.modal, Some(EditorModal::GlobalSearch));
-        let is_rag = matches!(self.modal, Some(EditorModal::AskProject));
+        let is_gh = self.sidebar_mode == EditorSidebarMode::GitHubActions;
 
-        let activity_item = |id: &'static str,
-                             icon: IconName,
-                             label: &'static str,
-                             active: bool,
-                             badge: Option<usize>| {
-            div()
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(44.))
-                .h(px(44.))
-                .when(active, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(px(6.))
-                            .bottom(px(6.))
-                            .w(px(2.))
-                            .bg(primary),
+        let activity_item =
+            |id: &'static str,
+             icon: IconName,
+             label: &'static str,
+             active: bool,
+             badge: Option<usize>,
+             on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>| {
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(44.))
+                    .h(px(44.))
+                    .when(active, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(6.))
+                                .bottom(px(6.))
+                                .w(px(2.))
+                                .bg(primary),
+                        )
+                    })
+                    .child(
+                        Button::new(id)
+                            .cursor_pointer()
+                            .ghost()
+                            .w(px(36.))
+                            .h(px(36.))
+                            .accessibility_label(label)
+                            .tooltip(label)
+                            .tooltip_placement(Placement::Right)
+                            .on_click(on_click)
+                            .child(Icon::new(icon).size(px(20.)).text_color(if active {
+                                fg
+                            } else {
+                                muted
+                            })),
                     )
-                })
-                .child(
-                    Button::new(id)
-                        .cursor_pointer()
-                        .ghost()
-                        .w(px(36.))
-                        .h(px(36.))
-                        .accessibility_label(label)
-                        .child(Icon::new(icon).size(px(20.)).text_color(if active {
-                            fg
+                    .when_some(badge.filter(|&n| n > 0), |d, n| {
+                        let text = if n > 99 {
+                            "99+".to_string()
                         } else {
-                            muted
-                        })),
-                )
-                .when_some(badge.filter(|&n| n > 0), |d, n| {
-                    let text = if n > 99 {
-                        "99+".to_string()
-                    } else {
-                        n.to_string()
-                    };
-                    d.child(
-                        div()
-                            .absolute()
-                            .right(px(4.))
-                            .bottom(px(6.))
-                            .px(px(4.))
-                            .min_w(px(16.))
-                            .h(px(16.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(primary)
-                            .text_color(cx.theme().primary_foreground)
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(text),
-                    )
-                })
-        };
+                            n.to_string()
+                        };
+                        d.child(
+                            div()
+                                .absolute()
+                                .right(px(4.))
+                                .bottom(px(6.))
+                                .px(px(4.))
+                                .min_w(px(16.))
+                                .h(px(16.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(primary)
+                                .text_color(cx.theme().primary_foreground)
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::BOLD)
+                                .child(text),
+                        )
+                    })
+            };
 
         div()
             .flex_none()
@@ -565,69 +669,51 @@ impl CodeEditorView {
             .border_r_1()
             .border_color(border)
             .bg(bg)
-            .child(
-                activity_item(
-                    "ed-act-explorer",
-                    IconName::Files,
-                    crate::locales::tr("explorer"),
-                    is_exp,
-                    None,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.sidebar_mode = EditorSidebarMode::Explorer;
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                activity_item(
-                    "ed-act-search",
-                    IconName::Search,
-                    crate::locales::tr("global_search_ctrlplus_shiftplus_f"),
-                    is_search,
-                    None,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.open_global_search_modal(window, cx);
-                    }),
-                ),
-            )
-            .child(
-                activity_item(
-                    "ed-act-git",
-                    IconName::GitBranch,
-                    crate::locales::tr("source_control"),
-                    is_git,
-                    Some(total),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.sidebar_mode = EditorSidebarMode::SourceControl;
-                        this.refresh_git_status_async(cx);
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                activity_item(
-                    "ed-act-rag",
-                    IconName::Bot,
-                    crate::locales::tr("ask_project"),
-                    is_rag,
-                    None,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.open_ask_project_modal(window, cx);
-                    }),
-                ),
-            )
+            .child(activity_item(
+                "ed-act-explorer",
+                IconName::Files,
+                crate::locales::tr("explorer"),
+                is_exp,
+                None,
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.sidebar_mode = EditorSidebarMode::Explorer;
+                    cx.notify();
+                })),
+            ))
+            .child(activity_item(
+                "ed-act-search",
+                IconName::Search,
+                crate::locales::tr("global_search_ctrlplus_shiftplus_f"),
+                is_search,
+                None,
+                Box::new(cx.listener(|this, _, window, cx| {
+                    this.open_global_search_panel(window, cx);
+                })),
+            ))
+            .child(activity_item(
+                "ed-act-git",
+                IconName::GitBranch,
+                crate::locales::tr("source_control"),
+                is_git,
+                Some(total),
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.sidebar_mode = EditorSidebarMode::SourceControl;
+                    this.refresh_git_status_async(cx);
+                    cx.notify();
+                })),
+            ))
+            .child(activity_item(
+                "ed-act-gh",
+                IconName::Workflow,
+                "GitHub Actions",
+                is_gh,
+                None,
+                Box::new(cx.listener(|this, _, _, cx| {
+                    this.sidebar_mode = EditorSidebarMode::GitHubActions;
+                    this.refresh_github_actions_async(cx);
+                    cx.notify();
+                })),
+            ))
     }
 
     fn render_git_change_row(
@@ -700,6 +786,7 @@ impl CodeEditorView {
                 .min_w_0()
                 .justify_start()
                 .accessibility_label(change.rel_path.clone())
+                .tooltip(change.rel_path.clone())
                 .child(
                     div()
                         .flex()
@@ -739,8 +826,10 @@ impl CodeEditorView {
                     .cursor_pointer()
                     .ghost()
                     .xsmall()
+                    .disabled(self.git_busy)
                     .icon(IconName::Undo2)
                     .accessibility_label(crate::locales::tr("discard_changes"))
+                    .tooltip(crate::locales::tr("git_tip_discard_file"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.request_git_discard(change_discard.clone(), cx);
                     })),
@@ -754,6 +843,7 @@ impl CodeEditorView {
                 .cursor_pointer()
                 .ghost()
                 .xsmall()
+                .disabled(self.git_busy)
                 .icon(if staged {
                     IconName::Minus
                 } else {
@@ -763,6 +853,11 @@ impl CodeEditorView {
                     crate::locales::tr("unstage")
                 } else {
                     crate::locales::tr("stage")
+                })
+                .tooltip(if staged {
+                    crate::locales::tr("git_tip_unstage_file")
+                } else {
+                    crate::locales::tr("git_tip_stage_file")
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if staged {
@@ -963,8 +1058,10 @@ impl CodeEditorView {
                                             .cursor_pointer()
                                             .ghost()
                                             .xsmall()
+                                            .disabled(self.git_busy)
                                             .icon(IconName::Minus)
                                             .accessibility_label(crate::locales::tr("unstage_all"))
+                                            .tooltip(crate::locales::tr("git_tip_unstage_all"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.git_unstage_everything(cx);
                                             })),
@@ -1014,8 +1111,10 @@ impl CodeEditorView {
                                             .cursor_pointer()
                                             .ghost()
                                             .xsmall()
+                                            .disabled(self.git_busy)
                                             .icon(IconName::Plus)
                                             .accessibility_label(crate::locales::tr("stage_all"))
+                                            .tooltip(crate::locales::tr("git_tip_stage_all"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.git_stage_everything(cx);
                                             })),
@@ -1031,8 +1130,23 @@ impl CodeEditorView {
                     )
                 };
 
+                let busy = self.git_busy;
+                let total_changes = staged_count + unstaged_count;
+                let commit_msg_empty = self.git_commit_input.read(cx).value().trim().is_empty();
+                let commit_disabled = busy || total_changes == 0 || commit_msg_empty;
+                let sync_disabled = busy || !status.can_sync();
+                let pull_disabled = busy || !status.can_pull();
+                let push_disabled = busy || !status.can_push();
+                let sync_tip = sync_tooltip(status, busy);
+                let pull_tip = pull_tooltip(status, busy);
+                let push_tip = push_tooltip(status, busy);
+                let commit_tip =
+                    commit_tooltip(staged_count, unstaged_count, commit_msg_empty, busy);
+
                 let commit_label = if staged_count > 0 {
                     format!("{} ({})", crate::locales::tr("commit"), staged_count)
+                } else if unstaged_count > 0 {
+                    format!("{} ({})", crate::locales::tr("commit"), unstaged_count)
                 } else {
                     crate::locales::tr("commit").to_string()
                 };
@@ -1095,8 +1209,10 @@ impl CodeEditorView {
                                             .cursor_pointer()
                                             .ghost()
                                             .xsmall()
-                                            .icon(IconName::RefreshCw)
+                                            .disabled(sync_disabled)
+                                            .icon(IconName::ArrowUpDown)
                                             .accessibility_label(crate::locales::tr("sync"))
+                                            .tooltip(sync_tip)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.run_git_remote_op("sync", window, cx);
                                             })),
@@ -1106,8 +1222,10 @@ impl CodeEditorView {
                                             .cursor_pointer()
                                             .ghost()
                                             .xsmall()
+                                            .disabled(pull_disabled)
                                             .icon(IconName::Download)
                                             .accessibility_label(crate::locales::tr("pull"))
+                                            .tooltip(pull_tip)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.run_git_remote_op("pull", window, cx);
                                             })),
@@ -1117,8 +1235,10 @@ impl CodeEditorView {
                                             .cursor_pointer()
                                             .ghost()
                                             .xsmall()
+                                            .disabled(push_disabled)
                                             .icon(IconName::Upload)
                                             .accessibility_label(crate::locales::tr("push"))
+                                            .tooltip(push_tip)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.run_git_remote_op("push", window, cx);
                                             })),
@@ -1141,8 +1261,10 @@ impl CodeEditorView {
                                     .primary()
                                     .small()
                                     .w_full()
+                                    .disabled(commit_disabled)
                                     .icon(IconName::Check)
                                     .label(commit_label)
+                                    .tooltip(commit_tip)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.git_commit_staged(window, cx);
                                     })),
@@ -1204,7 +1326,10 @@ impl CodeEditorView {
                             .cursor_pointer()
                             .ghost()
                             .xsmall()
+                            .disabled(self.git_busy || self.git_refresh_in_flight)
                             .icon(IconName::RefreshCw)
+                            .accessibility_label(crate::locales::tr("git_refresh_tip"))
+                            .tooltip(crate::locales::tr("git_refresh_tip"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.git_diff_cache.clear();
                                 this.refresh_git_status_async(cx);
@@ -1656,6 +1781,11 @@ impl CodeEditorView {
                                     } else {
                                         crate::locales::tr("side_by_side_diff")
                                     })
+                                    .tooltip(if sbs {
+                                        crate::locales::tr("diff_tip_toggle_inline")
+                                    } else {
+                                        crate::locales::tr("diff_tip_toggle_sbs")
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.diff_side_by_side = !this.diff_side_by_side;
                                         cx.notify();
@@ -1667,6 +1797,7 @@ impl CodeEditorView {
                                     .outline()
                                     .xsmall()
                                     .label(crate::locales::tr("open_file"))
+                                    .tooltip(crate::locales::tr("diff_tip_open_file"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.active_diff = None;
                                         this.open_file_in_tab(path_open.clone(), window, cx);
@@ -1678,8 +1809,10 @@ impl CodeEditorView {
                                         .cursor_pointer()
                                         .danger()
                                         .xsmall()
+                                        .disabled(self.git_busy)
                                         .icon(IconName::Undo2)
-                                        .label(crate::locales::tr("discard"))
+                                        .label(crate::locales::tr("git_discard"))
+                                        .tooltip(crate::locales::tr("git_tip_discard_file"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.request_git_discard(discard_change.clone(), cx);
                                         })),
@@ -1690,6 +1823,7 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .primary()
                                     .xsmall()
+                                    .disabled(self.git_busy)
                                     .icon(if staged {
                                         IconName::Minus
                                     } else {
@@ -1699,6 +1833,11 @@ impl CodeEditorView {
                                         crate::locales::tr("unstage")
                                     } else {
                                         crate::locales::tr("stage")
+                                    })
+                                    .tooltip(if staged {
+                                        crate::locales::tr("git_tip_unstage_file")
+                                    } else {
+                                        crate::locales::tr("git_tip_stage_file")
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if staged {
@@ -1714,6 +1853,8 @@ impl CodeEditorView {
                                     .ghost()
                                     .xsmall()
                                     .label("×")
+                                    .accessibility_label(crate::locales::tr("diff_tip_close"))
+                                    .tooltip(crate::locales::tr("diff_tip_close"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.active_diff = None;
                                         cx.notify();

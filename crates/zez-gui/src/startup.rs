@@ -283,7 +283,7 @@ impl AppShell {
             let updated_snapshot = editor.update(cx, |ed, cx| {
                 ed.sync_prefs(dark_mode, lang, window, cx);
                 if let Some(dir) = initial_dir {
-                    ed.set_root_dir(dir, false, cx);
+                    ed.set_root_dir(dir, false, window, cx);
                     return Some(ed.config_snapshot());
                 }
                 None

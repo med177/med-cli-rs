@@ -25,8 +25,8 @@ impl CodeEditorView {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
                 if let Some(dir) = paths.into_iter().next() {
-                    let _ = this.update_in(cx, |view, _, cx| {
-                        view.set_root_dir(dir, true, cx);
+                    let _ = this.update_in(cx, |view, window, cx| {
+                        view.set_root_dir(dir, true, window, cx);
                         cx.notify();
                     });
                 }
@@ -35,7 +35,13 @@ impl CodeEditorView {
         .detach();
     }
 
-    pub(crate) fn set_root_dir(&mut self, dir: PathBuf, persist: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_root_dir(
+        &mut self,
+        dir: PathBuf,
+        persist: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let abs = resolve_absolute_path(&dir);
         if !abs.is_dir() {
             self.status_msg = Some((
@@ -49,8 +55,28 @@ impl CodeEditorView {
             ));
             return;
         }
+        let dir_changed = self.root_dir.as_ref().is_some_and(|cur| cur != &abs);
         // Önce mevcut çalışma alanının açık klasör/sekme durumunu sakla.
         self.save_current_workspace();
+
+        // Farklı bir dizine geçiliyorsa önceki çalışma alanına ait açık sekmeleri ve durumları temizle.
+        let mut closed_dirty_count = 0usize;
+        if dir_changed {
+            closed_dirty_count = self.tabs.iter().filter(|t| t.dirty).count();
+            self.tabs.clear();
+            self.active_tab = None;
+            self.split_tab = None;
+            self.active_diff = None;
+            self.git_branch = None;
+            self.git_status = None;
+            self.git_statuses.clear();
+            self.git_commits.clear();
+            self.global_search_hits.clear();
+            self.global_search_collapsed.clear();
+            self.global_search_busy = false;
+            self.global_search_gen = self.global_search_gen.wrapping_add(1);
+            self.modal = None;
+        }
 
         self.root_dir = Some(abs.clone());
         self.terminal_cwd = Some(abs.clone());
@@ -60,7 +86,7 @@ impl CodeEditorView {
         self.dir_cache.clear();
         self.load_dir_into_cache(&abs);
 
-        // Hedef çalışma alanında daha önce açılmış klasörleri geri yükle.
+        // Hedef çalışma alanında daha önce açılmış klasör ve (dizin değiştiyse) sekmeleri geri yükle.
         let dir_str = abs.display().to_string();
         if let Some(saved_ws) = self.workspaces.get(&dir_str).cloned() {
             for d in saved_ws.expanded_dirs {
@@ -70,6 +96,20 @@ impl CodeEditorView {
                     self.load_dir_into_cache(&p);
                 }
             }
+            if dir_changed {
+                for f in saved_ws.open_files {
+                    let p = PathBuf::from(f);
+                    if p.is_file() && p.starts_with(&abs) {
+                        self.open_file_in_tab_internal(p, false, window, cx);
+                    }
+                }
+                if let Some(active_str) = saved_ws.active_file {
+                    let active_path = PathBuf::from(active_str);
+                    if let Some(idx) = self.tabs.iter().position(|t| t.path == active_path) {
+                        self.active_tab = Some(idx);
+                    }
+                }
+            }
         }
         self.refresh_search_results();
 
@@ -77,15 +117,28 @@ impl CodeEditorView {
         self.recent_dirs.insert(0, dir_str);
         self.recent_dirs.truncate(MAX_RECENT_DIRS);
 
-        self.status_msg = Some((
-            false,
-            format!("{}: {}", crate::locales::tr("opened_folder"), abs.display()).into(),
-        ));
+        let status_text = if closed_dirty_count > 0 {
+            format!(
+                "{}: {} (kaydedilmemiş {} sekme kapatıldı)",
+                crate::locales::tr("opened_folder"),
+                abs.display(),
+                closed_dirty_count
+            )
+        } else {
+            format!("{}: {}", crate::locales::tr("opened_folder"), abs.display())
+        };
+        self.status_msg = Some((false, status_text.into()));
 
         self.save_current_workspace();
         self.refresh_quick_open_cache();
         self.git_diff_cache.clear();
         self.refresh_git_status_async(cx);
+        self.gh_workflows = zez::discover_github_workflows(&abs);
+        self.gh_runs.clear();
+        self.gh_error = None;
+        if self.sidebar_mode == crate::editor_git_ui::EditorSidebarMode::GitHubActions {
+            self.refresh_github_actions_async(cx);
+        }
         if persist {
             self.emit_config_changed(cx);
         }
@@ -109,6 +162,7 @@ impl CodeEditorView {
             return;
         };
         if self.git_refresh_in_flight {
+            self.git_refresh_pending = true;
             return;
         }
         self.git_refresh_in_flight = true;
@@ -129,27 +183,30 @@ impl CodeEditorView {
                 view.git_refresh_in_flight = false;
                 let status_changed = view.git_status != next;
                 let commits_changed = commits_opt.as_ref().is_some_and(|c| *c != view.git_commits);
-                if !status_changed && !commits_changed {
-                    return;
-                }
-                if status_changed {
-                    if let Some(st) = next {
-                        view.git_branch = Some(st.branch.clone());
-                        view.git_statuses = st.files.clone();
-                        view.git_status = Some(st);
-                    } else {
-                        view.git_branch = None;
-                        view.git_status = None;
-                        view.git_statuses.clear();
-                        view.git_commits.clear();
+                if status_changed || commits_changed {
+                    if status_changed {
+                        if let Some(st) = next {
+                            view.git_branch = Some(st.branch.clone());
+                            view.git_statuses = st.files.clone();
+                            view.git_status = Some(st);
+                        } else {
+                            view.git_branch = None;
+                            view.git_status = None;
+                            view.git_statuses.clear();
+                            view.git_commits.clear();
+                        }
+                        // Durum değiştiği için önbellekteki eski diff'leri temizle.
+                        view.git_diff_cache.clear();
                     }
-                    // Durum değiştiği için önbellekteki eski diff'leri temizle.
-                    view.git_diff_cache.clear();
+                    if let Some(commits) = commits_opt {
+                        view.git_commits = commits;
+                    }
+                    cx.notify();
                 }
-                if let Some(commits) = commits_opt {
-                    view.git_commits = commits;
+                if view.git_refresh_pending {
+                    view.git_refresh_pending = false;
+                    view.refresh_git_status_async(cx);
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -168,6 +225,7 @@ impl CodeEditorView {
         self.open_git_diff_in_editor(file, false, is_untracked, window, cx);
     }
 
+    #[allow(dead_code)]
     pub(crate) fn open_ask_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.root_dir.is_none() {
             return;
@@ -474,44 +532,7 @@ impl CodeEditorView {
     }
 
     pub(crate) fn open_global_search_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.root_dir.is_none() {
-            return;
-        }
-        self.global_search_input.update(cx, |s, cx| {
-            s.focus(window, cx);
-        });
-        self.modal = Some(EditorModal::GlobalSearch);
-        cx.notify();
-    }
-
-    pub(crate) fn run_global_search(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root_dir.as_ref() else {
-            return;
-        };
-        let q = self.global_search_input.read(cx).value().to_string();
-        if q.trim().is_empty() {
-            self.global_search_hits.clear();
-            cx.notify();
-            return;
-        }
-        match zez::search_editor_content(
-            root,
-            &q,
-            self.global_search_case,
-            self.show_hidden,
-            self.ignore_noisy_dirs,
-            200,
-        ) {
-            Ok(hits) => {
-                let count = hits.len();
-                self.global_search_hits = hits;
-                self.status_msg = Some((false, format!("{} eşleşme bulundu", count).into()));
-            }
-            Err(err) => {
-                self.status_msg = Some((true, err.to_string().into()));
-            }
-        }
-        cx.notify();
+        self.open_global_search_panel(window, cx);
     }
 
     pub(crate) fn run_global_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -537,7 +558,7 @@ impl CodeEditorView {
                     format!("{} dosyada {} değişiklik yapıldı", files, count).into(),
                 ));
                 self.check_external_file_changes(window, cx);
-                self.run_global_search(cx);
+                self.run_global_search_async(cx);
             }
             Err(err) => {
                 self.status_msg = Some((true, err.to_string().into()));
@@ -1374,8 +1395,9 @@ impl CodeEditorView {
             },
             EditorModal::ConfirmCloseDirty { .. }
             | EditorModal::EncodingAndEol
-            | EditorModal::GlobalSearch
+            | EditorModal::TriggerWorkflow { .. }
             | EditorModal::ConfirmGitDiscard { .. }
+            | EditorModal::ActionsLog { .. }
             | EditorModal::ToolResult { .. }
             | EditorModal::AskProject
             | EditorModal::LaunchConfigs => {}
