@@ -1,3 +1,6 @@
+// Windows'ta uygulama doğrudan açıldığında arkada konsol penceresi oluşturma.
+#![windows_subsystem = "windows"]
+
 mod app;
 mod app_actions;
 mod cli_preview;
