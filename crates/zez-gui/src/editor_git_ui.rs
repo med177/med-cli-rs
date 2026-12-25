@@ -1908,11 +1908,24 @@ impl CodeEditorView {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .child(div().size_full().overflow_y_scrollbar().child(body_el)),
+                    .child(
+                        div()
+                            .id("ed-diff-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.diff_scroll_handle)
+                            .scrollbar(
+                                &self.diff_scroll_handle,
+                                gpui_kit::component::scroll::ScrollbarAxis::Vertical,
+                            )
+                            .child(body_el),
+                    )
+                    .child(self.render_editor_pointer_overlay(cx)),
             )
             .into_any_element()
     }

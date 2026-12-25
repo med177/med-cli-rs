@@ -16,7 +16,11 @@ const PDF_BASE_RENDER_WIDTH_PX: f32 = 880.0;
 const MIN_ZOOM: f32 = 0.25;
 const MAX_ZOOM: f32 = 4.0;
 const PDF_MIN_ZOOM: f32 = 0.5;
-const PDF_MAX_ZOOM: f32 = 2.5;
+const PDF_MAX_ZOOM: f32 = 3.0;
+const PREVIEW_MIN_ZOOM: f32 = 0.5;
+const PREVIEW_MAX_ZOOM: f32 = 2.5;
+const WHEEL_ZOOM_FACTOR: f32 = 1.12;
+const PDF_ZOOM_DEBOUNCE_MS: u64 = 140;
 
 /// Bir sekmenin görünüm modu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -422,6 +426,88 @@ impl CodeEditorView {
         cx.notify();
     }
 
+    /// Fare tekerleği (`Ctrl+Scroll`) ile PDF yakınlaştırmasını akıcı şekilde günceller
+    /// ve yüksek çözünürlüklü WinRT yeniden render işlemini hafifçe geciktirir (debounce).
+    pub(crate) fn step_pdf_zoom_wheel(&mut self, idx: usize, steps: f32, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(idx) else {
+            return;
+        };
+        let path = tab.path.clone();
+        let Some(pdf) = tab.pdf_state.as_mut() else {
+            return;
+        };
+        let factor = WHEEL_ZOOM_FACTOR.powf(steps);
+        let next = (pdf.zoom * factor).clamp(PDF_MIN_ZOOM, PDF_MAX_ZOOM);
+        let next = (next * 100.0).round() / 100.0;
+        if (next - pdf.zoom).abs() < 0.005 {
+            return;
+        }
+        pdf.zoom = next;
+        let page = pdf.current_page;
+        let text_mode = pdf.text_mode;
+        if !text_mode {
+            pdf.render_gen = pdf.render_gen.wrapping_add(1);
+            let scheduled_gen = pdf.render_gen;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(PDF_ZOOM_DEBOUNCE_MS))
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    let still_latest = view
+                        .tabs
+                        .iter()
+                        .find(|t| t.path == path)
+                        .and_then(|t| t.pdf_state.as_ref())
+                        .is_some_and(|p| p.render_gen == scheduled_gen && !p.text_mode);
+                    if still_latest {
+                        view.request_pdf_page_render(path, page, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn adjust_preview_zoom(&mut self, idx: usize, next: f32, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(idx) else {
+            return;
+        };
+        let clamped = ((next.clamp(PREVIEW_MIN_ZOOM, PREVIEW_MAX_ZOOM)) * 100.0).round() / 100.0;
+        if (clamped - tab.preview_zoom).abs() < 0.005 {
+            return;
+        }
+        tab.preview_zoom = clamped;
+        cx.notify();
+    }
+
+    pub(crate) fn step_preview_zoom_wheel(
+        &mut self,
+        idx: usize,
+        steps: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = self.tabs.get(idx).map(|t| t.preview_zoom) else {
+            return;
+        };
+        let next = current * WHEEL_ZOOM_FACTOR.powf(steps);
+        self.adjust_preview_zoom(idx, next, cx);
+    }
+
+    pub(crate) fn step_image_zoom_wheel(&mut self, idx: usize, steps: f32, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(idx) else {
+            return;
+        };
+        let current = tab.image_zoom.unwrap_or(1.0);
+        let next = (current * WHEEL_ZOOM_FACTOR.powf(steps)).clamp(MIN_ZOOM, MAX_ZOOM);
+        let next = (next * 100.0).round() / 100.0;
+        if tab.image_zoom.is_some_and(|c| (c - next).abs() < 0.005) {
+            return;
+        }
+        tab.image_zoom = Some(next);
+        cx.notify();
+    }
+
     pub(crate) fn toggle_pdf_text_mode(&mut self, idx: usize, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(idx) else {
             return;
@@ -514,6 +600,16 @@ impl CodeEditorView {
                 };
                 let show_external =
                     matches!(kind, EditorPreviewKind::Html | EditorPreviewKind::Svg);
+                let in_preview = mode != EditorPreviewMode::Code;
+                let show_doc_zoom_chip = in_preview
+                    && matches!(kind, EditorPreviewKind::Markdown | EditorPreviewKind::Html)
+                    && (tab.preview_zoom - 1.0).abs() > 0.01;
+                let doc_zoom_label = format!("{:.0}%", tab.preview_zoom * 100.0);
+                let show_svg_zoom = in_preview && kind == EditorPreviewKind::Svg;
+                let svg_zoom_label = match tab.image_zoom {
+                    None => crate::locales::tr("preview_fit").to_string(),
+                    Some(z) => format!("{:.0}%", z * 100.0),
+                };
 
                 Some(
                     div()
@@ -521,6 +617,69 @@ impl CodeEditorView {
                         .flex()
                         .items_center()
                         .gap_1()
+                        .when(show_doc_zoom_chip, |el| {
+                            el.child(
+                                Button::new("ed-pv-zoom-reset")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label(doc_zoom_label)
+                                    .tooltip(crate::locales::tr("preview_zoom_reset"))
+                                    .accessibility_label(crate::locales::tr("preview_zoom_reset"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_preview_zoom(idx, 1.0, cx);
+                                    })),
+                            )
+                        })
+                        .when(show_svg_zoom, |el| {
+                            el.child(
+                                Button::new("ed-svg-zoom-out")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Minus).size(px(12.)))
+                                    .tooltip(crate::locales::tr("preview_zoom_out"))
+                                    .accessibility_label(crate::locales::tr("preview_zoom_out"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_image_zoom(idx, Some(-0.25), cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-svg-zoom-reset")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .label(svg_zoom_label)
+                                    .tooltip(crate::locales::tr("preview_zoom_reset"))
+                                    .accessibility_label(crate::locales::tr("preview_zoom_reset"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_image_zoom(idx, Some(0.0), cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-svg-zoom-in")
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Plus).size(px(12.)))
+                                    .tooltip(crate::locales::tr("preview_zoom_in"))
+                                    .accessibility_label(crate::locales::tr("preview_zoom_in"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_image_zoom(idx, Some(0.25), cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("ed-svg-fit")
+                                    .cursor_pointer()
+                                    .when(tab.image_zoom.is_none(), |b| b.primary())
+                                    .when(tab.image_zoom.is_some(), |b| b.ghost())
+                                    .xsmall()
+                                    .label(crate::locales::tr("preview_fit"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_image_zoom(idx, None, cx);
+                                    })),
+                            )
+                        })
                         .child(render_preview_mode_button(
                             "ed-pv-toggle",
                             toggle_label,
@@ -712,44 +871,42 @@ impl CodeEditorView {
                                     this.step_pdf_page(idx, 1, cx);
                                 })),
                         )
-                        .when(!text_mode, |el| {
-                            el.child(
-                                Button::new("ed-pdf-zoom-out")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(Icon::new(IconName::Minus).size(px(12.)))
-                                    .tooltip(crate::locales::tr("preview_zoom_out"))
-                                    .accessibility_label(crate::locales::tr("preview_zoom_out"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_pdf_zoom(idx, -0.25, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("ed-pdf-zoom-reset")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .label(format!("{:.0}%", zoom * 100.0))
-                                    .tooltip(crate::locales::tr("preview_zoom_reset"))
-                                    .accessibility_label(crate::locales::tr("preview_zoom_reset"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_pdf_zoom(idx, 0.0, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("ed-pdf-zoom-in")
-                                    .cursor_pointer()
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(Icon::new(IconName::Plus).size(px(12.)))
-                                    .tooltip(crate::locales::tr("preview_zoom_in"))
-                                    .accessibility_label(crate::locales::tr("preview_zoom_in"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_pdf_zoom(idx, 0.25, cx);
-                                    })),
-                            )
-                        })
+                        .child(
+                            Button::new("ed-pdf-zoom-out")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::Minus).size(px(12.)))
+                                .tooltip(crate::locales::tr("preview_zoom_out"))
+                                .accessibility_label(crate::locales::tr("preview_zoom_out"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.adjust_pdf_zoom(idx, -0.25, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-pdf-zoom-reset")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .label(format!("{:.0}%", zoom * 100.0))
+                                .tooltip(crate::locales::tr("preview_zoom_reset"))
+                                .accessibility_label(crate::locales::tr("preview_zoom_reset"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.adjust_pdf_zoom(idx, 0.0, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("ed-pdf-zoom-in")
+                                .cursor_pointer()
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::Plus).size(px(12.)))
+                                .tooltip(crate::locales::tr("preview_zoom_in"))
+                                .accessibility_label(crate::locales::tr("preview_zoom_in"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.adjust_pdf_zoom(idx, 0.25, cx);
+                                })),
+                        )
                         .child(render_preview_mode_button(
                             "ed-pdf-text-toggle",
                             if text_mode {
@@ -835,6 +992,10 @@ impl CodeEditorView {
             }
         });
 
+        let scroll_handle = &tab.preview_scroll_handle;
+        let scaled_font = px((14.0 * tab.preview_zoom).clamp(8.0, 40.0));
+        let content_max_w = px((960.0 * tab.preview_zoom.max(1.0)).min(1920.0));
+
         div()
             .id(SharedString::from(format!("ed-md-scroll-{}", idx)))
             .flex_1()
@@ -842,14 +1003,20 @@ impl CodeEditorView {
             .min_w_0()
             .size_full()
             .bg(bg)
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .track_scroll(scroll_handle)
+            .scrollbar(
+                scroll_handle,
+                gpui_kit::component::scroll::ScrollbarAxis::Vertical,
+            )
             .child(
                 div()
                     .w_full()
-                    .max_w(px(960.))
+                    .max_w(content_max_w)
                     .mx_auto()
                     .px_6()
                     .py_5()
+                    .text_size(scaled_font)
                     .child(body),
             )
             .into_any_element()
@@ -938,14 +1105,20 @@ impl CodeEditorView {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scrollbar()
+                    .overflow_y_scroll()
+                    .track_scroll(&tab.preview_scroll_handle)
+                    .scrollbar(
+                        &tab.preview_scroll_handle,
+                        gpui_kit::component::scroll::ScrollbarAxis::Vertical,
+                    )
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(1024.))
+                            .max_w(px((1024.0 * tab.preview_zoom.max(1.0)).min(2048.0)))
                             .mx_auto()
                             .px_6()
                             .py_5()
+                            .text_size(px((14.0 * tab.preview_zoom).clamp(8.0, 40.0)))
                             .child(body),
                     ),
             )
@@ -964,6 +1137,49 @@ impl CodeEditorView {
             gpui_kit::ImageFormat::Svg,
             content.into_bytes(),
         )));
+
+        if let Some(scale) = tab.image_zoom {
+            let w = (760.0 * scale).clamp(64.0, 4000.0);
+            let h = (560.0 * scale).clamp(64.0, 3000.0);
+            return div()
+                .id("ed-svg-zoom-scroll")
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .size_full()
+                .bg(canvas_bg)
+                .overflow_scroll()
+                .track_scroll(&tab.preview_scroll_handle)
+                .scrollbar(
+                    &tab.preview_scroll_handle,
+                    gpui_kit::component::scroll::ScrollbarAxis::Both,
+                )
+                .child(
+                    div()
+                        .min_w_full()
+                        .min_h_full()
+                        .p_6()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .p_6()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(border)
+                                .bg(rgb(0xffffff))
+                                .shadow_md()
+                                .child(
+                                    img(svg_source)
+                                        .w(px(w))
+                                        .h(px(h))
+                                        .object_fit(ObjectFit::Contain),
+                                ),
+                        ),
+                )
+                .into_any_element();
+        }
 
         div()
             .flex_1()
@@ -1022,7 +1238,12 @@ impl CodeEditorView {
                     .min_h_0()
                     .min_w_0()
                     .size_full()
-                    .overflow_scrollbar()
+                    .overflow_scroll()
+                    .track_scroll(&tab.preview_scroll_handle)
+                    .scrollbar(
+                        &tab.preview_scroll_handle,
+                        gpui_kit::component::scroll::ScrollbarAxis::Both,
+                    )
                     .child(
                         div()
                             .min_w_full()
@@ -1193,14 +1414,20 @@ impl CodeEditorView {
                 .min_w_0()
                 .size_full()
                 .bg(cx.theme().background)
-                .overflow_y_scrollbar()
+                .overflow_y_scroll()
+                .track_scroll(&tab.preview_scroll_handle)
+                .scrollbar(
+                    &tab.preview_scroll_handle,
+                    gpui_kit::component::scroll::ScrollbarAxis::Vertical,
+                )
                 .child(
                     div()
                         .w_full()
-                        .max_w(px(900.))
+                        .max_w(px((900.0 * pdf.zoom.max(1.0)).min(1920.0)))
                         .mx_auto()
                         .px_6()
                         .py_5()
+                        .text_size(px((14.0 * pdf.zoom).clamp(8.0, 42.0)))
                         .child(content_el),
                 )
                 .into_any_element();
@@ -1273,7 +1500,7 @@ impl CodeEditorView {
             .page_images
             .get(&pdf.current_page)
             .map(|(_, im)| im.clone());
-        let display_width = (PDF_BASE_RENDER_WIDTH_PX * pdf.zoom).clamp(360.0, 2200.0);
+        let display_width = (PDF_BASE_RENDER_WIDTH_PX * pdf.zoom).clamp(360.0, 2800.0);
 
         let page_area: AnyElement = if let Some(render_img) = current_img {
             div()
@@ -1327,7 +1554,12 @@ impl CodeEditorView {
             .min_w_0()
             .size_full()
             .bg(canvas_bg)
-            .overflow_scrollbar()
+            .overflow_scroll()
+            .track_scroll(&tab.preview_scroll_handle)
+            .scrollbar(
+                &tab.preview_scroll_handle,
+                gpui_kit::component::scroll::ScrollbarAxis::Both,
+            )
             .child(
                 div()
                     .min_w_full()

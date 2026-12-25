@@ -57,6 +57,32 @@ pub(crate) enum EditorShellEvent {
     ConfigChanged(Box<EditorConfigSnapshot>),
 }
 
+/// Orta fare tuşuyla otomatik kaydırma (tık-kilit veya basılı sürükleme) hedefi.
+#[derive(Clone)]
+pub(crate) enum AutoScrollTarget {
+    Code(Entity<EditorState>),
+    Scroll(ScrollHandle),
+}
+
+/// Aktif otomatik kaydırma kilidi durumu.
+#[derive(Clone)]
+pub(crate) struct AutoScrollState {
+    pub(crate) anchor_pos: Point<Pixels>,
+    pub(crate) current_pos: Point<Pixels>,
+    pub(crate) started_at: std::time::Instant,
+    pub(crate) is_dragging: bool,
+    pub(crate) middle_down: bool,
+    pub(crate) target: AutoScrollTarget,
+}
+
+/// Boyama aşamasında güncellenen orta alan / bölünmüş panel sınır kutuları.
+#[derive(Default)]
+pub(crate) struct EditorPaneBounds {
+    pub(crate) area: std::cell::Cell<Option<Bounds<Pixels>>>,
+    pub(crate) left: std::cell::Cell<Option<Bounds<Pixels>>>,
+    pub(crate) right: std::cell::Cell<Option<Bounds<Pixels>>>,
+}
+
 /// Editörde açık olan tek bir dosya sekmesi.
 pub(crate) struct EditorTab {
     pub(crate) path: PathBuf,
@@ -70,6 +96,8 @@ pub(crate) struct EditorTab {
     pub(crate) disk_changed: bool,
     pub(crate) preview_kind: Option<zez::EditorPreviewKind>,
     pub(crate) preview_mode: crate::editor_preview_ui::EditorPreviewMode,
+    pub(crate) preview_zoom: f32,
+    pub(crate) preview_scroll_handle: ScrollHandle,
     pub(crate) image_meta: Option<zez::ImageInfoReport>,
     pub(crate) image_zoom: Option<f32>,
     pub(crate) image_show_exif: bool,
@@ -289,6 +317,13 @@ pub(crate) struct CodeEditorView {
     // VS Code dosya ikonu teması (ör. Material Icon Theme)
     pub(crate) icon_theme: Option<zez::VsCodeIconTheme>,
     pub(crate) icon_theme_installing: bool,
+
+    // Fare ile zoom (Ctrl+MouseScroll) ve orta tuş otomatik kaydırma durumu
+    pub(crate) pane_bounds: std::rc::Rc<EditorPaneBounds>,
+    pub(crate) ctrl_scroll_accum: f32,
+    pub(crate) autoscroll: Option<AutoScrollState>,
+    pub(crate) autoscroll_gen: u64,
+    pub(crate) diff_scroll_handle: ScrollHandle,
 }
 
 impl EventEmitter<EditorShellEvent> for CodeEditorView {}
@@ -580,6 +615,11 @@ impl CodeEditorView {
             selected_launch_action: launch_action,
             icon_theme: zez::discover_vscode_icon_theme(),
             icon_theme_installing: false,
+            pane_bounds: std::rc::Rc::new(EditorPaneBounds::default()),
+            ctrl_scroll_accum: 0.0,
+            autoscroll: None,
+            autoscroll_gen: 0,
+            diff_scroll_handle: ScrollHandle::new(),
         };
 
         if let Some(dir) = initial_dir {
@@ -1278,6 +1318,451 @@ impl CodeEditorView {
             .into_any_element()
     }
 
+    /// Orta alanda `Ctrl+MouseScroll` olayını yakalayıp aktif görünümü (kod, diff veya önizleme) yakınlaştırır.
+    pub(crate) fn handle_center_ctrl_scroll(
+        &mut self,
+        event: &ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let raw_y = match event.delta {
+            ScrollDelta::Lines(p) => {
+                if p.y.abs() < f32::EPSILON {
+                    return;
+                }
+                self.ctrl_scroll_accum = 0.0;
+                p.y.signum()
+            }
+            ScrollDelta::Pixels(p) => {
+                let dy = p.y.as_f32();
+                if dy.abs() < f32::EPSILON {
+                    return;
+                }
+                if (self.ctrl_scroll_accum > 0.0 && dy < 0.0)
+                    || (self.ctrl_scroll_accum < 0.0 && dy > 0.0)
+                {
+                    self.ctrl_scroll_accum = 0.0;
+                }
+                self.ctrl_scroll_accum += dy;
+                let threshold = 24.0;
+                if self.ctrl_scroll_accum.abs() < threshold {
+                    return;
+                }
+                let steps = (self.ctrl_scroll_accum / threshold).trunc();
+                self.ctrl_scroll_accum -= steps * threshold;
+                steps
+            }
+        };
+        if raw_y == 0.0 {
+            return;
+        }
+        let steps = raw_y.clamp(-4.0, 4.0);
+
+        if self.active_diff.is_some() {
+            self.adjust_font_size(steps, cx);
+            return;
+        }
+        let Some(idx) = self.active_tab else {
+            return;
+        };
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let on_right = self
+            .pane_bounds
+            .right
+            .get()
+            .is_some_and(|b| b.contains(&event.position));
+        let kind = tab.preview_kind;
+        let mode = tab.preview_mode;
+
+        match kind {
+            Some(zez::EditorPreviewKind::Image) => {
+                self.step_image_zoom_wheel(idx, steps, cx);
+            }
+            Some(zez::EditorPreviewKind::Pdf) => {
+                self.step_pdf_zoom_wheel(idx, steps, cx);
+            }
+            Some(zez::EditorPreviewKind::Svg)
+                if mode == crate::editor_preview_ui::EditorPreviewMode::Preview
+                    || (mode == crate::editor_preview_ui::EditorPreviewMode::Split && on_right) =>
+            {
+                self.step_image_zoom_wheel(idx, steps, cx);
+            }
+            Some(zez::EditorPreviewKind::Markdown | zez::EditorPreviewKind::Html)
+                if mode == crate::editor_preview_ui::EditorPreviewMode::Preview
+                    || (mode == crate::editor_preview_ui::EditorPreviewMode::Split && on_right) =>
+            {
+                self.step_preview_zoom_wheel(idx, steps, cx);
+            }
+            _ => {
+                self.adjust_font_size(steps, cx);
+            }
+        }
+    }
+
+    fn resolve_autoscroll_target(&self, pos: Point<Pixels>) -> Option<AutoScrollTarget> {
+        if self.active_diff.is_some() {
+            return Some(AutoScrollTarget::Scroll(self.diff_scroll_handle.clone()));
+        }
+        let idx = self.active_tab?;
+        let tab = self.tabs.get(idx)?;
+        let on_right = self
+            .pane_bounds
+            .right
+            .get()
+            .is_some_and(|b| b.contains(&pos));
+
+        if tab.is_binary_preview() {
+            return Some(AutoScrollTarget::Scroll(tab.preview_scroll_handle.clone()));
+        }
+        if tab.preview_kind.is_some_and(|k| k.supports_source_toggle()) {
+            let mode = tab.preview_mode;
+            if mode == crate::editor_preview_ui::EditorPreviewMode::Preview
+                || (mode == crate::editor_preview_ui::EditorPreviewMode::Split && on_right)
+            {
+                return Some(AutoScrollTarget::Scroll(tab.preview_scroll_handle.clone()));
+            }
+        }
+        if on_right {
+            if let Some(split_tab) = self.split_tab.and_then(|si| self.tabs.get(si)) {
+                return Some(AutoScrollTarget::Code(split_tab.state.clone()));
+            }
+        }
+        Some(AutoScrollTarget::Code(tab.state.clone()))
+    }
+
+    pub(crate) fn start_autoscroll(
+        &mut self,
+        pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.resolve_autoscroll_target(pos) else {
+            return;
+        };
+        if let AutoScrollTarget::Scroll(ref handle) = target {
+            let max = handle.max_offset();
+            if max.y <= px(1.0) && max.x <= px(1.0) {
+                return;
+            }
+        }
+
+        self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        let gen = self.autoscroll_gen;
+        self.autoscroll = Some(AutoScrollState {
+            anchor_pos: pos,
+            current_pos: pos,
+            started_at: std::time::Instant::now(),
+            is_dragging: false,
+            middle_down: true,
+            target,
+        });
+        cx.notify();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let mut last_tick = std::time::Instant::now();
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let now = std::time::Instant::now();
+                let dt = (now - last_tick).as_secs_f32().clamp(0.001, 0.05);
+                last_tick = now;
+
+                let alive = this.update_in(cx, |view, _, cx| {
+                    if view.autoscroll_gen != gen {
+                        return false;
+                    }
+                    if view.modal.is_some() {
+                        view.stop_autoscroll(cx);
+                        return false;
+                    }
+                    let Some(state) = view.autoscroll.as_ref() else {
+                        return false;
+                    };
+                    let dy_px = (state.current_pos.y - state.anchor_pos.y).as_f32();
+                    let dx_px = (state.current_pos.x - state.anchor_pos.x).as_f32();
+                    let deadzone = 12.0;
+
+                    let speed_from_delta = |raw: f32| -> f32 {
+                        let abs = raw.abs();
+                        if abs <= deadzone {
+                            0.0
+                        } else {
+                            let dist = abs - deadzone;
+                            let mag = (dist * 4.5 + dist * dist * 0.08).clamp(0.0, 9000.0);
+                            mag.copysign(raw)
+                        }
+                    };
+
+                    let step_y = speed_from_delta(dy_px) * dt;
+                    let step_x = speed_from_delta(dx_px) * dt;
+                    if step_y.abs() < 0.01 && step_x.abs() < 0.01 {
+                        return true;
+                    }
+
+                    match state.target.clone() {
+                        AutoScrollTarget::Code(editor) => {
+                            editor.update(cx, |ed, cx| {
+                                if step_x.abs() >= 0.01 {
+                                    let cur = ed.scroll_offset();
+                                    let next_x = (cur.x - px(step_x)).min(px(0.0));
+                                    let next_y = cur.y - px(step_y);
+                                    ed.set_scroll_offset(point(next_x, next_y), cx);
+                                } else {
+                                    ed.scroll_by_y_f64(-f64::from(step_y), cx);
+                                }
+                            });
+                        }
+                        AutoScrollTarget::Scroll(handle) => {
+                            let cur = handle.offset();
+                            let max = handle.max_offset();
+                            let max_x = max.x.max(px(0.0));
+                            let max_y = max.y.max(px(0.0));
+                            let next_x = (cur.x - px(step_x)).clamp(-max_x, px(0.0));
+                            let next_y = (cur.y - px(step_y)).clamp(-max_y, px(0.0));
+                            if (next_x - cur.x).abs() > px(0.01)
+                                || (next_y - cur.y).abs() > px(0.01)
+                            {
+                                handle.set_offset(point(next_x, next_y));
+                                cx.notify();
+                            }
+                        }
+                    }
+                    true
+                });
+
+                match alive {
+                    Ok(true) => {}
+                    _ => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn stop_autoscroll(&mut self, cx: &mut Context<Self>) {
+        if self.autoscroll.take().is_some() {
+            self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
+    fn render_pane_bounds_tracker(&self, is_left: bool) -> AnyElement {
+        let cell = if is_left {
+            self.pane_bounds.left.clone()
+        } else {
+            self.pane_bounds.right.clone()
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .child(canvas(
+                |_, _, _| (),
+                move |bounds, _, _, _| {
+                    cell.set(Some(bounds));
+                },
+            ))
+            .into_any_element()
+    }
+
+    /// Orta kod/önizleme alanında `Ctrl+MouseScroll` zoom ve orta fare tuşu otomatik kaydırma
+    /// olaylarını `DispatchPhase::Capture` aşamasında yakalayan görünmez katman + çapa göstergesi.
+    pub(crate) fn render_editor_pointer_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        let pane_bounds = self.pane_bounds.clone();
+        let ed_scroll = cx.entity().clone();
+        let ed_down = cx.entity().clone();
+        let ed_move = cx.entity().clone();
+        let ed_up = cx.entity().clone();
+        let ed_key = cx.entity().clone();
+
+        let anchor_ui: Option<AnyElement> = self.autoscroll.as_ref().map(|state| {
+            let origin = pane_bounds
+                .area
+                .get()
+                .map(|b| b.origin)
+                .unwrap_or(point(px(0.0), px(0.0)));
+            let local_x = (state.anchor_pos.x - origin.x).as_f32() - 15.0;
+            let local_y = (state.anchor_pos.y - origin.y).as_f32() - 15.0;
+            let dy = (state.current_pos.y - state.anchor_pos.y).as_f32();
+            let up_active = dy < -12.0;
+            let down_active = dy > 12.0;
+            let active_color = cx.theme().primary;
+            let muted_color = cx.theme().muted_foreground;
+            let badge_bg = cx.theme().popover.opacity(0.95);
+            let badge_border = cx.theme().primary.opacity(0.85);
+
+            div()
+                .absolute()
+                .inset_0()
+                .cursor(CursorStyle::ResizeUpDown)
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(local_x.max(4.0)))
+                        .top(px(local_y.max(4.0)))
+                        .w(px(30.0))
+                        .h(px(30.0))
+                        .rounded_full()
+                        .bg(badge_bg)
+                        .border_1()
+                        .border_color(badge_border)
+                        .shadow_md()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .text_size(px(7.0))
+                                .line_height(px(8.0))
+                                .text_color(if up_active { active_color } else { muted_color })
+                                .child("▲"),
+                        )
+                        .child(div().w(px(4.0)).h(px(4.0)).rounded_full().bg(active_color))
+                        .child(
+                            div()
+                                .text_size(px(7.0))
+                                .line_height(px(8.0))
+                                .text_color(if down_active {
+                                    active_color
+                                } else {
+                                    muted_color
+                                })
+                                .child("▼"),
+                        ),
+                )
+                .into_any_element()
+        });
+
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        pane_bounds.area.set(Some(bounds));
+
+                        let area_scroll = bounds;
+                        let e_scroll = ed_scroll.clone();
+                        window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture
+                                && event.modifiers.control
+                                && area_scroll.contains(&event.position)
+                            {
+                                let handled = e_scroll.update(cx, |view, cx| {
+                                    if view.modal.is_some() {
+                                        return false;
+                                    }
+                                    view.handle_center_ctrl_scroll(event, cx);
+                                    true
+                                });
+                                if handled {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                }
+                            }
+                        });
+
+                        let area_down = bounds;
+                        let e_down = ed_down.clone();
+                        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let should_stop = e_down.update(cx, |view, cx| {
+                                if view.autoscroll.is_some() {
+                                    view.stop_autoscroll(cx);
+                                    return true;
+                                }
+                                if event.button == MouseButton::Middle
+                                    && view.modal.is_none()
+                                    && area_down.contains(&event.position)
+                                {
+                                    view.start_autoscroll(event.position, window, cx);
+                                    return view.autoscroll.is_some();
+                                }
+                                false
+                            });
+                            if should_stop {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        });
+
+                        let e_move = ed_move.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            e_move.update(cx, |view, cx| {
+                                if let Some(state) = view.autoscroll.as_mut() {
+                                    let prev_dy = (state.current_pos.y - state.anchor_pos.y).abs();
+                                    state.current_pos = event.position;
+                                    let next_dy = (state.current_pos.y - state.anchor_pos.y).abs();
+                                    let dist_sq = {
+                                        let dx =
+                                            (state.current_pos.x - state.anchor_pos.x).as_f32();
+                                        let dy =
+                                            (state.current_pos.y - state.anchor_pos.y).as_f32();
+                                        dx * dx + dy * dy
+                                    };
+                                    if state.middle_down && dist_sq > 36.0 {
+                                        state.is_dragging = true;
+                                    }
+                                    if (prev_dy > px(12.0)) != (next_dy > px(12.0)) {
+                                        cx.notify();
+                                    }
+                                }
+                            });
+                        });
+
+                        let e_up = ed_up.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture
+                                || event.button != MouseButton::Middle
+                            {
+                                return;
+                            }
+                            e_up.update(cx, |view, cx| {
+                                let should_stop = view.autoscroll.as_ref().is_some_and(|s| {
+                                    s.is_dragging
+                                        || s.started_at.elapsed()
+                                            > std::time::Duration::from_millis(250)
+                                });
+                                if should_stop {
+                                    view.stop_autoscroll(cx);
+                                } else if let Some(s) = view.autoscroll.as_mut() {
+                                    s.middle_down = false;
+                                }
+                            });
+                        });
+
+                        let e_key = ed_key.clone();
+                        window.on_key_event(move |event: &KeyDownEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture && event.keystroke.key == "escape" {
+                                let stopped = e_key.update(cx, |view, cx| {
+                                    if view.autoscroll.is_some() {
+                                        view.stop_autoscroll(cx);
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                });
+                                if stopped {
+                                    cx.stop_propagation();
+                                }
+                            }
+                        });
+                    },
+                )
+                .size_full(),
+            )
+            .children(anchor_ui)
+            .into_any_element()
+    }
+
     fn render_editor_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(diff) = &self.active_diff {
             return self.render_in_editor_diff_view(diff, cx);
@@ -1460,17 +1945,38 @@ impl CodeEditorView {
         let is_binary_preview = tab.is_binary_preview();
         let supports_source_toggle = tab.preview_kind.is_some_and(|k| k.supports_source_toggle());
 
+        let is_split_preview = supports_source_toggle
+            && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Split;
+        let is_split_code = !is_binary_preview
+            && !(supports_source_toggle
+                && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Preview)
+            && !is_split_preview
+            && self.split_tab.is_some();
+        if !is_split_preview && !is_split_code {
+            self.pane_bounds.left.set(None);
+            self.pane_bounds.right.set(None);
+        }
+
         let editor_area: AnyElement = if is_binary_preview
             || (supports_source_toggle
                 && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Preview)
         {
             self.render_preview_pane(idx, tab, cx)
-        } else if supports_source_toggle
-            && preview_mode == crate::editor_preview_ui::EditorPreviewMode::Split
-        {
+        } else if is_split_preview {
             let border = cx.theme().border;
             let preview_pane = self.render_preview_pane(idx, tab, cx);
+            let left_pane = div()
+                .relative()
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(primary_editor)
+                .child(self.render_pane_bounds_tracker(true));
             let right_pane = div()
+                .relative()
                 .flex()
                 .flex_col()
                 .size_full()
@@ -1479,7 +1985,8 @@ impl CodeEditorView {
                 .overflow_hidden()
                 .border_l_1()
                 .border_color(border)
-                .child(preview_pane);
+                .child(preview_pane)
+                .child(self.render_pane_bounds_tracker(false));
 
             div()
                 .flex_1()
@@ -1492,7 +1999,7 @@ impl CodeEditorView {
                         .child(
                             resizable_panel()
                                 .size_range(px(220.)..px(2400.))
-                                .child(primary_editor),
+                                .child(left_pane),
                         )
                         .child(
                             resizable_panel()
@@ -1533,7 +2040,18 @@ impl CodeEditorView {
                             cx.notify();
                         })),
                 );
+            let left_pane = div()
+                .relative()
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(primary_editor)
+                .child(self.render_pane_bounds_tracker(true));
             let right_pane = div()
+                .relative()
                 .flex()
                 .flex_col()
                 .size_full()
@@ -1550,7 +2068,8 @@ impl CodeEditorView {
                             .text_size(px(self.font_size))
                             .h(relative(1.0)),
                     ),
-                );
+                )
+                .child(self.render_pane_bounds_tracker(false));
 
             div()
                 .flex_1()
@@ -1563,7 +2082,7 @@ impl CodeEditorView {
                         .child(
                             resizable_panel()
                                 .size_range(px(220.)..px(2400.))
-                                .child(primary_editor),
+                                .child(left_pane),
                         )
                         .child(
                             resizable_panel()
@@ -1589,7 +2108,18 @@ impl CodeEditorView {
             .child(tabs_bar)
             .child(breadcrumb_bar)
             .children(disk_banner)
-            .child(editor_area)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(editor_area)
+                    .child(self.render_editor_pointer_overlay(cx)),
+            )
             .into_any_element()
     }
 
@@ -3106,7 +3636,9 @@ impl Render for CodeEditorView {
                 this.run_launch_config(None, zez::LaunchAction::Build, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ClosePalette, _, cx| {
-                if this.modal.is_some() {
+                if this.autoscroll.is_some() {
+                    this.stop_autoscroll(cx);
+                } else if this.modal.is_some() {
                     this.modal = None;
                     cx.notify();
                 }
