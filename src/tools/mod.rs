@@ -24,6 +24,7 @@ pub mod network_roadmap;
 pub mod pipeline;
 pub mod plugins;
 pub mod plugins_extra;
+pub mod settings;
 pub mod vector;
 pub mod vector_roadmap;
 

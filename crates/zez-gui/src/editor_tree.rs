@@ -509,13 +509,16 @@ impl CodeEditorView {
                                                 )
                                             }),
                                     )
-                                    .on_click(move |_, window, cx| {
+                                    .on_click(move |ev: &ClickEvent, window, cx| {
                                         let p = path.clone();
+                                        let is_double = ev.click_count() >= 2;
                                         ed_click.update(cx, |this, cx| {
                                             if is_dir {
                                                 this.toggle_dir(p, cx);
-                                            } else {
+                                            } else if is_double {
                                                 this.open_file_in_tab(p, window, cx);
+                                            } else {
+                                                this.open_file_preview_in_tab(p, window, cx);
                                             }
                                         });
                                     }),

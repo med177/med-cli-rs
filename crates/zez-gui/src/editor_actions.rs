@@ -903,7 +903,16 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_file_in_tab_internal(path, true, window, cx);
+        self.open_file_in_tab_with_mode(path, true, false, window, cx);
+    }
+
+    pub(crate) fn open_file_preview_in_tab(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file_in_tab_with_mode(path, true, true, window, cx);
     }
 
     pub(crate) fn open_file_in_tab_internal(
@@ -913,7 +922,37 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_file_in_tab_with_mode(path, persist, false, window, cx);
+    }
+
+    fn insert_or_replace_tab(&mut self, tab: EditorTab, is_preview: bool) -> usize {
+        if is_preview {
+            if let Some(replace_idx) = self.tabs.iter().position(|t| t.is_preview && !t.dirty) {
+                let replaced = std::mem::replace(&mut self.tabs[replace_idx], tab);
+                if let Some(root) = self.root_dir.as_ref() {
+                    zez::notify_lsp_did_close(root, &replaced.path, replaced.language);
+                }
+                return replace_idx;
+            }
+        }
+        self.tabs.push(tab);
+        self.tabs.len() - 1
+    }
+
+    fn open_file_in_tab_with_mode(
+        &mut self,
+        path: PathBuf,
+        persist: bool,
+        is_preview: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(existing_idx) = self.tabs.iter().position(|t| t.path == path) {
+            if !is_preview {
+                if let Some(tab) = self.tabs.get_mut(existing_idx) {
+                    tab.is_preview = false;
+                }
+            }
             self.active_diff = None;
             self.active_tab = Some(existing_idx);
             self.status_msg = None;
@@ -955,7 +994,7 @@ impl CodeEditorView {
             let lang_id = if is_pdf { "pdf" } else { "image" };
             let load_path = path.clone();
 
-            self.tabs.push(EditorTab {
+            let new_tab = EditorTab {
                 path,
                 name,
                 language: lang_id,
@@ -963,6 +1002,7 @@ impl CodeEditorView {
                 line_ending: LineEnding::Lf,
                 size,
                 dirty: false,
+                is_preview,
                 edit_gen: 0,
                 last_disk_mtime,
                 disk_changed: false,
@@ -982,9 +1022,10 @@ impl CodeEditorView {
                 pdf_state: is_pdf.then(crate::editor_preview_ui::PdfTabState::default),
                 state,
                 _subscription: sub,
-            });
+            };
+            let tab_idx = self.insert_or_replace_tab(new_tab, is_preview);
             self.active_diff = None;
-            self.active_tab = Some(self.tabs.len() - 1);
+            self.active_tab = Some(tab_idx);
             self.status_msg = None;
             if is_pdf {
                 self.start_pdf_load(load_path, cx);
@@ -1062,6 +1103,10 @@ impl CodeEditorView {
                         }
                         if !tab.dirty {
                             tab.dirty = true;
+                            tab.is_preview = false;
+                            cx.notify();
+                        } else if tab.is_preview {
+                            tab.is_preview = false;
                             cx.notify();
                         }
                     }
@@ -1104,7 +1149,7 @@ impl CodeEditorView {
             },
         );
 
-        self.tabs.push(EditorTab {
+        let new_tab = EditorTab {
             path,
             name,
             language: lang_id,
@@ -1112,6 +1157,7 @@ impl CodeEditorView {
             line_ending,
             size,
             dirty: false,
+            is_preview,
             edit_gen: 0,
             last_disk_mtime,
             disk_changed: false,
@@ -1131,9 +1177,10 @@ impl CodeEditorView {
             pdf_state: None,
             state,
             _subscription: sub,
-        });
+        };
+        let tab_idx = self.insert_or_replace_tab(new_tab, is_preview);
         self.active_diff = None;
-        self.active_tab = Some(self.tabs.len() - 1);
+        self.active_tab = Some(tab_idx);
         self.status_msg = None;
         if persist {
             self.save_current_workspace();
@@ -1262,6 +1309,9 @@ impl CodeEditorView {
                     }
                     if name.eq_ignore_ascii_case("launch.json") {
                         view.reload_launch_configs();
+                    }
+                    if path == zez::zez_settings_path() || path == zez::zez_keybindings_path() {
+                        view.reload_user_preferences(window, cx);
                     }
                     view.status_msg = Some((
                         false,
@@ -1812,7 +1862,8 @@ impl CodeEditorView {
             | EditorModal::ConfirmActionsSettingDelete { .. }
             | EditorModal::ToolResult { .. }
             | EditorModal::AskProject
-            | EditorModal::LaunchConfigs => {}
+            | EditorModal::LaunchConfigs
+            | EditorModal::Preferences => {}
         }
         cx.notify();
     }

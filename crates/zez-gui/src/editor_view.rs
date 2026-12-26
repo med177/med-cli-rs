@@ -92,6 +92,8 @@ pub(crate) struct EditorTab {
     pub(crate) line_ending: LineEnding,
     pub(crate) size: u64,
     pub(crate) dirty: bool,
+    /// VS Code tarzı tek tık önizleme sekmesi mi (çift tık veya düzenleme ile kalıcı olur).
+    pub(crate) is_preview: bool,
     pub(crate) edit_gen: u64,
     pub(crate) last_disk_mtime: Option<std::time::SystemTime>,
     pub(crate) disk_changed: bool,
@@ -175,6 +177,7 @@ pub(crate) enum EditorModal {
     AskProject,
     EncodingAndEol,
     LaunchConfigs,
+    Preferences,
 }
 
 /// Ağaç satırı için önbelleklenmiş düzleştirilmiş görünüm modeli.
@@ -350,6 +353,18 @@ pub(crate) struct CodeEditorView {
     pub(crate) autoscroll: Option<AutoScrollState>,
     pub(crate) autoscroll_gen: u64,
     pub(crate) diff_scroll_handle: ScrollHandle,
+
+    // VS Code tarzı Ayarlar / Tercihler (`settings.json` & `keybindings.json`) durumu
+    pub(crate) focus_handle: FocusHandle,
+    pub(crate) user_settings: zez::UserSettings,
+    pub(crate) keybindings: BTreeMap<String, String>,
+    pub(crate) pref_tab: crate::editor_settings_ui::PreferencesTab,
+    pub(crate) pref_search_input: Entity<InputState>,
+    pub(crate) pref_settings_json: Entity<TextareaState>,
+    pub(crate) pref_keybinds_json: Entity<TextareaState>,
+    pub(crate) pref_error: Option<String>,
+    pub(crate) recording_keybind_cmd: Option<String>,
+    pub(crate) _pref_search_sub: Subscription,
 }
 
 impl EventEmitter<EditorShellEvent> for CodeEditorView {}
@@ -429,6 +444,24 @@ impl CodeEditorView {
             TextareaState::new(window, cx).placeholder(crate::locales::tr(
                 "type_a_command_below_and_press_enter_to_run_it",
             ))
+        });
+
+        let user_settings = zez::load_user_settings();
+        let keybindings = zez::resolve_keybindings(&zez::load_user_keybindings());
+        let focus_handle = cx.focus_handle();
+        let pref_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(if lang == Lang::En {
+                "Search commands or shortcuts…"
+            } else {
+                "Komut veya kısayol ara…"
+            })
+        });
+        let pref_settings_json = cx.new(|cx| TextareaState::new(window, cx));
+        let pref_keybinds_json = cx.new(|cx| TextareaState::new(window, cx));
+        let pref_search_sub = cx.subscribe(&pref_search_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
         });
 
         let filter_sub = cx.subscribe(&tree_filter, |this, state, event: &InputEvent, cx| {
@@ -661,6 +694,16 @@ impl CodeEditorView {
             autoscroll: None,
             autoscroll_gen: 0,
             diff_scroll_handle: ScrollHandle::new(),
+            focus_handle,
+            user_settings,
+            keybindings,
+            pref_tab: crate::editor_settings_ui::PreferencesTab::Settings,
+            pref_search_input,
+            pref_settings_json,
+            pref_keybinds_json,
+            pref_error: None,
+            recording_keybind_cmd: None,
+            _pref_search_sub: pref_search_sub,
         };
 
         if let Some(dir) = initial_dir {
@@ -1003,12 +1046,14 @@ impl CodeEditorView {
                         })
                     })
                     .when(self.root_dir.is_some(), |el| {
+                        let search_shortcut = self.shortcut_display("editor.globalSearch");
+                        let quick_open_shortcut = self.shortcut_display("editor.quickOpen");
                         el.child(
                             Button::new("ed-global-search-btn")
                                 .cursor_pointer()
                                 .outline()
                                 .small()
-                                .label("Ctrl+Shift+F")
+                                .label(search_shortcut)
                                 .tooltip(crate::locales::tr("ed_tip_global_search"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_global_search_panel(window, cx);
@@ -1020,7 +1065,7 @@ impl CodeEditorView {
                                 .outline()
                                 .small()
                                 .icon(IconName::Search)
-                                .label("Ctrl+P")
+                                .label(quick_open_shortcut)
                                 .tooltip(crate::locales::tr("ed_tip_quick_open"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_quick_open_modal(window, cx);
@@ -1169,6 +1214,7 @@ impl CodeEditorView {
                     .id("ed-tabs-scroll")
                     .children(self.tabs.iter().enumerate().map(|(idx, tab)| {
                         let is_active = self.active_diff.is_none() && self.active_tab == Some(idx);
+                        let is_preview = tab.is_preview;
                         let title = if tab.dirty {
                             format!("● {}", tab.name)
                         } else {
@@ -1215,6 +1261,9 @@ impl CodeEditorView {
                                     PopupMenuItem::new(crate::locales::tr("split_right")).on_click(
                                         move |_, _, cx| {
                                             ed_s.update(cx, |e, cx| {
+                                                if let Some(t) = e.tabs.get_mut(idx) {
+                                                    t.is_preview = false;
+                                                }
                                                 e.split_tab = Some(idx);
                                                 cx.notify();
                                             });
@@ -1280,12 +1329,25 @@ impl CodeEditorView {
                                     .cursor_pointer()
                                     .ghost()
                                     .small()
-                                    .label(title)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .child(div().when(is_preview, |el| el.italic()).child(title))
+                                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                                        let mut pinned = false;
+                                        if ev.click_count() >= 2 {
+                                            if let Some(tab) = this.tabs.get_mut(idx) {
+                                                if tab.is_preview {
+                                                    tab.is_preview = false;
+                                                    pinned = true;
+                                                }
+                                            }
+                                        }
+                                        let was_active = this.active_diff.is_none()
+                                            && this.active_tab == Some(idx);
                                         this.active_diff = None;
                                         this.active_tab = Some(idx);
-                                        this.save_current_workspace();
-                                        this.emit_config_changed(cx);
+                                        if pinned || !was_active {
+                                            this.save_current_workspace();
+                                            this.emit_config_changed(cx);
+                                        }
                                         cx.notify();
                                     })),
                             )
@@ -3492,6 +3554,7 @@ impl CodeEditorView {
                     .into_any_element()
             }
             EditorModal::LaunchConfigs => self.render_launch_modal_body(cx),
+            EditorModal::Preferences => self.render_preferences_modal(cx),
             EditorModal::GitBranchPicker => self.render_git_branch_picker_modal(cx),
             EditorModal::GitCreateBranch { start_point } => {
                 self.render_git_create_branch_modal(start_point.clone(), cx)
@@ -3606,8 +3669,10 @@ impl CodeEditorView {
         };
 
         let is_actions_log = matches!(modal, EditorModal::ActionsLog { .. });
+        let is_preferences = matches!(modal, EditorModal::Preferences);
         let modal_width = match modal {
             EditorModal::ActionsLog { .. } => px(1080.),
+            EditorModal::Preferences => px(860.),
             EditorModal::TriggerWorkflow { .. } => px(520.),
             EditorModal::ActionsSettingEdit { .. } => px(460.),
             EditorModal::ConfirmActionsSettingDelete { .. } => px(420.),
@@ -3631,6 +3696,7 @@ impl CodeEditorView {
                         .w(modal_width)
                         .max_w(relative(0.94))
                         .when(is_actions_log, |d| d.h(px(640.)).max_h(relative(0.86)))
+                        .when(is_preferences, |d| d.h(px(620.)).max_h(relative(0.88)))
                         .overflow_hidden()
                         .p_4()
                         .rounded_lg()
@@ -3711,6 +3777,27 @@ impl Render for CodeEditorView {
                 editor_body
             });
         let ed_tree_resize = cx.entity().clone();
+        let ed_key_capture = cx.entity().clone();
+        let key_capture_layer = canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let ed = ed_key_capture.clone();
+                window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let handled = ed.update(cx, |view, cx| {
+                        view.try_handle_global_keystroke(event, window, cx)
+                    });
+                    if handled {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
 
         div()
             .relative()
@@ -3719,6 +3806,7 @@ impl Render for CodeEditorView {
             .size_full()
             .bg(bg)
             .text_color(fg)
+            .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &SaveEditorFile, window, cx| {
                 this.save_active_tab(window, cx);
             }))
@@ -3875,6 +3963,7 @@ impl Render for CodeEditorView {
                     ),
             )
             .child(self.render_status_bar(cx))
+            .child(key_capture_layer)
             .children(modal_overlay)
     }
 }

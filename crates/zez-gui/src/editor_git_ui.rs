@@ -714,6 +714,28 @@ impl CodeEditorView {
                     cx.notify();
                 })),
             ))
+            .child(div().flex_1())
+            .child(activity_item(
+                "ed-act-settings",
+                IconName::Braces,
+                if self.lang == Lang::En {
+                    "Settings / Preferences (Ctrl+,)"
+                } else {
+                    "Ayarlar / Tercihler (Ctrl+,)"
+                },
+                matches!(
+                    self.modal,
+                    Some(crate::editor_view::EditorModal::Preferences)
+                ),
+                None,
+                Box::new(cx.listener(|this, _, window, cx| {
+                    this.open_settings_modal(
+                        crate::editor_settings_ui::PreferencesTab::Settings,
+                        window,
+                        cx,
+                    );
+                })),
+            ))
     }
 
     fn render_git_change_row(

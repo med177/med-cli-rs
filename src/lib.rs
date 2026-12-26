@@ -151,6 +151,16 @@ pub use tools::plugins_extra::{
     install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest, wasm_module_cache_len,
     ManifestValidationReport, WasmRunResult, DEFAULT_WASM_MODULE_CACHE_CAPACITY, KNOWN_PERMISSIONS,
 };
+pub use tools::settings::{
+    all_commands, default_keybindings_map, diff_keybindings_from_defaults,
+    find_keybinding_conflicts, format_keybindings_json, format_keystroke_display,
+    format_user_settings_json, load_user_keybindings, load_user_keybindings_from,
+    load_user_settings, load_user_settings_from, matches_keystroke, normalize_keystroke_string,
+    parse_keybindings_json, parse_keystroke, parse_user_settings_json, resolve_keybindings,
+    save_user_keybindings, save_user_keybindings_to, save_user_settings, save_user_settings_to,
+    zez_keybindings_path, zez_settings_path, CommandDescriptor, KeybindingEntry, ParsedKeystroke,
+    UserSettings,
+};
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
     cosine_similarity, deterministic_uuid_from_seed, embed_texts, estimate_chunk_stats,

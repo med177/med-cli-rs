@@ -43,3 +43,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-26-editor-file-previews.md](plans/2026-12-26-editor-file-previews.md) — `[tamamlandı]` Kod editörü dosya önizleme (Markdown, HTML, SVG, Görsel, PDF) ve üst sağ önizleme kontrolleri.
 - [plans/2026-12-26-editor-zoom-and-autoscroll.md](plans/2026-12-26-editor-zoom-and-autoscroll.md) — `[tamamlandı]` Kod editörü orta alanda `Ctrl+MouseScroll` zoom (kod + tüm önizlemeler) ve orta tuş otomatik kaydırma kilidi.
 - [plans/2026-12-26-performance-optimization.md](plans/2026-12-26-performance-optimization.md) — `[tamamlandı]` Uygulama geneli performans iyileştirme yol haritası (Faz 1–5 tamamlandı).
+- [plans/2026-12-26-vscode-settings-and-keybindings.md](plans/2026-12-26-vscode-settings-and-keybindings.md) — `[tamamlandı]` VS Code tarzı `settings.json`, `keybindings.json`, Preferences UI ve güvenilir kısayol yönlendiricisi.
