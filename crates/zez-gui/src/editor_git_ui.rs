@@ -1929,4 +1929,670 @@ impl CodeEditorView {
             )
             .into_any_element()
     }
+
+    // ------------------------------------------------------------------
+    // VS Code tarzı Alt Durum Çubuğu Dal / Etiket Seçici (Branch Picker)
+    // ------------------------------------------------------------------
+
+    /// Dal/etiket seçici modalını açar ve referans listesini arka planda günceller.
+    pub(crate) fn open_git_branch_picker_modal(
+        &mut self,
+        pick_base: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        self.git_branch_pick_base = pick_base;
+        self.git_branch_selected = 0;
+        self.git_refs_loading = true;
+        self.modal_input.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.set_placeholder(
+                if pick_base {
+                    "Yeni dalın oluşturulacağı dal veya etiketi seçin..."
+                } else {
+                    "Geçmek istediğiniz dal veya etiketi arayın..."
+                },
+                window,
+                cx,
+            );
+            s.focus(window, cx);
+        });
+        self.modal = Some(crate::editor_view::EditorModal::GitBranchPicker);
+        cx.notify();
+
+        let current_branch = self
+            .git_status
+            .as_ref()
+            .map(|s| s.branch.clone())
+            .or_else(|| self.git_branch.clone())
+            .unwrap_or_default();
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::list_editor_git_refs(&root, &current_branch) });
+        cx.spawn_in(window, async move |this, cx| {
+            let refs = task.await;
+            let _ = this.update_in(cx, |view, _, cx| {
+                view.git_refs = refs;
+                view.git_refs_loading = false;
+                if view.git_branch_selected >= view.filtered_git_refs(cx).len() {
+                    view.git_branch_selected = 0;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_git_create_branch_modal(
+        &mut self,
+        start_point: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.modal_input.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.set_placeholder("Yeni dal adı (ör. feat/yeni-ozellik)", window, cx);
+            s.focus(window, cx);
+        });
+        self.modal = Some(crate::editor_view::EditorModal::GitCreateBranch { start_point });
+        cx.notify();
+    }
+
+    pub(crate) fn open_git_checkout_detached_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.modal_input.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.set_placeholder("Commit hash, etiket veya ref (ör. HEAD~1)", window, cx);
+            s.focus(window, cx);
+        });
+        self.modal = Some(crate::editor_view::EditorModal::GitCheckoutDetached);
+        cx.notify();
+    }
+
+    pub(crate) fn filtered_git_refs(&self, cx: &Context<Self>) -> Vec<zez::GitRefItem> {
+        let q = self.modal_input.read(cx).value().trim().to_lowercase();
+        if q.is_empty() {
+            return self.git_refs.clone();
+        }
+        self.git_refs
+            .iter()
+            .filter(|r| {
+                r.name.to_lowercase().contains(&q)
+                    || r.subject.to_lowercase().contains(&q)
+                    || r.short_hash.to_lowercase().contains(&q)
+                    || r.author.to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn run_git_branch_checkout(
+        &mut self,
+        item: zez::GitRefItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.git_branch_pick_base {
+            self.open_git_create_branch_modal(Some(item.name), window, cx);
+            return;
+        }
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        if self.git_busy {
+            return;
+        }
+        self.modal = None;
+        self.git_busy = true;
+        self.status_msg = Some((false, format!("Geçiliyor: {}...", item.name).into()));
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async move {
+            match item.kind {
+                zez::GitRefKind::RemoteBranch => zez::git_checkout_remote(&root, &item.name),
+                zez::GitRefKind::LocalBranch | zez::GitRefKind::Tag => {
+                    zez::git_checkout(&root, &item.name)
+                }
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(msg) => {
+                        view.status_msg = Some((false, msg.into()));
+                        view.git_diff_cache.clear();
+                        view.refresh_git_status_async(cx);
+                        view.check_external_file_changes(window.is_window_active(), window, cx);
+                        view.refresh_tree(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_git_create_branch(
+        &mut self,
+        name: String,
+        start_point: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            self.status_msg = Some((true, "Yeni dal adı boş olamaz.".into()));
+            cx.notify();
+            return;
+        }
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        self.status_msg = Some((false, format!("Dal oluşturuluyor: {}...", trimmed).into()));
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::git_create_branch(&root, &trimmed, start_point.as_deref()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(msg) => {
+                        view.status_msg = Some((false, msg.into()));
+                        view.git_diff_cache.clear();
+                        view.refresh_git_status_async(cx);
+                        view.check_external_file_changes(window.is_window_active(), window, cx);
+                        view.refresh_tree(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_git_checkout_detached(
+        &mut self,
+        target: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.root_dir.clone() else {
+            return;
+        };
+        let trimmed = target.trim().to_string();
+        if trimmed.is_empty() {
+            self.status_msg = Some((true, "Hedef ref veya commit boş olamaz.".into()));
+            cx.notify();
+            return;
+        }
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        self.status_msg = Some((false, format!("Detached checkout: {}...", trimmed).into()));
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::git_checkout_detached(&root, &trimmed) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.git_busy = false;
+                match res {
+                    Ok(msg) => {
+                        view.status_msg = Some((false, msg.into()));
+                        view.git_diff_cache.clear();
+                        view.refresh_git_status_async(cx);
+                        view.check_external_file_changes(window.is_window_active(), window, cx);
+                        view.refresh_tree(cx);
+                    }
+                    Err(err) => {
+                        view.status_msg = Some((true, err.to_string().into()));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn submit_git_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items = self.filtered_git_refs(cx);
+        if let Some(item) = items
+            .get(self.git_branch_selected)
+            .or_else(|| items.first())
+            .cloned()
+        {
+            self.run_git_branch_checkout(item, window, cx);
+        } else {
+            let typed = self.modal_input.read(cx).value().trim().to_string();
+            if !typed.is_empty() && !self.git_branch_pick_base {
+                self.run_git_create_branch(typed, None, window, cx);
+            }
+        }
+    }
+
+    pub(crate) fn render_git_branch_picker_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let primary = cx.theme().primary;
+        let active_bg = cx.theme().list_active;
+        let filtered = self.filtered_git_refs(cx);
+        let total_items = filtered.len();
+
+        let actions_section: Option<AnyElement> = if self.git_branch_pick_base {
+            None
+        } else {
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .pb_1p5()
+                    .border_b_1()
+                    .border_color(border)
+                    .child(
+                        Button::new("ed-git-bp-new")
+                            .cursor_pointer()
+                            .ghost()
+                            .w_full()
+                            .h_auto()
+                            .justify_start()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .child(
+                                        Icon::new(IconName::Plus).size(px(13.)).text_color(primary),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child("Yeni dal oluştur..."),
+                                    ),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_git_create_branch_modal(None, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("ed-git-bp-new-from")
+                            .cursor_pointer()
+                            .ghost()
+                            .w_full()
+                            .h_auto()
+                            .justify_start()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .child(
+                                        Icon::new(IconName::Plus).size(px(13.)).text_color(muted),
+                                    )
+                                    .child(div().text_xs().child("Şuradan yeni dal oluştur...")),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_git_branch_picker_modal(true, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("ed-git-bp-detached")
+                            .cursor_pointer()
+                            .ghost()
+                            .w_full()
+                            .h_auto()
+                            .justify_start()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .child(
+                                        Icon::new(IconName::ArrowUpDown)
+                                            .size(px(13.))
+                                            .text_color(muted),
+                                    )
+                                    .child(div().text_xs().child("Detached checkout...")),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_git_checkout_detached_modal(window, cx);
+                            })),
+                    )
+                    .into_any_element(),
+            )
+        };
+
+        let list_items: Vec<AnyElement> = if self.git_refs_loading && filtered.is_empty() {
+            vec![div()
+                .p_3()
+                .text_xs()
+                .text_color(muted)
+                .child("Dallar yükleniyor...")
+                .into_any_element()]
+        } else if filtered.is_empty() {
+            vec![div()
+                .p_3()
+                .text_xs()
+                .text_color(muted)
+                .child("Eşleşen dal veya etiket bulunamadı.")
+                .into_any_element()]
+        } else {
+            filtered
+                .into_iter()
+                .enumerate()
+                .map(|(i, item)| {
+                    let is_sel = i == self.git_branch_selected;
+                    let (icon_name, group_label) = match item.kind {
+                        zez::GitRefKind::LocalBranch => (IconName::GitBranch, "dallar"),
+                        zez::GitRefKind::RemoteBranch => (IconName::Globe, "uzak dallar"),
+                        zez::GitRefKind::Tag => (IconName::Link, "etiketler"),
+                    };
+                    let mut meta_parts = Vec::new();
+                    if !item.author.is_empty() {
+                        meta_parts.push(item.author.clone());
+                    }
+                    if !item.short_hash.is_empty() {
+                        meta_parts.push(item.short_hash.clone());
+                    }
+                    if !item.subject.is_empty() {
+                        meta_parts.push(item.subject.clone());
+                    }
+                    let meta_line = meta_parts.join(" • ");
+                    let name_label = item.name.clone();
+                    let rel_time = item.rel_time.clone();
+                    let is_current = item.is_current;
+                    let item_click = item;
+
+                    Button::new(SharedString::from(format!("ed-git-bp-item-{}", i)))
+                        .cursor_pointer()
+                        .ghost()
+                        .w_full()
+                        .h_auto()
+                        .justify_start()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .w_full()
+                                .px_2()
+                                .py_1p5()
+                                .rounded_sm()
+                                .when(is_sel, |d| d.bg(active_bg))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .min_w_0()
+                                                .child(
+                                                    Icon::new(icon_name)
+                                                        .size(px(13.))
+                                                        .flex_none()
+                                                        .text_color(if is_current {
+                                                            primary
+                                                        } else {
+                                                            muted
+                                                        }),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .truncate()
+                                                        .child(name_label),
+                                                )
+                                                .when(is_current, |d| {
+                                                    d.child(
+                                                        Icon::new(IconName::Check)
+                                                            .size(px(11.))
+                                                            .flex_none()
+                                                            .text_color(primary),
+                                                    )
+                                                })
+                                                .when(!rel_time.is_empty(), |d| {
+                                                    d.child(
+                                                        div()
+                                                            .text_size(px(11.))
+                                                            .text_color(muted)
+                                                            .flex_none()
+                                                            .child(rel_time),
+                                                    )
+                                                }),
+                                        )
+                                        .when(!meta_line.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .pl_5()
+                                                    .text_size(px(11.))
+                                                    .text_color(muted)
+                                                    .truncate()
+                                                    .child(meta_line),
+                                            )
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(10.))
+                                        .text_color(muted)
+                                        .child(group_label),
+                                ),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.run_git_branch_checkout(item_click.clone(), window, cx);
+                        }))
+                        .into_any_element()
+                })
+                .collect()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
+                match ev.keystroke.key.as_str() {
+                    "down" if total_items > 0 => {
+                        this.git_branch_selected = (this.git_branch_selected + 1) % total_items;
+                        cx.notify();
+                    }
+                    "up" if total_items > 0 => {
+                        this.git_branch_selected = this
+                            .git_branch_selected
+                            .checked_sub(1)
+                            .unwrap_or(total_items - 1);
+                        cx.notify();
+                    }
+                    _ => {}
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_sm().font_weight(FontWeight::BOLD).child(
+                        if self.git_branch_pick_base {
+                            "Başlangıç dalı / etiketi seçin"
+                        } else {
+                            "Dal veya etiket seçin"
+                        },
+                    ))
+                    .child(
+                        Button::new("ed-git-bp-close")
+                            .cursor_pointer()
+                            .ghost()
+                            .xsmall()
+                            .label("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.modal = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(Input::new(&self.modal_input).small())
+            .children(actions_section)
+            .child(
+                div()
+                    .max_h(px(340.))
+                    .overflow_y_scrollbar()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .children(list_items),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_git_create_branch_modal(
+        &self,
+        start_point: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let subtitle = match &start_point {
+            Some(sp) => format!(
+                "'{}' üzerinden yeni bir yerel dal oluşturulup geçilecek.",
+                sp
+            ),
+            None => "Mevcut HEAD üzerinden yeni bir yerel dal oluşturulup geçilecek.".to_string(),
+        };
+        let sp_confirm = start_point;
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::BOLD)
+                    .child("Yeni dal oluştur"),
+            )
+            .child(div().text_xs().text_color(muted).child(subtitle))
+            .child(Input::new(&self.modal_input).small())
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("ed-git-cb-cancel")
+                            .cursor_pointer()
+                            .outline()
+                            .small()
+                            .label(crate::locales::tr("cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.modal = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("ed-git-cb-ok")
+                            .cursor_pointer()
+                            .primary()
+                            .small()
+                            .label("Oluştur")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let name = this.modal_input.read(cx).value().to_string();
+                                this.modal = None;
+                                this.run_git_create_branch(name, sp_confirm.clone(), window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_git_checkout_detached_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::BOLD)
+                    .child("Detached checkout"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("Geçmek istediğiniz commit hash, etiket veya ref adını girin."),
+            )
+            .child(Input::new(&self.modal_input).small())
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("ed-git-dt-cancel")
+                            .cursor_pointer()
+                            .outline()
+                            .small()
+                            .label(crate::locales::tr("cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.modal = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("ed-git-dt-ok")
+                            .cursor_pointer()
+                            .primary()
+                            .small()
+                            .label("Geç")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let target = this.modal_input.read(cx).value().to_string();
+                                this.modal = None;
+                                this.run_git_checkout_detached(target, window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
 }

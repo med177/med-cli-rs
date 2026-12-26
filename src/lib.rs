@@ -3,9 +3,9 @@ pub mod tools;
 pub use tools::{resolve_absolute_path, resolve_text_or_file};
 
 pub use tools::config::{
-    gui_config_path, load_gui_config, load_gui_config_from, save_gui_config, save_gui_config_to,
-    GuiConfig, SavedEditorWorkspace, SavedHistoryEntry, SavedPreset, SavedVectorSettings,
-    SavedWindowBounds,
+    dedup_recent_dirs, gui_config_path, load_gui_config, load_gui_config_from, save_gui_config,
+    save_gui_config_to, GuiConfig, SavedEditorWorkspace, SavedHistoryEntry, SavedPreset,
+    SavedVectorSettings, SavedWindowBounds,
 };
 pub use tools::devtools::{
     base64_decode, base64_encode, base64url_decode, format_unix_utc, run_encode, run_gen_password,
@@ -45,10 +45,12 @@ pub use tools::editor::{
 };
 pub use tools::editor_git::{
     build_side_by_side_diff, detect_editor_git_status, fetch_editor_git_log, get_editor_git_diff,
-    get_editor_git_diff_scoped, git_commit, git_discard_file, git_pull, git_push, git_smart_commit,
-    git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file, parse_git_log,
-    parse_git_porcelain, parse_unified_diff, DiffLineKind, GitCommitSummary, GitFileChange,
-    GitRepoStatus, ParsedDiffLine, SideBySideCell, SideBySideDiffRow,
+    get_editor_git_diff_scoped, git_checkout, git_checkout_detached, git_checkout_remote,
+    git_commit, git_create_branch, git_discard_file, git_pull, git_push, git_smart_commit,
+    git_stage_all, git_stage_file, git_sync, git_unstage_all, git_unstage_file,
+    list_editor_git_refs, parse_git_log, parse_git_porcelain, parse_git_refs, parse_unified_diff,
+    DiffLineKind, GitCommitSummary, GitFileChange, GitRefItem, GitRefKind, GitRepoStatus,
+    ParsedDiffLine, SideBySideCell, SideBySideDiffRow,
 };
 pub use tools::editor_github::{
     build_workflow_dispatch_args, cancel_github_workflow_run, create_github_environment,

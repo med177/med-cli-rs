@@ -114,6 +114,7 @@ impl CodeEditorView {
         self.refresh_search_results();
         self.invalidate_tree_rows();
         self.recent_dirs.insert(0, dir_str);
+        zez::dedup_recent_dirs(&mut self.recent_dirs);
         self.recent_dirs.truncate(MAX_RECENT_DIRS);
 
         let status_text = if closed_dirty_count > 0 {
@@ -1768,6 +1769,15 @@ impl CodeEditorView {
                     let p = entry.path.clone();
                     self.open_file_in_tab(p, window, cx);
                 }
+            }
+            EditorModal::GitBranchPicker => {
+                self.submit_git_branch_picker(window, cx);
+            }
+            EditorModal::GitCreateBranch { start_point } => {
+                self.run_git_create_branch(input_val, start_point, window, cx);
+            }
+            EditorModal::GitCheckoutDetached => {
+                self.run_git_checkout_detached(input_val, window, cx);
             }
             EditorModal::ConfirmDelete { target, name, .. } => match delete_editor_entry(&target) {
                 Ok(()) => {

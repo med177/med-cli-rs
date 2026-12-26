@@ -520,8 +520,9 @@ pub fn git_push(root: &Path) -> Result<String> {
     })
 }
 
-/// Uzak depo ile senkronize eder (`git pull --rebase` ardından gerekirse `git push`;
-/// upstream yoksa yeni dalı `git push -u` ile yayınlar).
+/// Uzak depo ile VS Code tarzında senkronize eder: önce `git fetch` ile uzak depoyu kontrol eder,
+/// yalnızca gerektiğinde `pull --rebase --autostash` ve/veya `push` çalıştırır.
+/// İzlenen çalışma ağacı değişiklikleri varken bile yalnızca uzak depo kontrolü / push yapılacaksa hata vermez.
 pub fn git_sync(root: &Path) -> Result<String> {
     let status = detect_editor_git_status(root);
     if let Some(st) = status.as_ref() {
@@ -545,14 +546,29 @@ pub fn git_sync(root: &Path) -> Result<String> {
                 remote, st.branch
             ));
         }
-        if st.has_tracked_changes() {
-            bail!("Eşitlemek için önce izlenen dosyaları commit veya geri alın.");
-        }
+    }
+
+    // Önce uzak depoyu kontrol et (fetch)
+    let _ = run_git_checked(root, &["fetch"], "Uzak depo kontrolü (fetch) başarısız")?;
+
+    let post_fetch = detect_editor_git_status(root);
+    let (behind, ahead) = post_fetch
+        .as_ref()
+        .map(|s| (s.behind, s.ahead))
+        .unwrap_or((0, 0));
+
+    if behind == 0 && ahead == 0 {
+        return Ok("Güncel (uzak dal ile senkron).".to_string());
+    }
+
+    if behind == 0 && ahead > 0 {
+        let _ = run_git_checked(root, &["push"], "Sync (push) başarısız")?;
+        return Ok("Senkronizasyon tamamlandı (push).".to_string());
     }
 
     let pull_out = run_git_checked(
         root,
-        &["pull", "--rebase"],
+        &["pull", "--rebase", "--autostash"],
         "Sync (pull --rebase) başarısız",
     )?;
     let needs_push = detect_editor_git_status(root).is_some_and(|st| st.ahead > 0);
@@ -908,6 +924,187 @@ pub fn parse_git_log(output: &str) -> Vec<GitCommitSummary> {
         .collect()
 }
 
+/// Git dal/etiket türü.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitRefKind {
+    LocalBranch,
+    RemoteBranch,
+    Tag,
+}
+
+/// Dal/etiket seçici için tekil referans özeti.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRefItem {
+    pub name: String,
+    pub kind: GitRefKind,
+    pub short_hash: String,
+    pub author: String,
+    pub rel_time: String,
+    pub subject: String,
+    pub is_current: bool,
+}
+
+/// `git for-each-ref` çıktısını ayrıştırır.
+pub fn parse_git_refs(output: &str, current_branch: &str) -> Vec<GitRefItem> {
+    let mut locals = Vec::new();
+    let mut remotes = Vec::new();
+    let mut tags = Vec::new();
+
+    for line in output.lines() {
+        let mut parts = line.split('\x1f');
+        let full_ref = parts.next().unwrap_or("").trim();
+        let short_name = parts.next().unwrap_or("").trim();
+        if full_ref.is_empty() || short_name.is_empty() {
+            continue;
+        }
+        // `refs/remotes/origin/HEAD` gibi sembolik işaretçileri atla.
+        if full_ref.starts_with("refs/remotes/") && short_name.ends_with("/HEAD") {
+            continue;
+        }
+        let kind = if full_ref.starts_with("refs/heads/") {
+            GitRefKind::LocalBranch
+        } else if full_ref.starts_with("refs/remotes/") {
+            GitRefKind::RemoteBranch
+        } else if full_ref.starts_with("refs/tags/") {
+            GitRefKind::Tag
+        } else {
+            continue;
+        };
+        let short_hash = parts.next().unwrap_or("").trim().to_string();
+        let author = parts.next().unwrap_or("").trim().to_string();
+        let rel_time = parts.next().unwrap_or("").trim().to_string();
+        let subject = parts.next().unwrap_or("").trim().to_string();
+        let is_current = kind == GitRefKind::LocalBranch && short_name == current_branch;
+
+        let item = GitRefItem {
+            name: short_name.to_string(),
+            kind,
+            short_hash,
+            author,
+            rel_time,
+            subject,
+            is_current,
+        };
+        match kind {
+            GitRefKind::LocalBranch => locals.push(item),
+            GitRefKind::RemoteBranch => remotes.push(item),
+            GitRefKind::Tag => tags.push(item),
+        }
+    }
+
+    locals.extend(remotes);
+    locals.extend(tags);
+    locals
+}
+
+/// Depodaki yerel dalları, uzak dalları ve etiketleri son commit bilgisiyle listeler.
+pub fn list_editor_git_refs(root: &Path, current_branch: &str) -> Vec<GitRefItem> {
+    if !root.is_dir() {
+        return Vec::new();
+    }
+    let Ok(out) = git_command(root)
+        .args([
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)%x1f%(refname:short)%x1f%(objectname:short)%x1f%(authorname)%x1f%(committerdate:relative)%x1f%(contents:subject)",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_git_refs(&String::from_utf8_lossy(&out.stdout), current_branch)
+}
+
+/// Verilen dal, etiket veya commit'e geçer (`git checkout`).
+pub fn git_checkout(root: &Path, target: &str) -> Result<String> {
+    let target = target.trim();
+    if target.is_empty() {
+        bail!("Geçiş yapılacak dal veya etiket adı boş olamaz.");
+    }
+    let out = git_command(root).args(["checkout", target]).output()?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let msg = if err.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            err
+        };
+        bail!("Dal geçişi başarısız: {}", msg);
+    }
+    Ok(format!("Geçildi: {}", target))
+}
+
+/// Uzak dala geçer; yerel dal yoksa `--track` ile oluşturup izler.
+pub fn git_checkout_remote(root: &Path, remote_ref: &str) -> Result<String> {
+    let remote_ref = remote_ref.trim();
+    if remote_ref.is_empty() {
+        bail!("Uzak dal adı boş olamaz.");
+    }
+    let local_name = remote_ref
+        .split_once('/')
+        .map(|(_, rest)| rest)
+        .unwrap_or(remote_ref);
+    let local_ref = format!("refs/heads/{}", local_name);
+    let exists = git_command(root)
+        .args(["show-ref", "--verify", "--quiet", &local_ref])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let out = if exists {
+        git_command(root).args(["checkout", local_name]).output()?
+    } else {
+        git_command(root)
+            .args(["checkout", "--track", remote_ref])
+            .output()?
+    };
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!("Uzak dal geçişi başarısız: {}", err);
+    }
+    Ok(format!("Geçildi: {}", local_name))
+}
+
+/// Yeni bir yerel dal oluşturur ve üzerine geçer (`git checkout -b`).
+pub fn git_create_branch(root: &Path, name: &str, start_point: Option<&str>) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("Yeni dal adı boş olamaz.");
+    }
+    let mut cmd = git_command(root);
+    cmd.args(["checkout", "-b", name]);
+    if let Some(sp) = start_point.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.arg(sp);
+    }
+    let out = cmd.output()?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!("Dal oluşturulamadı: {}", err);
+    }
+    Ok(format!("Yeni dal oluşturuldu: {}", name))
+}
+
+/// Belirtilen hedefe detached HEAD modunda geçer (`git checkout --detach`).
+pub fn git_checkout_detached(root: &Path, target: &str) -> Result<String> {
+    let target = target.trim();
+    if target.is_empty() {
+        bail!("Hedef ref veya commit boş olamaz.");
+    }
+    let out = git_command(root)
+        .args(["checkout", "--detach", target])
+        .output()?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        bail!("Detached checkout başarısız: {}", err);
+    }
+    Ok(format!("Detached HEAD: {}", target))
+}
+
 /// Depodaki son `limit` commit kaydını hafif şekilde çeker.
 pub fn fetch_editor_git_log(root: &Path, limit: usize) -> Vec<GitCommitSummary> {
     if !root.is_dir() || limit == 0 {
@@ -959,6 +1156,25 @@ R  a.rs -> b.rs
         assert_eq!(st.files.get(&root.join("new.rs")), Some(&"A".to_string()));
         assert_eq!(st.files.get(&root.join("old.rs")), Some(&"D".to_string()));
         assert_eq!(st.files.get(&root.join("b.rs")), Some(&"R".to_string()));
+    }
+
+    #[test]
+    fn test_parse_git_refs_groups_and_skips_remote_head() {
+        let sample = "\
+refs/heads/main\x1fmain\x1f07b0f68\x1fMehmet\x1f18 minutes ago\x1fperformans
+refs/remotes/origin/HEAD\x1forigin/HEAD\x1f07b0f68\x1fMehmet\x1f18 minutes ago\x1fperformans
+refs/remotes/origin/main\x1forigin/main\x1f07b0f68\x1fMehmet\x1f18 minutes ago\x1fperformans
+refs/tags/v0.2.0\x1fv0.2.0\x1ff982a18\x1fMehmet\x1f1 day ago\x1ffeat: release
+";
+        let refs = parse_git_refs(sample, "main");
+        assert_eq!(refs.len(), 3);
+        assert_eq!(refs[0].kind, GitRefKind::LocalBranch);
+        assert!(refs[0].is_current);
+        assert_eq!(refs[0].name, "main");
+        assert_eq!(refs[1].kind, GitRefKind::RemoteBranch);
+        assert_eq!(refs[1].name, "origin/main");
+        assert_eq!(refs[2].kind, GitRefKind::Tag);
+        assert_eq!(refs[2].name, "v0.2.0");
     }
 
     #[test]
@@ -1207,7 +1423,7 @@ diff --git a/src/a.rs b/src/a.rs
         assert!(ahead_st.can_push());
 
         let sync_msg = git_sync(&work).expect("sync after commit");
-        assert!(sync_msg.contains("pull + push"));
+        assert!(sync_msg.contains("push"));
         let final_st = detect_editor_git_status(&work).expect("status final");
         assert_eq!(final_st.ahead, 0);
         assert!(!final_st.can_push());
@@ -1215,6 +1431,12 @@ diff --git a/src/a.rs b/src/a.rs
         // Güncelken tekrar sync hata vermemeli
         let noop_msg = git_sync(&work).expect("sync noop");
         assert!(noop_msg.contains("Güncel"));
+
+        // İzlenen dosyada commitlenmemiş değişiklik varken sync (fetch) hata vermemeli
+        fs::write(&f, "v2-dirty\n").expect("write dirty");
+        let dirty_sync_msg = git_sync(&work).expect("sync while dirty");
+        assert!(dirty_sync_msg.contains("Güncel"));
+        git_discard_file(&work, &f, false).expect("restore dirty");
 
         // Smart Commit: stage etmeden doğrudan commit (untracked + modified)
         let f2 = work.join("b.txt");

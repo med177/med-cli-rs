@@ -163,6 +163,11 @@ pub(crate) enum EditorModal {
         rel_path: String,
         is_untracked: bool,
     },
+    GitBranchPicker,
+    GitCreateBranch {
+        start_point: Option<String>,
+    },
+    GitCheckoutDetached,
     ToolResult {
         title: String,
     },
@@ -220,6 +225,10 @@ pub(crate) struct CodeEditorView {
     pub(crate) git_status: Option<zez::GitRepoStatus>,
     pub(crate) git_statuses: HashMap<PathBuf, String>,
     pub(crate) git_commits: Vec<zez::GitCommitSummary>,
+    pub(crate) git_refs: Vec<zez::GitRefItem>,
+    pub(crate) git_refs_loading: bool,
+    pub(crate) git_branch_selected: usize,
+    pub(crate) git_branch_pick_base: bool,
     pub(crate) diff_side_by_side: bool,
     pub(crate) git_commit_input: Entity<InputState>,
     pub(crate) git_busy: bool,
@@ -444,6 +453,9 @@ impl CodeEditorView {
                         let q = state.read(cx).value().to_string();
                         this.update_quick_open_results(&q);
                         cx.notify();
+                    } else if matches!(this.modal, Some(EditorModal::GitBranchPicker)) {
+                        this.git_branch_selected = 0;
+                        cx.notify();
                     }
                 }
                 _ => {}
@@ -539,6 +551,10 @@ impl CodeEditorView {
             git_status: None,
             git_statuses: HashMap::new(),
             git_commits: Vec::new(),
+            git_refs: Vec::new(),
+            git_refs_loading: false,
+            git_branch_selected: 0,
+            git_branch_pick_base: false,
             diff_side_by_side: true,
             git_commit_input,
             git_busy: false,
@@ -2442,21 +2458,112 @@ impl CodeEditorView {
                     .into_any_element()
             };
 
-        let branch_chip = self.git_status.as_ref().map(|st| {
-            let sync_suffix = match (st.behind, st.ahead) {
-                (0, 0) => String::new(),
-                (b, a) => format!(" ↓{} ↑{}", b, a),
+        let git_status_group = self.git_status.as_ref().map(|st| {
+            let dirty_count = st.files.len();
+            let is_dirty = dirty_count > 0 || !st.staged.is_empty() || !st.unstaged.is_empty();
+            let branch_label = if is_dirty {
+                format!("{}*", st.branch)
+            } else {
+                st.branch.clone()
             };
-            Button::new("ed-sb-git-branch")
-                .cursor_pointer()
-                .ghost()
-                .xsmall()
-                .label(format!("⎇ {}{}", st.branch, sync_suffix))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.sidebar_mode = crate::editor_git_ui::EditorSidebarMode::SourceControl;
-                    this.refresh_git_status_async(cx);
-                    cx.notify();
-                }))
+            let sync_counts = match (st.behind, st.ahead) {
+                (0, 0) => String::new(),
+                (b, 0) => format!("{}↓", b),
+                (0, a) => format!("{}↑", a),
+                (b, a) => format!("{}↓ {}↑", b, a),
+            };
+            let sync_tooltip = if self.git_busy {
+                "Git işlemi devam ediyor...".to_string()
+            } else if st.behind > 0 || st.ahead > 0 {
+                format!("Değişiklikleri senkronize et ({})", sync_counts)
+            } else {
+                "Değişiklikleri senkronize et".to_string()
+            };
+            let branch_tooltip = if is_dirty {
+                format!(
+                    "Dal: {} ({} commitlenmemiş değişiklik) — dal/etiket seçmek için tıklayın",
+                    st.branch, dirty_count
+                )
+            } else {
+                format!("Dal: {} — dal/etiket seçmek için tıklayın", st.branch)
+            };
+            let fg = cx.theme().foreground;
+            let badge_bg = cx.theme().muted;
+            let primary = cx.theme().primary;
+            let is_main_branch = matches!(st.branch.as_str(), "main" | "master");
+
+            let branch_icon = Icon::new(IconName::GitBranch)
+                .size(px(13.))
+                .text_color(if is_main_branch { primary } else { muted });
+
+            let sync_icon: AnyElement = if self.git_busy {
+                gpui_kit::component::spinner::Spinner::new()
+                    .xsmall()
+                    .into_any_element()
+            } else {
+                Icon::new(IconName::RefreshCw)
+                    .size(px(12.))
+                    .text_color(muted)
+                    .into_any_element()
+            };
+
+            div()
+                .flex()
+                .items_center()
+                .gap_0p5()
+                .child(
+                    Button::new("ed-sb-git-branch")
+                        .cursor_pointer()
+                        .ghost()
+                        .xsmall()
+                        .tooltip(branch_tooltip)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .text_xs()
+                                .text_color(fg)
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(branch_icon)
+                                .child(branch_label)
+                                .when(dirty_count > 0, |d| {
+                                    d.child(
+                                        div()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(badge_bg)
+                                            .text_size(px(10.))
+                                            .text_color(fg)
+                                            .child(dirty_count.to_string()),
+                                    )
+                                }),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_git_branch_picker_modal(false, window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("ed-sb-git-sync")
+                        .cursor_pointer()
+                        .ghost()
+                        .xsmall()
+                        .disabled(self.git_busy)
+                        .tooltip(sync_tooltip)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(sync_icon)
+                                .when(!sync_counts.is_empty(), |d| {
+                                    d.child(div().text_xs().text_color(fg).child(sync_counts))
+                                }),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.run_git_remote_op("sync", window, cx);
+                        })),
+                )
         });
 
         div()
@@ -2477,7 +2584,7 @@ impl CodeEditorView {
                     .gap_2()
                     .flex_1()
                     .min_w_0()
-                    .children(branch_chip)
+                    .children(git_status_group)
                     .child(div().flex_1().min_w_0().child(left_info)),
             )
             .child(div().flex_none().child(right_controls))
@@ -3385,6 +3492,11 @@ impl CodeEditorView {
                     .into_any_element()
             }
             EditorModal::LaunchConfigs => self.render_launch_modal_body(cx),
+            EditorModal::GitBranchPicker => self.render_git_branch_picker_modal(cx),
+            EditorModal::GitCreateBranch { start_point } => {
+                self.render_git_create_branch_modal(start_point.clone(), cx)
+            }
+            EditorModal::GitCheckoutDetached => self.render_git_checkout_detached_modal(cx),
             EditorModal::ConfirmDelete { name, is_dir, .. } => div()
                 .flex()
                 .flex_col()
@@ -3502,6 +3614,8 @@ impl CodeEditorView {
             EditorModal::AskProject => px(680.),
             EditorModal::ToolResult { .. } => px(680.),
             EditorModal::QuickOpen => px(540.),
+            EditorModal::GitBranchPicker => px(560.),
+            EditorModal::GitCreateBranch { .. } | EditorModal::GitCheckoutDetached => px(420.),
             _ => px(400.),
         };
         Some(

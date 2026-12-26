@@ -158,8 +158,44 @@ pub fn load_gui_config() -> GuiConfig {
 
 pub fn load_gui_config_from(path: &std::path::Path) -> Result<GuiConfig> {
     let content = fs::read_to_string(path)?;
-    let cfg: GuiConfig = serde_json::from_str(&content)?;
+    let mut cfg: GuiConfig = serde_json::from_str(&content)?;
+    dedup_recent_dirs(&mut cfg.recent_editor_dirs);
     Ok(cfg)
+}
+
+/// Dizin karşılaştırması için yol anahtarı üretir (Windows'ta harf duyarsız, sondaki ayırıcılar kırpılır).
+fn normalize_dir_key(dir: &str) -> String {
+    let trimmed = dir.trim();
+    let trimmed = if trimmed.len() > 1 {
+        let s = trimmed.trim_end_matches(['\\', '/']);
+        if s.ends_with(':') {
+            trimmed
+        } else {
+            s
+        }
+    } else {
+        trimmed
+    };
+    #[cfg(target_os = "windows")]
+    {
+        trimmed.replace('/', "\\").to_lowercase()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        trimmed.to_string()
+    }
+}
+
+/// Son açılan klasör listesini sırasını koruyarak tekilleştirir (ilk/en yeni kayıt tutulur).
+pub fn dedup_recent_dirs(dirs: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| {
+        let trimmed = d.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        seen.insert(normalize_dir_key(trimmed))
+    });
 }
 
 pub fn save_gui_config(cfg: &GuiConfig) -> Result<()> {
@@ -287,5 +323,20 @@ mod tests {
         assert_eq!(loaded2.editor_font_size, Some(20.0));
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_dedup_recent_dirs_preserves_order() {
+        let mut dirs = vec![
+            "D:\\zez".to_string(),
+            "D:\\other".to_string(),
+            "D:\\zez".to_string(),
+            "  ".to_string(),
+            "D:\\zez\\".to_string(),
+        ];
+        #[cfg(target_os = "windows")]
+        dirs.push("d:/zez".to_string());
+        dedup_recent_dirs(&mut dirs);
+        assert_eq!(dirs, vec!["D:\\zez", "D:\\other"]);
     }
 }

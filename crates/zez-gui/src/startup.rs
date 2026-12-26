@@ -299,6 +299,28 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Önce klasör seçme penceresini açar; kullanıcı bir dizin seçtiğinde kod editörünü o dizinle açar.
+    fn prompt_and_open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = crate::locales::tr("select_a_folder_for_code_editor");
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await {
+                if let Some(dir) = paths.into_iter().next() {
+                    let _ = this.update_in(cx, |shell, window, cx| {
+                        shell.open_editor(Some(dir), window, cx);
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn open_toolkit_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_toolkit(window, cx);
         if let Some(app) = &self.toolkit {
@@ -535,12 +557,7 @@ impl AppShell {
                         .icon(IconName::FolderOpen)
                         .on_click(move |_, window, cx| {
                             s_open.update(cx, |this, cx| {
-                                this.open_editor(None, window, cx);
-                                if let Some(ed) = &this.editor {
-                                    ed.update(cx, |e, cx| {
-                                        e.prompt_open_folder(window, cx);
-                                    });
-                                }
+                                this.prompt_and_open_editor(window, cx);
                             });
                         }),
                 );
@@ -1303,16 +1320,9 @@ impl AppShell {
                                                             .label(crate::locales::tr("folder"))
                                                             .on_click(cx.listener(
                                                                 |this, _, window, cx| {
-                                                                    this.open_editor(
-                                                                        None, window, cx,
+                                                                    this.prompt_and_open_editor(
+                                                                        window, cx,
                                                                     );
-                                                                    if let Some(ed) = &this.editor {
-                                                                        ed.update(cx, |e, cx| {
-                                                                            e.prompt_open_folder(
-                                                                                window, cx,
-                                                                            );
-                                                                        });
-                                                                    }
                                                                 },
                                                             )),
                                                     ),
