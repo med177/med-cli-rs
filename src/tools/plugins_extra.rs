@@ -2,21 +2,200 @@
 //! - Git URL üzerinden uzaktan eklenti kurulumu (`install_plugin_from_git`)
 //! - Manifest şema doğrulaması (`validate_plugin_manifest`)
 //! - İzin bildirimi ve onay kontrolü (`check_plugin_permissions`)
-//! - `wasmi` ile yakıt (fuel) sınırlı WASM sandbox çalıştırıcı (`run_wasm_plugin`)
+//! - Paylaşılan `wasmi::Engine` ve `(PathBuf, SystemTime)` LRU modül önbellekli
+//!   yakıt (fuel) sınırlı WASM sandbox çalıştırıcı (`run_wasm_plugin`)
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, SystemTime};
 use wasmi::{Config, Engine, Linker, Module, Store};
 
 use crate::tools::plugins::{default_plugins_dir, load_plugin_manifest, PluginManifest};
 
 /// Desteklenen eklenti izin tanımları.
 pub const KNOWN_PERMISSIONS: &[&str] = &["network", "fs_read", "fs_write", "exec"];
+
+/// Önbellekte tutulacak varsayılan en fazla derlenmiş `wasmi::Module` sayısı.
+pub const DEFAULT_WASM_MODULE_CACHE_CAPACITY: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct WasmCacheKey {
+    path: PathBuf,
+    modified: SystemTime,
+}
+
+struct CachedWasmModule {
+    module: Module,
+    last_used_seq: u64,
+}
+
+struct WasmModuleCache {
+    capacity: usize,
+    seq: u64,
+    entries: HashMap<WasmCacheKey, CachedWasmModule>,
+    /// Önbellek isabetinde pahalı `fs::canonicalize` çağrısını atlamak için yol eşlemesi.
+    path_aliases: HashMap<PathBuf, PathBuf>,
+}
+
+impl WasmModuleCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            seq: 0,
+            entries: HashMap::new(),
+            path_aliases: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, key: &WasmCacheKey) -> Option<Module> {
+        let entry = self.entries.get_mut(key)?;
+        self.seq = self.seq.wrapping_add(1);
+        entry.last_used_seq = self.seq;
+        Some(entry.module.clone())
+    }
+
+    fn get_by_raw_path(&mut self, raw_path: &Path, modified: SystemTime) -> Option<Module> {
+        let canon = self.path_aliases.get(raw_path)?;
+        let key = WasmCacheKey {
+            path: canon.clone(),
+            modified,
+        };
+        let entry = self.entries.get_mut(&key)?;
+        self.seq = self.seq.wrapping_add(1);
+        entry.last_used_seq = self.seq;
+        Some(entry.module.clone())
+    }
+
+    fn insert(&mut self, key: WasmCacheKey, module: Module) {
+        if self.entries.len() >= self.capacity && !self.entries.contains_key(&key) {
+            if let Some(evict_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used_seq)
+                .map(|(k, _)| k.clone())
+            {
+                self.entries.remove(&evict_key);
+                let still_present = self.entries.keys().any(|k| k.path == evict_key.path);
+                if !still_present {
+                    self.path_aliases.retain(|_, v| v != &evict_key.path);
+                }
+            }
+        }
+        self.seq = self.seq.wrapping_add(1);
+        self.entries.insert(
+            key,
+            CachedWasmModule {
+                module,
+                last_used_seq: self.seq,
+            },
+        );
+    }
+
+    fn record_alias(&mut self, raw_path: PathBuf, canon_path: PathBuf) {
+        self.path_aliases.insert(raw_path, canon_path);
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.path_aliases.clear();
+        self.seq = 0;
+    }
+}
+
+fn shared_wasm_engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let mut cfg = Config::default();
+        cfg.consume_fuel(true);
+        cfg.compilation_mode(wasmi::CompilationMode::Eager);
+        Engine::new(&cfg)
+    })
+}
+
+fn global_wasm_module_cache() -> &'static Mutex<WasmModuleCache> {
+    static CACHE: OnceLock<Mutex<WasmModuleCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(WasmModuleCache::new(DEFAULT_WASM_MODULE_CACHE_CAPACITY)))
+}
+
+fn canonical_wasm_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn load_or_compile_wasm_module(engine: &Engine, wasm_path: &Path) -> Result<Module> {
+    let meta = fs::metadata(wasm_path)
+        .with_context(|| format!("WASM dosyası okunamadı: {}", wasm_path.display()))?;
+    let modified = meta.modified().ok();
+
+    if let Some(modified) = modified {
+        let mut cache = global_wasm_module_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(module) = cache.get_by_raw_path(wasm_path, modified) {
+            return Ok(module);
+        }
+    }
+
+    let canon_path = modified.map(|_| canonical_wasm_path(wasm_path));
+    if let (Some(ref canon), Some(modified)) = (&canon_path, modified) {
+        let mut cache = global_wasm_module_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let key = WasmCacheKey {
+            path: canon.clone(),
+            modified,
+        };
+        if let Some(module) = cache.get(&key) {
+            cache.record_alias(wasm_path.to_path_buf(), canon.clone());
+            return Ok(module);
+        }
+    }
+
+    let bytes = fs::read(wasm_path)
+        .with_context(|| format!("WASM dosyası okunamadı: {}", wasm_path.display()))?;
+    let module =
+        Module::new(engine, &bytes).map_err(|e| anyhow!("WASM modülü derlenemedi: {}", e))?;
+
+    if let (Some(canon), Some(modified)) = (canon_path, modified) {
+        let mut cache = global_wasm_module_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.record_alias(wasm_path.to_path_buf(), canon.clone());
+        cache.insert(
+            WasmCacheKey {
+                path: canon,
+                modified,
+            },
+            module.clone(),
+        );
+    }
+    Ok(module)
+}
+
+/// Önbellekteki derlenmiş WASM modülü sayısını döner.
+pub fn wasm_module_cache_len() -> usize {
+    global_wasm_module_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len()
+}
+
+/// Derlenmiş WASM modülü LRU önbelleğini temizler.
+pub fn clear_wasm_module_cache() {
+    global_wasm_module_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestValidationReport {
@@ -190,29 +369,24 @@ pub struct WasmRunResult {
     pub elapsed_ms: u128,
 }
 
-/// Bir `.wasm` modülünü `wasmi` sandbox ortamında yakıt (fuel) sınırı ile çalıştırır.
-/// Dış ağ, dosya sistemi veya süreç erişimi sağlanmaz (tam yalıtım).
+/// Bir `.wasm` modülünü paylaşılan `wasmi::Engine` ve LRU modül önbelleği kullanarak
+/// yakıt (fuel) sınırı ile çalıştırır. Her çağrı izole bir `Store` alır; dış ağ,
+/// dosya sistemi veya süreç erişimi sağlanmaz (tam yalıtım).
 pub fn run_wasm_plugin(
     wasm_path: &Path,
     func_name: &str,
     i64_args: &[i64],
     fuel_limit: u64,
 ) -> Result<WasmRunResult> {
-    let bytes = fs::read(wasm_path)
-        .with_context(|| format!("WASM dosyası okunamadı: {}", wasm_path.display()))?;
     let started = Instant::now();
+    let engine = shared_wasm_engine();
+    let module = load_or_compile_wasm_module(engine, wasm_path)?;
 
-    let mut cfg = Config::default();
-    cfg.consume_fuel(true);
-    let engine = Engine::new(&cfg);
-    let module =
-        Module::new(&engine, &bytes).map_err(|e| anyhow!("WASM modülü derlenemedi: {}", e))?;
-
-    let mut store = Store::new(&engine, ());
+    let mut store = Store::new(engine, ());
     store
         .set_fuel(fuel_limit.max(1_000))
         .map_err(|e| anyhow!("Yakıt sınırı ayarlanamadı: {}", e))?;
-    let linker = <Linker<()>>::new(&engine);
+    let linker = <Linker<()>>::new(engine);
     let instance = linker
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| anyhow!("WASM örneği başlatılamadı: {}", e))?;
@@ -325,4 +499,73 @@ pub fn create_sample_wasm_plugin(plugins_root: &Path) -> Result<PathBuf> {
     let readme = "# Örnek WASM Eklentisi\n\nBu eklenti `wasmi` sandbox içinde ağ ve dosya erişimi olmadan çalışır.\n\nÇalıştırmak için:\n\n```powershell\nzez plugin run sample-wasm-plugin 19 23\n```\n";
     fs::write(dir.join("README.md"), readme)?;
     Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn wasm_lru_cache_eviction_and_mtime_invalidation() {
+        let engine = shared_wasm_engine();
+        let module = Module::new(engine, SAMPLE_WASM_ADD).expect("sample wasm derlenemedi");
+
+        let mut cache = WasmModuleCache::new(2);
+        let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(20);
+        let ka = WasmCacheKey {
+            path: PathBuf::from("a.wasm"),
+            modified: t1,
+        };
+        let kb = WasmCacheKey {
+            path: PathBuf::from("b.wasm"),
+            modified: t1,
+        };
+        let kc = WasmCacheKey {
+            path: PathBuf::from("c.wasm"),
+            modified: t1,
+        };
+        let ka_new = WasmCacheKey {
+            path: PathBuf::from("a.wasm"),
+            modified: t2,
+        };
+
+        cache.insert(ka.clone(), module.clone());
+        cache.insert(kb.clone(), module.clone());
+        // ka yeniden kullanıldığı için en eski b olmalı.
+        assert!(cache.get(&ka).is_some());
+        cache.insert(kc.clone(), module.clone());
+        assert_eq!(cache.len(), 2);
+        assert!(cache.get(&ka).is_some());
+        assert!(cache.get(&kb).is_none());
+        assert!(cache.get(&kc).is_some());
+
+        // Farklı mtime anahtarı yeni giriş olarak ele alınmalı.
+        assert!(cache.get(&ka_new).is_none());
+    }
+
+    #[test]
+    fn run_wasm_plugin_reuses_cache_and_isolates_store() {
+        clear_wasm_module_cache();
+        let dir = std::env::temp_dir().join(format!(
+            "zez_wasm_cache_{}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let wasm_path = dir.join("add.wasm");
+        fs::write(&wasm_path, SAMPLE_WASM_ADD).unwrap();
+
+        let r1 = run_wasm_plugin(&wasm_path, "run", &[19, 23], 200_000).expect("r1");
+        let r2 = run_wasm_plugin(&wasm_path, "run", &[100, 23], 200_000).expect("r2");
+        assert_eq!(r1.result, Some(42));
+        assert_eq!(r2.result, Some(123));
+        assert_eq!(r1.fuel_consumed, r2.fuel_consumed);
+        assert_eq!(wasm_module_cache_len(), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

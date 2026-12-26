@@ -1,9 +1,44 @@
 use anyhow::Result;
 use clap::ValueEnum;
+use futures_util::StreamExt;
+use std::collections::HashMap;
 use std::fs;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::sync::Semaphore;
+
+/// Paylaşılan `reqwest::Client` havuzu (TCP keep-alive ve TLS oturumlarını yeniden kullanır).
+/// Farklı Tokio çalışma zamanları arasında bayat reactor/IOCP tanıtıcısı oluşmaması için
+/// istemciler `(follow_redirects, runtime_id)` anahtarıyla ayrılır.
+pub fn shared_http_client(follow_redirects: bool) -> Result<reqwest::Client> {
+    type ClientPoolKey = (bool, Option<tokio::runtime::Id>);
+    static POOL: OnceLock<Mutex<HashMap<ClientPoolKey, reqwest::Client>>> = OnceLock::new();
+
+    let rt_id = tokio::runtime::Handle::try_current().ok().map(|h| h.id());
+    let key = (follow_redirects, rt_id);
+    let pool = POOL.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = pool.lock() {
+        if let Some(client) = guard.get(&key) {
+            return Ok(client.clone());
+        }
+    }
+
+    let mut builder = reqwest::Client::builder();
+    if !follow_redirects {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    let client = builder
+        .build()
+        .map_err(|e| anyhow::anyhow!("HTTP istemcisi oluşturulamadı: {}", e))?;
+
+    if let Ok(mut guard) = pool.lock() {
+        return Ok(guard.entry(key).or_insert_with(|| client.clone()).clone());
+    }
+    Ok(client)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum HttpMethod {
@@ -37,7 +72,7 @@ pub async fn run_request(
     body: Option<String>,
     headers: Vec<String>,
 ) -> Result<RequestResponse> {
-    let client = reqwest::Client::new();
+    let client = shared_http_client(true)?;
     let mut request = match method {
         HttpMethod::Get => client.get(url),
         HttpMethod::Post => client.post(url),
@@ -162,7 +197,12 @@ pub fn parse_ports(spec: &str) -> Result<Vec<u16>> {
     Ok(ports)
 }
 
-pub fn run_port_check(host: &str, ports_spec: &str, timeout_ms: u64) -> Result<Vec<PortStatus>> {
+/// Belirtilen portları `Semaphore(64)` sınırlı eşzamanlılıkla asenkron tarar.
+pub async fn run_port_check_async(
+    host: &str,
+    ports_spec: &str,
+    timeout_ms: u64,
+) -> Result<Vec<PortStatus>> {
     let ports = parse_ports(ports_spec)?;
     let ip = (host, 0u16)
         .to_socket_addrs()?
@@ -171,13 +211,51 @@ pub fn run_port_check(host: &str, ports_spec: &str, timeout_ms: u64) -> Result<V
         .ip();
 
     let timeout = Duration::from_millis(timeout_ms.max(50));
-    let mut results = Vec::with_capacity(ports.len());
+    let sem = Arc::new(Semaphore::new(64));
+    let mut handles = Vec::with_capacity(ports.len());
     for port in ports {
-        let addr = SocketAddr::new(ip, port);
-        let open = TcpStream::connect_timeout(&addr, timeout).is_ok();
-        results.push(PortStatus { port, open });
+        let sem_c = sem.clone();
+        handles.push(tokio::spawn(async move {
+            let _permit = sem_c.acquire().await.ok();
+            let addr = SocketAddr::new(ip, port);
+            let open = tokio::time::timeout(timeout, tokio::net::TcpStream::connect(addr))
+                .await
+                .is_ok_and(|res| res.is_ok());
+            PortStatus { port, open }
+        }));
+    }
+
+    let mut results = Vec::with_capacity(handles.len());
+    for h in handles {
+        if let Ok(status) = h.await {
+            results.push(status);
+        }
     }
     Ok(results)
+}
+
+pub fn run_port_check(host: &str, ports_spec: &str, timeout_ms: u64) -> Result<Vec<PortStatus>> {
+    // Mevcut bir Tokio runtime içinden çağrılırsa `block_on` paniklememesi için ayrı iş parçacığı kullan.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let host_owned = host.to_string();
+        let ports_owned = ports_spec.to_string();
+        let handle = std::thread::spawn(move || -> Result<Vec<PortStatus>> {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_io()
+                .enable_time()
+                .build()?;
+            rt.block_on(run_port_check_async(&host_owned, &ports_owned, timeout_ms))
+        });
+        return handle.join().map_err(|_| {
+            anyhow::anyhow!("Port tarama iş parçacığı beklenmedik şekilde sonlandı.")
+        })?;
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    rt.block_on(run_port_check_async(host, ports_spec, timeout_ms))
 }
 
 // ---------- Dosya İndirme ----------
@@ -190,7 +268,8 @@ pub struct DownloadResult {
 }
 
 pub async fn run_download(url: &str, output: &str) -> Result<DownloadResult> {
-    let response = reqwest::get(url).await?;
+    let client = shared_http_client(true)?;
+    let response = client.get(url).send().await?;
     let status = response.status();
     let status_display = status.to_string();
     if !status.is_success() {
@@ -215,13 +294,34 @@ pub async fn run_download(url: &str, output: &str) -> Result<DownloadResult> {
         out_path.to_path_buf()
     };
 
-    let bytes = response.bytes().await?;
-    fs::write(&target_path, &bytes)?;
+    // Tüm gövdeyi RAM'e almak yerine 128 KiB tamponlu akışla doğrudan diske yaz.
+    let file = tokio::fs::File::create(&target_path).await?;
+    let mut writer = tokio::io::BufWriter::with_capacity(128 * 1024, file);
+    let mut stream = response.bytes_stream();
+    let mut total_bytes: u64 = 0;
+
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = match chunk_res {
+            Ok(c) => c,
+            Err(e) => {
+                drop(writer);
+                let _ = tokio::fs::remove_file(&target_path).await;
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = writer.write_all(&chunk).await {
+            drop(writer);
+            let _ = tokio::fs::remove_file(&target_path).await;
+            return Err(e.into());
+        }
+        total_bytes += chunk.len() as u64;
+    }
+    writer.flush().await?;
     let abs_path = crate::tools::resolve_absolute_path(&target_path);
 
     Ok(DownloadResult {
         path: abs_path,
-        bytes: bytes.len() as u64,
+        bytes: total_bytes,
         status_display,
     })
 }

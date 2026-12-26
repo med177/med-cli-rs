@@ -21,92 +21,101 @@ use zez::{
 use crate::MedCliApp;
 
 impl MedCliApp {
-    pub(crate) fn render_request_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let current_method = self.req_method;
-        let methods = [
-            HttpMethod::Get,
-            HttpMethod::Post,
-            HttpMethod::Put,
-            HttpMethod::Delete,
-        ];
+    pub(crate) fn render_request_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            let current_method = self.req_method;
+            let methods = [
+                HttpMethod::Get,
+                HttpMethod::Post,
+                HttpMethod::Put,
+                HttpMethod::Delete,
+            ];
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.form_field("url", Input::new(&self.req_url), cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        Label::new(self.tr_ui("http_method"))
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(cx.theme().foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(methods.into_iter().map(|method| {
-                                let is_active = method == current_method;
-                                let id = format!("method-{}", method.as_str());
-                                let btn = Button::new(SharedString::from(id))
-                                    .cursor_pointer()
-                                    .small()
-                                    .label(method.as_str())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.req_method = method;
-                                        cx.notify();
-                                    }));
-                                if is_active {
-                                    btn.primary()
-                                } else {
-                                    btn.outline()
-                                }
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.form_field("url", Input::new(&_net_forms.req_url), cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            Label::new(self.tr_ui("http_method"))
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(cx.theme().foreground),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .children(methods.into_iter().map(|method| {
+                                    let is_active = method == current_method;
+                                    let id = format!("method-{}", method.as_str());
+                                    let btn = Button::new(SharedString::from(id))
+                                        .cursor_pointer()
+                                        .small()
+                                        .label(method.as_str())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.req_method = method;
+                                            cx.notify();
+                                        }));
+                                    if is_active {
+                                        btn.primary()
+                                    } else {
+                                        btn.outline()
+                                    }
+                                })),
+                        ),
+                )
+                .child(self.textarea_with_file(
+                    "load-req-headers",
+                    "headers_optional_key_value_per_line",
+                    &_net_forms.req_headers,
+                    px(88.),
+                    cx,
+                ))
+                .child(self.textarea_with_file(
+                    "load-req-body",
+                    "body_optional_default_content_type_application",
+                    &_net_forms.req_body,
+                    px(110.),
+                    cx,
+                ))
+                .child(
+                    div().flex().items_center().gap_2().pt_2().child(
+                        Button::new("run-request")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "sending"
+                            } else {
+                                "send_request"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_request(window, cx);
                             })),
                     ),
-            )
-            .child(self.textarea_with_file(
-                "load-req-headers",
-                "headers_optional_key_value_per_line",
-                &self.req_headers,
-                px(88.),
-                cx,
-            ))
-            .child(self.textarea_with_file(
-                "load-req-body",
-                "body_optional_default_content_type_application",
-                &self.req_body,
-                px(110.),
-                cx,
-            ))
-            .child(
-                div().flex().items_center().gap_2().pt_2().child(
-                    Button::new("run-request")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "sending"
-                        } else {
-                            "send_request"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_request(window, cx);
-                        })),
-                ),
-            )
+                )
+        }
+        .into_any_element()
     }
-
-    pub(crate) fn render_ping_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_ping_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
         div()
             .flex()
             .flex_col()
@@ -118,12 +127,12 @@ impl MedCliApp {
                     .gap_4()
                     .child(div().flex_1().min_w(px(180.)).child(self.form_field(
                         "host_or_ip",
-                        Input::new(&self.ping_host),
+                        Input::new(&_net_forms.ping_host),
                         cx,
                     )))
                     .child(div().w(px(140.)).child(self.form_field(
                         "count_count",
-                        Input::new(&self.ping_count),
+                        Input::new(&_net_forms.ping_count),
                         cx,
                     ))),
             )
@@ -155,249 +164,274 @@ impl MedCliApp {
                         })),
                 ),
             )
+    }.into_any_element()
     }
-
-    pub(crate) fn render_port_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "host_or_ip",
-                        Input::new(&self.port_host),
-                        cx,
-                    )))
-                    .child(div().w(px(150.)).child(self.form_field(
-                        "timeout_ms",
-                        Input::new(&self.port_timeout),
-                        cx,
-                    ))),
-            )
-            .child(self.form_field(
-                "ports_comma_or_range_e_g_22_80_443_8000_8005",
-                Input::new(&self.port_list),
-                cx,
-            ))
-            .child(
-                div().flex().items_center().gap_2().pt_2().child(
-                    Button::new("run-port")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "checking"
-                        } else {
-                            "check_ports"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_port_check(window, cx);
-                        })),
-                ),
-            )
-    }
-
-    pub(crate) fn render_download_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.form_field("file_url", Input::new(&self.dl_url), cx))
-            .child(self.path_field(
-                "pick-dl-out",
-                "destination_path_file_or_folder",
-                &self.dl_output,
-                true,
-                cx,
-            ))
-            .child(
-                div().flex().items_center().gap_2().pt_2().child(
-                    Button::new("run-download")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "downloading"
-                        } else {
-                            "start_download"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_download(window, cx);
-                        })),
-                ),
-            )
-    }
-
-    pub(crate) fn render_dns_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.dns_type;
-        let types = [
-            DnsRecordType::A,
-            DnsRecordType::Aaaa,
-            DnsRecordType::Cname,
-            DnsRecordType::Mx,
-            DnsRecordType::Txt,
-            DnsRecordType::Ns,
-        ];
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "domain_name",
-                        Input::new(&self.dns_domain),
-                        cx,
-                    )))
-                    .child(div().w(px(200.)).child(self.form_field(
-                        "dns_server_optional",
-                        Input::new(&self.dns_server),
-                        cx,
-                    ))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        Label::new(self.tr_ui("record_type"))
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(cx.theme().foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(types.into_iter().map(|rt| {
-                                let id = format!("dns-{}", rt.as_str());
-                                let btn = Button::new(SharedString::from(id))
-                                    .cursor_pointer()
-                                    .small()
-                                    .label(rt.as_str())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.dns_type = rt;
-                                        cx.notify();
-                                    }));
-                                if rt == current {
-                                    btn.primary()
-                                } else {
-                                    btn.outline()
-                                }
+    pub(crate) fn render_port_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                            "host_or_ip",
+                            Input::new(&_net_forms.port_host),
+                            cx,
+                        )))
+                        .child(div().w(px(150.)).child(self.form_field(
+                            "timeout_ms",
+                            Input::new(&_net_forms.port_timeout),
+                            cx,
+                        ))),
+                )
+                .child(self.form_field(
+                    "ports_comma_or_range_e_g_22_80_443_8000_8005",
+                    Input::new(&_net_forms.port_list),
+                    cx,
+                ))
+                .child(
+                    div().flex().items_center().gap_2().pt_2().child(
+                        Button::new("run-port")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "checking"
+                            } else {
+                                "check_ports"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_port_check(window, cx);
                             })),
                     ),
-            )
-            .child(
-                div().flex().items_center().gap_2().pt_2().child(
-                    Button::new("run-dns")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "querying"
-                        } else {
-                            "query_dns"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_dns(window, cx);
-                        })),
-                ),
-            )
+                )
+        }
+        .into_any_element()
     }
-
-    pub(crate) fn render_tls_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "domain_name",
-                        Input::new(&self.tls_host),
-                        cx,
-                    )))
-                    .child(div().w(px(120.)).child(self.form_field(
-                        "port",
-                        Input::new(&self.tls_port),
-                        cx,
-                    ))),
-            )
-            .child(
-                div().pt_2().child(
-                    Button::new("run-tls")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "checking"
-                        } else {
-                            "check_certificate"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_tls(window, cx);
-                        })),
-                ),
-            )
+    pub(crate) fn render_download_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.form_field("file_url", Input::new(&_net_forms.dl_url), cx))
+                .child(self.path_field(
+                    "pick-dl-out",
+                    "destination_path_file_or_folder",
+                    &_net_forms.dl_output,
+                    true,
+                    cx,
+                ))
+                .child(
+                    div().flex().items_center().gap_2().pt_2().child(
+                        Button::new("run-download")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "downloading"
+                            } else {
+                                "start_download"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_download(window, cx);
+                            })),
+                    ),
+                )
+        }
+        .into_any_element()
     }
+    pub(crate) fn render_dns_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            let current = self.dns_type;
+            let types = [
+                DnsRecordType::A,
+                DnsRecordType::Aaaa,
+                DnsRecordType::Cname,
+                DnsRecordType::Mx,
+                DnsRecordType::Txt,
+                DnsRecordType::Ns,
+            ];
 
-    pub(crate) fn render_headers_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.form_field("url", Input::new(&self.headers_url), cx))
-            .child(
-                div().pt_2().child(
-                    Button::new("run-headers")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "inspecting"
-                        } else {
-                            "inspect_headers"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_headers(window, cx);
-                        })),
-                ),
-            )
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                            "domain_name",
+                            Input::new(&_net_forms.dns_domain),
+                            cx,
+                        )))
+                        .child(div().w(px(200.)).child(self.form_field(
+                            "dns_server_optional",
+                            Input::new(&_net_forms.dns_server),
+                            cx,
+                        ))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            Label::new(self.tr_ui("record_type"))
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(cx.theme().foreground),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .children(types.into_iter().map(|rt| {
+                                    let id = format!("dns-{}", rt.as_str());
+                                    let btn = Button::new(SharedString::from(id))
+                                        .cursor_pointer()
+                                        .small()
+                                        .label(rt.as_str())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.dns_type = rt;
+                                            cx.notify();
+                                        }));
+                                    if rt == current {
+                                        btn.primary()
+                                    } else {
+                                        btn.outline()
+                                    }
+                                })),
+                        ),
+                )
+                .child(
+                    div().flex().items_center().gap_2().pt_2().child(
+                        Button::new("run-dns")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "querying"
+                            } else {
+                                "query_dns"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_dns(window, cx);
+                            })),
+                    ),
+                )
+        }
+        .into_any_element()
     }
-
+    pub(crate) fn render_tls_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                            "domain_name",
+                            Input::new(&_net_forms.tls_host),
+                            cx,
+                        )))
+                        .child(div().w(px(120.)).child(self.form_field(
+                            "port",
+                            Input::new(&_net_forms.tls_port),
+                            cx,
+                        ))),
+                )
+                .child(
+                    div().pt_2().child(
+                        Button::new("run-tls")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "checking"
+                            } else {
+                                "check_certificate"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_tls(window, cx);
+                            })),
+                    ),
+                )
+        }
+        .into_any_element()
+    }
+    pub(crate) fn render_headers_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.form_field("url", Input::new(&_net_forms.headers_url), cx))
+                .child(
+                    div().pt_2().child(
+                        Button::new("run-headers")
+                            .cursor(if self.is_running {
+                                CursorStyle::Arrow
+                            } else {
+                                CursorStyle::PointingHand
+                            })
+                            .primary()
+                            .label(self.tr_ui(if self.is_running {
+                                "inspecting"
+                            } else {
+                                "inspect_headers"
+                            }))
+                            .disabled(self.is_running)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_headers(window, cx);
+                            })),
+                    ),
+                )
+        }
+        .into_any_element()
+    }
     pub(crate) fn render_ip_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -435,141 +469,172 @@ impl MedCliApp {
             )
     }
 
-    pub(crate) fn render_subnet_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.form_field("ipv4_cidr_block", Input::new(&self.subnet_cidr), cx))
-            .child(
-                div().pt_2().child(
-                    Button::new("run-subnet")
-                        .cursor_pointer()
-                        .primary()
-                        .label(self.tr_ui("calculate"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_subnet(window, cx);
-                        })),
-                ),
-            )
+    pub(crate) fn render_subnet_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.form_field("ipv4_cidr_block", Input::new(&_net_forms.subnet_cidr), cx))
+                .child(
+                    div().pt_2().child(
+                        Button::new("run-subnet")
+                            .cursor_pointer()
+                            .primary()
+                            .label(self.tr_ui("calculate"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.execute_subnet(window, cx);
+                            })),
+                    ),
+                )
+        }
+        .into_any_element()
     }
-
-    pub(crate) fn render_whois_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "domain_or_ip",
-                        Input::new(&self.whois_query),
-                        cx,
-                    )))
-                    .child(div().w(px(220.)).child(self.form_field(
-                        "whois_server_optional",
-                        Input::new(&self.whois_server),
-                        cx,
-                    ))),
-            )
-            .child(
-                div().pt_2().child(
-                    Button::new("run-whois")
-                        .cursor(if self.is_running {
-                            CursorStyle::Arrow
-                        } else {
-                            CursorStyle::PointingHand
-                        })
-                        .primary()
-                        .label(self.tr_ui(if self.is_running {
-                            "querying"
-                        } else {
-                            "query_whois"
-                        }))
-                        .disabled(self.is_running)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.execute_whois(window, cx);
-                        })),
-                ),
-            )
-    }
-
-    pub(crate) fn render_serve_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let server_active = self.serve_stop_tx.is_some();
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(self.path_field(
-                "pick-serve-dir",
-                "directory_to_serve",
-                &self.serve_dir,
-                true,
-                cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .child(div().flex_1().min_w(px(180.)).child(self.form_field(
-                        "bind_address",
-                        Input::new(&self.serve_bind),
-                        cx,
-                    )))
-                    .child(div().w(px(140.)).child(self.form_field(
-                        "port",
-                        Input::new(&self.serve_port),
-                        cx,
-                    ))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .pt_2()
-                    .child(
-                        Button::new("serve-start")
-                            .cursor(if server_active {
+    pub(crate) fn render_whois_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                            "domain_or_ip",
+                            Input::new(&_net_forms.whois_query),
+                            cx,
+                        )))
+                        .child(div().w(px(220.)).child(self.form_field(
+                            "whois_server_optional",
+                            Input::new(&_net_forms.whois_server),
+                            cx,
+                        ))),
+                )
+                .child(
+                    div().pt_2().child(
+                        Button::new("run-whois")
+                            .cursor(if self.is_running {
                                 CursorStyle::Arrow
                             } else {
                                 CursorStyle::PointingHand
                             })
                             .primary()
-                            .label(self.tr_ui("start_server"))
-                            .disabled(server_active)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.execute_serve_start(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("serve-stop")
-                            .cursor(if server_active {
-                                CursorStyle::PointingHand
+                            .label(self.tr_ui(if self.is_running {
+                                "querying"
                             } else {
-                                CursorStyle::Arrow
-                            })
-                            .outline()
-                            .label(self.tr_ui("stop"))
-                            .disabled(!server_active)
+                                "query_whois"
+                            }))
+                            .disabled(self.is_running)
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.execute_serve_stop(window, cx);
+                                this.execute_whois(window, cx);
                             })),
                     ),
-            )
+                )
+        }
+        .into_any_element()
     }
-
+    pub(crate) fn render_serve_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        {
+            let server_active = self.serve_stop_tx.is_some();
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.path_field(
+                    "pick-serve-dir",
+                    "directory_to_serve",
+                    &_net_forms.serve_dir,
+                    true,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(div().flex_1().min_w(px(180.)).child(self.form_field(
+                            "bind_address",
+                            Input::new(&_net_forms.serve_bind),
+                            cx,
+                        )))
+                        .child(div().w(px(140.)).child(self.form_field(
+                            "port",
+                            Input::new(&_net_forms.serve_port),
+                            cx,
+                        ))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .pt_2()
+                        .child(
+                            Button::new("serve-start")
+                                .cursor(if server_active {
+                                    CursorStyle::Arrow
+                                } else {
+                                    CursorStyle::PointingHand
+                                })
+                                .primary()
+                                .label(self.tr_ui("start_server"))
+                                .disabled(server_active)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.execute_serve_start(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("serve-stop")
+                                .cursor(if server_active {
+                                    CursorStyle::PointingHand
+                                } else {
+                                    CursorStyle::Arrow
+                                })
+                                .outline()
+                                .label(self.tr_ui("stop"))
+                                .disabled(!server_active)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.execute_serve_stop(window, cx);
+                                })),
+                        ),
+                )
+        }
+        .into_any_element()
+    }
     fn execute_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_running {
             return;
         }
-        let url = self.req_url.read(cx).value().trim().to_string();
+        let url = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.req_url.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let method = self.req_method;
-        let headers_raw = self.req_headers.read(cx).value().to_string();
-        let body_raw = self.req_body.read(cx).value().to_string();
+        let headers_raw = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.req_headers.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let body_raw = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.req_body.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
 
         if url.is_empty() {
             self.set_output(true, "Eksik alan", "Lütfen bir URL girin.", window, cx);
@@ -623,8 +688,20 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let host = self.ping_host.read(cx).value().trim().to_string();
-        let count_raw = self.ping_count.read(cx).value().trim().to_string();
+        let host = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.ping_host.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let count_raw = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.ping_count.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if host.is_empty() {
             self.set_output(
                 true,
@@ -663,12 +740,25 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let host = self.port_host.read(cx).value().trim().to_string();
-        let ports = self.port_list.read(cx).value().trim().to_string();
+        let host = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.port_host.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let ports = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.port_list.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let timeout_ms: u64 = self
-            .port_timeout
-            .read(cx)
-            .value()
+            .net_forms
+            .as_deref()
+            .map(|f| f.port_timeout.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse()
             .unwrap_or(500);
@@ -712,8 +802,20 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let url = self.dl_url.read(cx).value().trim().to_string();
-        let output = self.dl_output.read(cx).value().trim().to_string();
+        let url = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.dl_url.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let output = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.dl_output.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if url.is_empty() || output.is_empty() {
             self.set_output(
                 true,
@@ -759,8 +861,20 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let domain = self.dns_domain.read(cx).value().trim().to_string();
-        let server_raw = self.dns_server.read(cx).value().trim().to_string();
+        let domain = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.dns_domain.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let server_raw = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.dns_server.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let record_type = self.dns_type;
         if domain.is_empty() {
             self.set_output(true, "Eksik alan", "Lütfen bir alan adı girin.", window, cx);
@@ -799,8 +913,21 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let host = self.tls_host.read(cx).value().trim().to_string();
-        let port: u16 = self.tls_port.read(cx).value().trim().parse().unwrap_or(443);
+        let host = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.tls_host.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let port: u16 = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.tls_port.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .parse()
+            .unwrap_or(443);
         if host.is_empty() {
             self.set_output(true, "Eksik alan", "Lütfen bir alan adı girin.", window, cx);
             return;
@@ -820,7 +947,13 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let url = self.headers_url.read(cx).value().trim().to_string();
+        let url = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.headers_url.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if url.is_empty() {
             self.set_output(true, "Eksik alan", "Lütfen bir URL girin.", window, cx);
             return;
@@ -882,7 +1015,12 @@ impl MedCliApp {
     }
 
     fn execute_subnet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let cidr = self.subnet_cidr.read(cx).value().to_string();
+        let cidr = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.subnet_cidr.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         match run_subnet(&cidr) {
             Ok(info) => {
                 self.set_output(false, "Hesaplandı", format_subnet_report(&info), window, cx)
@@ -895,8 +1033,20 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let query = self.whois_query.read(cx).value().trim().to_string();
-        let server_raw = self.whois_server.read(cx).value().trim().to_string();
+        let query = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.whois_query.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let server_raw = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.whois_server.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if query.is_empty() {
             self.set_output(
                 true,
@@ -929,12 +1079,25 @@ impl MedCliApp {
         if self.serve_stop_tx.is_some() {
             return;
         }
-        let dir = self.serve_dir.read(cx).value().trim().to_string();
-        let bind = self.serve_bind.read(cx).value().trim().to_string();
+        let dir = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.serve_dir.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let bind = self
+            .net_forms
+            .as_deref()
+            .map(|f| f.serve_bind.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let port: u16 = self
-            .serve_port
-            .read(cx)
-            .value()
+            .net_forms
+            .as_deref()
+            .map(|f| f.serve_port.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse()
             .unwrap_or(8080);

@@ -1,10 +1,15 @@
 use anyhow::Result;
 use clap::ValueEnum;
+use ignore::{WalkBuilder, WalkState};
 use md5::Md5;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+const HASH_BUF_SIZE: usize = 128 * 1024;
 
 // ---------- Kopyalama ----------
 
@@ -110,7 +115,7 @@ pub fn run_hash_file(
     }
 
     let mut file = File::open(p)?;
-    let mut buf = [0u8; 8192];
+    let mut buf = vec![0u8; HASH_BUF_SIZE];
     let digest = match algorithm {
         HashAlgorithm::Sha256 => {
             let mut hasher = Sha256::new();
@@ -146,6 +151,27 @@ pub fn run_hash_file(
         digest,
         matches,
     })
+}
+
+/// Dosyanın yalnızca ilk `max_bytes` baytı için hızlı SHA-256 ön-hash (ham 32 bayt) üretir.
+pub(crate) fn hash_file_prefix_sha256(path: &Path, max_bytes: usize) -> Result<[u8; 32]> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut remaining = max_bytes;
+    let mut buf = [0u8; 4096];
+    while remaining > 0 {
+        let to_read = remaining.min(buf.len());
+        let n = file.read(&mut buf[..to_read])?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        remaining -= n;
+    }
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    Ok(out)
 }
 
 // ---------- Dosya / Metin Arama ----------
@@ -203,120 +229,133 @@ pub fn run_search(opts: &SearchOptions) -> Result<Vec<SearchMatch>> {
     });
 
     let limit = opts.max_results.max(1);
-    let mut matches = Vec::new();
-    search_recursive(
-        root,
-        name_needle.as_deref(),
-        content_needle.as_deref(),
-        opts.case_sensitive,
-        limit,
-        &mut matches,
-    );
-    Ok(matches)
-}
+    let matches = Mutex::new(Vec::<SearchMatch>::new());
+    let found_count = AtomicUsize::new(0);
+    let case_sensitive = opts.case_sensitive;
+    let name_ref = name_needle.as_deref();
+    let content_ref = content_needle.as_deref();
 
-fn search_recursive(
-    dir: &Path,
-    name_needle: Option<&str>,
-    content_needle: Option<&str>,
-    case_sensitive: bool,
-    limit: usize,
-    matches: &mut Vec<SearchMatch>,
-) {
-    if matches.len() >= limit {
-        return;
-    }
-    let entries = match fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        if matches.len() >= limit {
-            break;
-        }
-        let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(ft) => ft,
-            Err(_) => continue,
-        };
-        if file_type.is_symlink() {
-            continue;
-        }
-        if file_type.is_dir() {
-            let dir_name = entry.file_name();
-            if dir_name == ".git" || dir_name == "target" || dir_name == "node_modules" {
-                continue;
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .ignore(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .parents(false)
+        .follow_links(false)
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
             }
-            search_recursive(
-                &path,
-                name_needle,
-                content_needle,
-                case_sensitive,
-                limit,
-                matches,
-            );
-            continue;
-        }
-        if !file_type.is_file() {
-            continue;
-        }
-
-        if let Some(needle) = name_needle {
-            let fname = entry.file_name().to_string_lossy().into_owned();
-            let hay = if case_sensitive {
-                fname
-            } else {
-                fname.to_lowercase()
-            };
-            if !hay.contains(needle) {
-                continue;
+            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+                let name = entry.file_name();
+                if name == ".git" || name == "target" || name == "node_modules" {
+                    return false;
+                }
             }
-        }
+            true
+        })
+        .build_parallel();
 
-        if let Some(needle) = content_needle {
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            // Çok büyük dosyaları bellek için atla (5 MB)
-            if meta.len() > 5 * 1024 * 1024 {
-                continue;
+    walker.run(|| {
+        Box::new(|entry_res| {
+            if found_count.load(Ordering::Relaxed) >= limit {
+                return WalkState::Quit;
             }
-            let Ok(content) = fs::read_to_string(&path) else {
-                continue;
+            let Ok(entry) = entry_res else {
+                return WalkState::Continue;
             };
-            for (idx, line) in content.lines().enumerate() {
+            let Some(file_type) = entry.file_type() else {
+                return WalkState::Continue;
+            };
+            if file_type.is_symlink() || !file_type.is_file() {
+                return WalkState::Continue;
+            }
+
+            if let Some(needle) = name_ref {
+                let fname = entry.file_name().to_string_lossy();
                 let matched = if case_sensitive {
-                    line.contains(needle)
+                    fname.contains(needle)
                 } else {
-                    line.to_lowercase().contains(needle)
+                    fname.to_lowercase().contains(needle)
                 };
-                if matched {
-                    let snippet = line.trim();
-                    let truncated = if snippet.chars().count() > 140 {
-                        let s: String = snippet.chars().take(140).collect();
-                        format!("{}…", s)
+                if !matched {
+                    return WalkState::Continue;
+                }
+            }
+
+            let path = entry.into_path();
+            let mut local_hits = Vec::new();
+            if let Some(needle) = content_ref {
+                let Ok(meta) = fs::metadata(&path) else {
+                    return WalkState::Continue;
+                };
+                // Çok büyük dosyaları bellek için atla (5 MB)
+                if meta.len() > 5 * 1024 * 1024 {
+                    return WalkState::Continue;
+                }
+                let Ok(content) = fs::read_to_string(&path) else {
+                    return WalkState::Continue;
+                };
+                for (idx, line) in content.lines().enumerate() {
+                    let matched = if case_sensitive {
+                        line.contains(needle)
                     } else {
-                        snippet.to_string()
+                        line.to_lowercase().contains(needle)
                     };
-                    matches.push(SearchMatch {
-                        path: path.clone(),
-                        line_number: Some(idx + 1),
-                        line_text: Some(truncated),
-                    });
-                    if matches.len() >= limit {
-                        break;
+                    if matched {
+                        let snippet = line.trim();
+                        let truncated = if snippet.chars().count() > 140 {
+                            let s: String = snippet.chars().take(140).collect();
+                            format!("{}…", s)
+                        } else {
+                            snippet.to_string()
+                        };
+                        local_hits.push(SearchMatch {
+                            path: path.clone(),
+                            line_number: Some(idx + 1),
+                            line_text: Some(truncated),
+                        });
+                        if local_hits.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            } else {
+                local_hits.push(SearchMatch {
+                    path,
+                    line_number: None,
+                    line_text: None,
+                });
+            }
+
+            if !local_hits.is_empty() {
+                if let Ok(mut guard) = matches.lock() {
+                    for hit in local_hits {
+                        if guard.len() >= limit {
+                            found_count.store(limit, Ordering::Relaxed);
+                            return WalkState::Quit;
+                        }
+                        guard.push(hit);
+                    }
+                    found_count.store(guard.len(), Ordering::Relaxed);
+                    if guard.len() >= limit {
+                        return WalkState::Quit;
                     }
                 }
             }
-        } else {
-            matches.push(SearchMatch {
-                path,
-                line_number: None,
-                line_text: None,
-            });
-        }
-    }
+            WalkState::Continue
+        })
+    });
+
+    let mut out = matches.into_inner().unwrap_or_default();
+    out.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.line_number.cmp(&b.line_number))
+    });
+    out.truncate(limit);
+    Ok(out)
 }
 
 // ---------- Dizin Boyutu Özeti (du) ----------

@@ -8,10 +8,10 @@
 - Ayarlar `GuiConfig.vector` içinde saklanır; API anahtarları diske yazılmaz.
 
 ## Yerel SQLite Backend (`LocalVectorDb`)
-- Sunucu gerektirmez (`rusqlite` bundled).
-- Komutlar: `local-ingest`, `local-ingest-dir` (`.gitignore` uyumlu toplu klasör indeksleme), `local-ask`, `local-sources`, `local-delete-source`.
-- Zengin belge metin çıkarma: **PDF**, **DOCX**, **HTML**, düz metin.
-- Arama: **BM25 + vektör (RRF fusion)** hibrit sıralama + yerel reranker.
+- Sunucu gerektirmez (`rusqlite` bundled; `WAL` + `synchronous=NORMAL` + `temp_store=MEMORY` + `cache_size=-16000`).
+- Komutlar: `local-ingest`, `local-ingest-dir` (`.gitignore` uyumlu toplu klasör indeksleme, dosyalar arası 48'lik batch embedding ve tek transaction yazım), `local-ask`, `local-sources`, `local-delete-source`.
+- Zengin belge metin çıkarma: **PDF**, **DOCX**, **HTML** (`OnceLock<Regex>`), düz metin.
+- Arama: **SQLite FTS5 (`chunks_fts`) BM25 aday ön-elemesi + sıfır-tahsis `cosine_similarity_le_bytes` + RRF fusion** hibrit sıralama, geç metin yükleme ve yerel reranker.
 - Sohbet: `--history-json` ile sohbet geçmişi ve `--stream` ile NDJSON akışı.
 
-İlgili karar: [0002-sqlite-local-rag-and-hybrid-rrf.md](../decisions/0002-sqlite-local-rag-and-hybrid-rrf.md)
+İlgili kararlar: [0002-sqlite-local-rag-and-hybrid-rrf.md](../decisions/0002-sqlite-local-rag-and-hybrid-rrf.md), [0004-sqlite-fts5-and-wal.md](../decisions/0004-sqlite-fts5-and-wal.md)

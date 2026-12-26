@@ -780,11 +780,8 @@ pub fn format_chunks_jsonl(chunks: &[TextChunk]) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-fn build_client(timeout_secs: u64) -> Result<Client> {
-    Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| anyhow!("HTTP istemcisi oluşturulamadı: {}", e))
+fn build_client() -> Result<Client> {
+    crate::tools::network::shared_http_client(true)
 }
 
 fn validate_collection_name(collection: &str) -> Result<String> {
@@ -818,7 +815,9 @@ async fn send_qdrant_request(
     body: Option<Value>,
 ) -> Result<Value> {
     let url = format!("{}{}", cfg.base_url, path);
-    let mut req = client.request(method, &url);
+    let mut req = client
+        .request(method, &url)
+        .timeout(Duration::from_secs(cfg.timeout_secs));
     if let Some(key) = &cfg.api_key {
         req = req.header("api-key", key);
     }
@@ -856,11 +855,14 @@ pub async fn embed_texts(cfg: &EmbeddingConfig, texts: &[String]) -> Result<Vec<
     if texts.is_empty() {
         return Ok(Vec::new());
     }
-    let client = build_client(cfg.timeout_secs)?;
-    let mut req = client.post(&cfg.endpoint_url).json(&json!({
-        "model": cfg.model,
-        "input": texts
-    }));
+    let client = build_client()?;
+    let mut req = client
+        .post(&cfg.endpoint_url)
+        .timeout(Duration::from_secs(cfg.timeout_secs))
+        .json(&json!({
+            "model": cfg.model,
+            "input": texts
+        }));
     if let Some(key) = &cfg.api_key {
         req = req.bearer_auth(key);
     }
@@ -922,14 +924,14 @@ pub async fn embed_texts(cfg: &EmbeddingConfig, texts: &[String]) -> Result<Vec<
 
 /// Qdrant'taki tüm koleksiyonları listeler.
 pub async fn qdrant_list_collections(cfg: &QdrantConfig) -> Result<Value> {
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     send_qdrant_request(&client, cfg, reqwest::Method::GET, "/collections", None).await
 }
 
 /// Belirli bir Qdrant koleksiyonunun bilgisini getirir.
 pub async fn qdrant_collection_info(cfg: &QdrantConfig, collection: &str) -> Result<Value> {
     let col = validate_collection_name(collection)?;
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     send_qdrant_request(
         &client,
         cfg,
@@ -951,7 +953,7 @@ pub async fn qdrant_create_collection(
     if vector_size == 0 {
         bail!("Vektör boyutu 0'dan büyük olmalıdır.");
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let body = json!({
         "vectors": {
             "size": vector_size,
@@ -971,7 +973,7 @@ pub async fn qdrant_create_collection(
 /// Bir Qdrant koleksiyonunu siler.
 pub async fn qdrant_delete_collection(cfg: &QdrantConfig, collection: &str) -> Result<Value> {
     let col = validate_collection_name(collection)?;
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     send_qdrant_request(
         &client,
         cfg,
@@ -985,9 +987,11 @@ pub async fn qdrant_delete_collection(cfg: &QdrantConfig, collection: &str) -> R
 /// Koleksiyonun var olup olmadığını kontrol eder.
 pub async fn qdrant_collection_exists(cfg: &QdrantConfig, collection: &str) -> Result<bool> {
     let col = validate_collection_name(collection)?;
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let url = format!("{}/collections/{}/exists", cfg.base_url, col);
-    let mut req = client.get(&url);
+    let mut req = client
+        .get(&url)
+        .timeout(Duration::from_secs(cfg.timeout_secs));
     if let Some(key) = &cfg.api_key {
         req = req.header("api-key", key);
     }
@@ -1007,7 +1011,9 @@ pub async fn qdrant_collection_exists(cfg: &QdrantConfig, collection: &str) -> R
     }
     // Eski Qdrant sürümleri için `/collections/{col}` ile geri dönüş
     let fallback_url = format!("{}/collections/{}", cfg.base_url, col);
-    let mut fb_req = client.get(&fallback_url);
+    let mut fb_req = client
+        .get(&fallback_url)
+        .timeout(Duration::from_secs(cfg.timeout_secs));
     if let Some(key) = &cfg.api_key {
         fb_req = fb_req.header("api-key", key);
     }
@@ -1030,7 +1036,7 @@ pub async fn qdrant_upsert_points(
         return Ok(0);
     }
     let step = batch_size.max(1);
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let path = format!("/collections/{}/points?wait=true", col);
 
     for chunk in points.chunks(step) {
@@ -1051,7 +1057,7 @@ pub async fn qdrant_get_points(
     if ids.is_empty() {
         bail!("Okunacak en az bir ID belirtin.");
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let body = json!({
         "ids": ids,
         "with_payload": true,
@@ -1089,7 +1095,7 @@ pub async fn qdrant_scroll_points(
     if let Some(f) = filter {
         body["filter"] = f;
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     send_qdrant_request(
         &client,
         cfg,
@@ -1110,7 +1116,7 @@ pub async fn qdrant_delete_points(
     if ids.is_empty() {
         bail!("Silinecek en az bir ID belirtin.");
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let body = json!({ "points": ids });
     send_qdrant_request(
         &client,
@@ -1145,7 +1151,7 @@ pub async fn qdrant_search(
     if let Some(f) = filter {
         body["filter"] = f;
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     send_qdrant_request(
         &client,
         cfg,
@@ -1306,8 +1312,8 @@ pub async fn qdrant_ingest_text_ex(
 /// OpenAI uyumlu `/v1/models` uç noktasından kurulu modelleri listeler (Ollama, LM Studio, OpenAI).
 pub async fn list_openai_models(endpoint_url: &str, api_key: Option<&str>) -> Result<Vec<String>> {
     let url = normalize_models_url(endpoint_url);
-    let client = build_client(15)?;
-    let mut req = client.get(&url);
+    let client = build_client()?;
+    let mut req = client.get(&url).timeout(Duration::from_secs(15));
     if let Some(key) = api_key.map(str::trim).filter(|s| !s.is_empty()) {
         req = req.bearer_auth(key);
     }
@@ -1347,13 +1353,16 @@ pub async fn chat_complete(cfg: &ChatConfig, messages: &[ChatMessage]) -> Result
     if messages.is_empty() {
         bail!("En az bir sohbet mesajı gereklidir.");
     }
-    let client = build_client(cfg.timeout_secs)?;
-    let mut req = client.post(&cfg.endpoint_url).json(&json!({
-        "model": cfg.model,
-        "messages": messages,
-        "temperature": cfg.temperature,
-        "stream": false
-    }));
+    let client = build_client()?;
+    let mut req = client
+        .post(&cfg.endpoint_url)
+        .timeout(Duration::from_secs(cfg.timeout_secs))
+        .json(&json!({
+            "model": cfg.model,
+            "messages": messages,
+            "temperature": cfg.temperature,
+            "stream": false
+        }));
     if let Some(key) = &cfg.api_key {
         req = req.bearer_auth(key);
     }
@@ -1433,13 +1442,16 @@ where
     if messages.is_empty() {
         bail!("En az bir sohbet mesajı gereklidir.");
     }
-    let client = build_client(cfg.timeout_secs)?;
-    let mut req = client.post(&cfg.endpoint_url).json(&json!({
-        "model": cfg.model,
-        "messages": messages,
-        "temperature": cfg.temperature,
-        "stream": true
-    }));
+    let client = build_client()?;
+    let mut req = client
+        .post(&cfg.endpoint_url)
+        .timeout(Duration::from_secs(cfg.timeout_secs))
+        .json(&json!({
+            "model": cfg.model,
+            "messages": messages,
+            "temperature": cfg.temperature,
+            "stream": true
+        }));
     if let Some(key) = &cfg.api_key {
         req = req.bearer_auth(key);
     }
@@ -1553,7 +1565,7 @@ pub async fn qdrant_list_sources(
     max_points: usize,
 ) -> Result<Vec<SourceSummary>> {
     let col = validate_collection_name(collection)?;
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut offset: Option<Value> = None;
     let mut seen = 0usize;
@@ -1628,7 +1640,7 @@ pub async fn qdrant_delete_by_source(
     if src.is_empty() {
         bail!("Silinecek kaynak adı boş olamaz.");
     }
-    let client = build_client(cfg.timeout_secs)?;
+    let client = build_client()?;
     let body = json!({
         "filter": build_source_filter(src)
     });

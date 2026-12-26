@@ -381,13 +381,12 @@ pub async fn run_speedtest(
     if dl_url.is_empty() {
         bail!("İndirme URL'si boş olamaz.");
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()?;
+    let client = crate::tools::network::shared_http_client(true)?;
 
     let dl_start = Instant::now();
     let resp = client
         .get(dl_url)
+        .timeout(Duration::from_secs(60))
         .send()
         .await
         .with_context(|| format!("İndirme testi bağlantısı başarısız: {}", dl_url))?;
@@ -414,6 +413,7 @@ pub async fn run_speedtest(
             let ul_start = Instant::now();
             let ul_resp = client
                 .post(u)
+                .timeout(Duration::from_secs(60))
                 .header("Content-Type", "application/octet-stream")
                 .body(payload)
                 .send()
@@ -651,10 +651,7 @@ where
     let listener = TcpListener::bind(&addr)
         .await
         .with_context(|| format!("Proxy {} adresinde başlatılamadı", addr))?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+    let client = crate::tools::network::shared_http_client(false)?;
     let mut logs = Vec::new();
     let mut count = 0usize;
 
@@ -705,7 +702,9 @@ where
         let method =
             reqwest::Method::from_bytes(method_str.as_bytes()).unwrap_or(reqwest::Method::GET);
 
-        let mut req_builder = client.request(method, &target_url);
+        let mut req_builder = client
+            .request(method, &target_url)
+            .timeout(Duration::from_secs(30));
         let skip_headers: HashSet<&str> = ["host", "connection", "content-length"]
             .into_iter()
             .collect();
@@ -834,11 +833,10 @@ pub async fn run_graphql(
         None => json!({}),
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()?;
+    let client = crate::tools::network::shared_http_client(true)?;
     let mut req = client
         .post(url)
+        .timeout(Duration::from_secs(30))
         .header("Content-Type", "application/json")
         .json(&json!({
             "query": final_query,

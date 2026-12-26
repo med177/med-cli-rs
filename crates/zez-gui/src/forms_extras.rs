@@ -19,18 +19,21 @@ use crate::MedCliApp;
 impl MedCliApp {
     #[inline(never)]
     pub(crate) fn render_port_proc_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_net_forms) = self.net_forms.as_deref() else {
+            return div().into_any_element();
+        };
         let port_field = self.form_field(
             crate::locales::tr("port_number_2"),
             div()
                 .max_w(px(160.))
-                .child(Input::new(&self.pp_port).small()),
+                .child(Input::new(&_net_forms.pp_port).small()),
             cx,
         );
         let pid_field = self.form_field(
             crate::locales::tr("pid_to_kill_optional"),
             div()
                 .max_w(px(160.))
-                .child(Input::new(&self.pp_kill_pid).small()),
+                .child(Input::new(&_net_forms.pp_kill_pid).small()),
             cx,
         );
         let row = div()
@@ -53,7 +56,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("find_process_by_port"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let raw = this.pp_port.read(cx).value().trim().to_string();
+                        let raw = this
+                            .net_forms
+                            .as_deref()
+                            .map(|f| f.pp_port.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let Ok(port) = raw.parse::<u16>() else {
                             this.set_output(
                                 true,
@@ -84,7 +93,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("preview_kill_dry_run"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let raw = this.pp_kill_pid.read(cx).value().trim().to_string();
+                        let raw = this
+                            .net_forms
+                            .as_deref()
+                            .map(|f| f.pp_kill_pid.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let Ok(pid) = raw.parse::<u32>() else {
                             this.set_output(
                                 true,
@@ -112,7 +127,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("kill_process_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let raw = this.pp_kill_pid.read(cx).value().trim().to_string();
+                        let raw = this
+                            .net_forms
+                            .as_deref()
+                            .map(|f| f.pp_kill_pid.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let Ok(pid) = raw.parse::<u32>() else {
                             this.set_output(
                                 true,
@@ -145,10 +166,13 @@ impl MedCliApp {
 
     #[inline(never)]
     pub(crate) fn render_secrets_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_files_forms) = self.files_forms.as_deref() else {
+            return div().into_any_element();
+        };
         let path_row = self.path_field(
             "secrets-pick-dir",
             crate::locales::tr("file_or_folder_to_scan_2"),
-            &self.secrets_path,
+            &_files_forms.secrets_path,
             true,
             cx,
         );
@@ -156,7 +180,7 @@ impl MedCliApp {
             crate::locales::tr("max_findings"),
             div()
                 .max_w(px(140.))
-                .child(Input::new(&self.secrets_max).small()),
+                .child(Input::new(&_files_forms.secrets_max).small()),
             cx,
         );
         let btn = Button::new("secrets-scan-btn")
@@ -165,12 +189,19 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("scan_for_secrets"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let raw = this.secrets_path.read(cx).value().trim().to_string();
+                let raw = this
+                    .files_forms
+                    .as_deref()
+                    .map(|f| f.secrets_path.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let root = PathBuf::from(if raw.is_empty() { "." } else { &raw });
                 let max_findings = this
-                    .secrets_max
-                    .read(cx)
-                    .value()
+                    .files_forms
+                    .as_deref()
+                    .map(|f| f.secrets_max.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .parse::<usize>()
                     .unwrap_or(100);
@@ -206,10 +237,13 @@ impl MedCliApp {
 
     #[inline(never)]
     pub(crate) fn render_tail_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(ff) = self.files_forms.as_deref() else {
+            return div().into_any_element();
+        };
         let path_row = self.path_field(
             "tail-pick-file",
             crate::locales::tr("log_file_2"),
-            &self.tail_file,
+            &ff.tail_file,
             false,
             cx,
         );
@@ -217,7 +251,7 @@ impl MedCliApp {
             crate::locales::tr("last_n_lines"),
             div()
                 .max_w(px(140.))
-                .child(Input::new(&self.tail_lines).small()),
+                .child(Input::new(&ff.tail_lines).small()),
             cx,
         );
         let filter_field = self.form_field(
@@ -225,7 +259,7 @@ impl MedCliApp {
             div()
                 .min_w(px(180.))
                 .max_w(px(280.))
-                .child(Input::new(&self.tail_filter).small()),
+                .child(Input::new(&ff.tail_filter).small()),
             cx,
         );
         let ic_switch = Switch::new("tail-ignore-case")
@@ -248,7 +282,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("read_logs"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let raw = this.tail_file.read(cx).value().trim().to_string();
+                        let raw = this
+                            .files_forms
+                            .as_deref()
+                            .map(|f| f.tail_file.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         if raw.is_empty() {
                             this.set_output(
                                 true,
@@ -260,13 +300,20 @@ impl MedCliApp {
                             return;
                         }
                         let lines = this
-                            .tail_lines
-                            .read(cx)
-                            .value()
+                            .files_forms
+                            .as_deref()
+                            .map(|f| f.tail_lines.read(cx).value())
+                            .unwrap_or_default()
                             .trim()
                             .parse::<usize>()
                             .unwrap_or(100);
-                        let filter_raw = this.tail_filter.read(cx).value().trim().to_string();
+                        let filter_raw = this
+                            .files_forms
+                            .as_deref()
+                            .map(|f| f.tail_filter.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let opts = TailOptions {
                             path: PathBuf::from(raw),
                             lines,
@@ -290,9 +337,13 @@ impl MedCliApp {
                     .small()
                     .label("ERROR | WARN")
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.tail_filter.update(cx, |st, cx| {
-                            st.set_value("ERROR|WARN", window, cx);
-                        });
+                        if let Some(ent) =
+                            this.files_forms.as_deref().map(|f| f.tail_filter.clone())
+                        {
+                            ent.update(cx, |st, cx| {
+                                st.set_value("ERROR|WARN", window, cx);
+                            });
+                        }
                         cx.notify();
                     })),
             )

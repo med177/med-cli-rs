@@ -238,7 +238,7 @@ impl MedCliApp {
                 .child(label.clone())
         });
 
-        let output_text = self.output_state.read(cx).value().to_string();
+        let output_text: SharedString = self.output_state.read(cx).value();
         let is_output_empty = output_text.is_empty();
         let auto_mode = if self.active_page == Page::VectorChat
             && !is_output_empty
@@ -250,12 +250,36 @@ impl MedCliApp {
             OutputViewMode::Raw
         };
         let active_view = self.output_view.unwrap_or(auto_mode);
-        let parsed_table = if !is_output_empty {
-            parse_output_table(&output_text)
-        } else {
-            None
+        // Revizyon bazlı önbellek: çıktı değişmedikçe tablo/Markdown yeniden ayrıştırılmaz.
+        let (has_table, cached_table, cached_md) = {
+            let mut cache = self.output_cache.borrow_mut();
+            if cache.revision != self.output_revision {
+                cache.revision = self.output_revision;
+                cache.parsed_table = None;
+                cache.markdown_normalized = None;
+            }
+            let tbl = if is_output_empty {
+                None
+            } else {
+                cache
+                    .parsed_table
+                    .get_or_insert_with(|| parse_output_table(output_text.as_ref()).map(Arc::new))
+                    .clone()
+            };
+            let md = if !is_output_empty && active_view == OutputViewMode::Markdown {
+                Some(
+                    cache
+                        .markdown_normalized
+                        .get_or_insert_with(|| {
+                            SharedString::from(normalize_markdown_display(output_text.as_ref()))
+                        })
+                        .clone(),
+                )
+            } else {
+                None
+            };
+            (tbl.is_some(), tbl, md)
         };
-        let has_table = parsed_table.is_some();
 
         let normal_tab_btn = Button::new("output-tab-normal")
             .cursor_pointer()
@@ -409,6 +433,7 @@ impl MedCliApp {
                                         this.output_state.update(cx, |state, cx| {
                                             state.set_value(output.clone(), window, cx);
                                         });
+                                        this.output_revision = this.output_revision.wrapping_add(1);
                                         cx.notify();
                                     })),
                             )
@@ -459,13 +484,32 @@ impl MedCliApp {
                 .child(self.active_page.output_placeholder_for(self.lang))
                 .into_any_element()
         } else if active_view == OutputViewMode::Table {
-            if let Some(table) = parsed_table.as_ref() {
+            if let Some(table) = cached_table.as_ref() {
                 let tbl_q = self.table_filter.read(cx).value().to_string();
+                let indices = {
+                    let mut cache = self.output_cache.borrow_mut();
+                    let tv = &mut cache.table_view;
+                    if !tv.initialized
+                        || tv.revision != self.output_revision
+                        || tv.sort != self.table_sort
+                        || tv.filter != tbl_q
+                    {
+                        tv.initialized = true;
+                        tv.revision = self.output_revision;
+                        tv.sort = self.table_sort;
+                        tv.filter = tbl_q;
+                        tv.indices = Arc::new(crate::table_view::compute_table_indices(
+                            table, &tv.filter, tv.sort,
+                        ));
+                    }
+                    Arc::clone(&tv.indices)
+                };
                 let view_handle = cx.entity().clone();
                 let tbl_el = render_parsed_table(
-                    table,
-                    &tbl_q,
+                    Arc::clone(table),
+                    indices,
                     self.table_sort,
+                    &self.table_scroll_handle,
                     move |col, _, cx| {
                         view_handle.update(cx, |this, cx| {
                             this.table_sort = match this.table_sort {
@@ -513,13 +557,10 @@ impl MedCliApp {
                 .border_color(cx.theme().border)
                 .bg(cx.theme().background)
                 .child(
-                    TextView::markdown(
-                        "output-markdown-view",
-                        normalize_markdown_display(&output_text),
-                    )
-                    .selectable(true)
-                    .scrollable(true)
-                    .h(relative(1.0)),
+                    TextView::markdown("output-markdown-view", cached_md.unwrap_or_default())
+                        .selectable(true)
+                        .scrollable(true)
+                        .h(relative(1.0)),
                 );
             if is_split {
                 md_view.flex_1().min_h(px(180.)).into_any_element()

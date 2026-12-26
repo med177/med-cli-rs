@@ -27,12 +27,14 @@
   - Formlar: `forms_network*`, `forms_files*`, `forms_devtools*`, `forms_extras`, `forms_plus`, `forms_plugins`, `forms_vector`, `forms_roadmap`.
 - **Kalıcı Yapılandırma (`src/tools/config.rs`):** `GuiConfig` (`dark_mode`, `language`, `favorites`, `history`, `vector`, `presets`, `open_tabs`, `recent_editor_dirs`, `last_editor_dir`, `last_editor_files`, `editor_font_size`). **API anahtarları diske yazılmaz.**
 
-## Test & CI
-- `src/lib.rs`: 31 birim testi.
-- `tests/roadmap_core.rs`: 9 çevrimdışı çekirdek testi.
-- `tests/cli_integration.rs`: 6 uçtan uca CLI testi (`assert_cmd`, `tempfile`, `wat`; ağ testleri yerel `run_serve` sunucusunu kullanır).
-- `.github/workflows/ci.yml`: `cargo fmt --check`, `cargo clippy -p zez --all-targets -- -D warnings`, `cargo test -p zez`, `cargo check --workspace`.
-- `.github/workflows/release.yml`: Windows/Linux/macOS CLI ve GUI release artifact'ları.
+## Test, Profil & CI
+- `src/lib.rs`: 54 birim testi.
+- `tests/roadmap_core.rs`: 12 çevrimdışı çekirdek testi.
+- `tests/cli_integration.rs`: 8 uçtan uca CLI testi (`assert_cmd`, `tempfile`, `wat`; ağ testleri yerel `run_serve` sunucusunu kullanır).
+- `tests/editor_core.rs`: 8 çevrimdışı editör/terminal/launch testi.
+- **Derleme profilleri (`Cargo.toml`):** CLI için `[profile.release]` (`strip = true`, `lto = true`, `opt-level = "z"`) korunur; GUI için ayrı `[profile.release-gui]` (`opt-level = 3`, `lto = "thin"`, `strip = true`) kullanılır. Root `tokio` bağımlılığı yalnızca kullanılan 9 özellik ile sınırlıdır.
+- `.github/workflows/ci.yml`: `Swatinem/rust-cache@v2`, `cargo fmt --check`, `cargo clippy -p zez --all-targets -- -D warnings`, `cargo test -p zez`, wiki kırık link kontrolü ve `cargo check --workspace`.
+- `.github/workflows/release.yml`: `Swatinem/rust-cache@v2` (`prefix-key: cli` / `gui`); Windows/Linux/macOS CLI (`--release`) ve GUI (`--profile release-gui`) artifact'ları.
 
 ## Wiki ile Yerel RAG Kullanımı
 Wiki büyüdüğünde kendi aracımızla indekslenip sorgulanabilir:
@@ -41,4 +43,4 @@ zez vector local-ingest --db .zez_wiki.db wiki wiki/index.md
 zez vector local-ask --db .zez_wiki.db wiki "WASM sandbox nasıl çalışıyor?" --context-only --rerank
 ```
 
-İlgili kararlar: [0001-shared-core-and-modular-interfaces.md](decisions/0001-shared-core-and-modular-interfaces.md)
+İlgili kararlar: [0001-shared-core-and-modular-interfaces.md](decisions/0001-shared-core-and-modular-interfaces.md), [0004-sqlite-fts5-and-wal.md](decisions/0004-sqlite-fts5-and-wal.md), [0005-release-gui-profile.md](decisions/0005-release-gui-profile.md)

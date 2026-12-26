@@ -72,9 +72,11 @@ pub use tools::editor_launch::{
     resolve_launch_plan, strip_jsonc, LaunchAction, LaunchConfig, LaunchPlan,
 };
 pub use tools::editor_lsp::{
-    file_uri_to_path, is_lsp_server_installed, lsp_server_spec_for_language,
+    active_lsp_session_count, file_uri_to_path, has_active_lsp_session, is_lsp_server_installed,
+    lsp_server_spec_for_language, notify_lsp_did_change, notify_lsp_did_close, notify_lsp_did_save,
     parse_lsp_query_result, path_to_file_uri, query_editor_project_rag, run_lsp_query,
-    LspQueryKind, LspQueryResult, LspServerSpec,
+    shutdown_all_lsp_sessions, shutdown_lsp_session, LspQueryKind, LspQueryResult, LspServerSpec,
+    DEFAULT_LSP_DID_CHANGE_DEBOUNCE, DEFAULT_LSP_IDLE_TIMEOUT,
 };
 pub use tools::editor_preview::{
     detect_editor_preview_kind, extract_pdf_page_text, inspect_pdf_meta,
@@ -112,7 +114,8 @@ pub use tools::files_roadmap::{
 };
 pub use tools::network::{
     parse_ports, run_dns, run_download, run_ping, run_ping_with_callback, run_port_check,
-    run_request, DnsRecord, DnsRecordType, DownloadResult, HttpMethod, PortStatus, RequestResponse,
+    run_port_check_async, run_request, shared_http_client, DnsRecord, DnsRecordType,
+    DownloadResult, HttpMethod, PortStatus, RequestResponse,
 };
 pub use tools::network_extra::{
     format_headers_report, format_ip_report, format_subnet_report, format_tls_report,
@@ -142,8 +145,9 @@ pub use tools::plugins::{
     PluginRunResult,
 };
 pub use tools::plugins_extra::{
-    check_plugin_permissions, create_sample_wasm_plugin, install_plugin_from_git, run_wasm_plugin,
-    validate_plugin_manifest, ManifestValidationReport, WasmRunResult, KNOWN_PERMISSIONS,
+    check_plugin_permissions, clear_wasm_module_cache, create_sample_wasm_plugin,
+    install_plugin_from_git, run_wasm_plugin, validate_plugin_manifest, wasm_module_cache_len,
+    ManifestValidationReport, WasmRunResult, DEFAULT_WASM_MODULE_CACHE_CAPACITY, KNOWN_PERMISSIONS,
 };
 pub use tools::vector::{
     build_source_filter, chat_complete, chat_complete_stream, chunk_text, chunk_text_structured,
@@ -163,9 +167,10 @@ pub use tools::vector::{
     DEFAULT_EMBEDDING_URL, DEFAULT_INGEST_EXTENSIONS, DEFAULT_QDRANT_URL,
 };
 pub use tools::vector_roadmap::{
-    bm25_scores, extract_document_text, extract_docx_text, hybrid_rrf_fuse, local_rag_ask,
-    local_rag_ingest_dir, local_rag_ingest_file, parse_chat_history, rerank_hits,
-    strip_html_to_text, LocalDirIngestSummary, LocalIngestSummary, LocalVectorDb,
+    bm25_scores, cosine_similarity_le_bytes, extract_document_text, extract_docx_text,
+    hybrid_rrf_fuse, local_rag_ask, local_rag_ingest_dir, local_rag_ingest_file,
+    parse_chat_history, rerank_hits, strip_html_to_text, LocalDirIngestSummary, LocalIngestSummary,
+    LocalVectorDb,
 };
 
 #[cfg(test)]

@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use zip::write::SimpleFileOptions;
 
-use crate::tools::files::{format_bytes, run_hash_file, HashAlgorithm};
+use crate::tools::files::{format_bytes, hash_file_prefix_sha256, run_hash_file, HashAlgorithm};
+
+const DEDUP_PARTIAL_HASH_BYTES: usize = 4096;
 
 // ---------- Arşiv Oluştur / Çıkar (.zip ve .tar.gz) ----------
 
@@ -216,10 +218,28 @@ pub fn run_dedup(root_dir: &str) -> Result<DedupReport> {
         if paths.len() < 2 {
             continue;
         }
+        // Büyük eş-boyutlu dosyalarda tam SHA-256 öncesi ilk 4 KiB kısmi ön-hash ile ele.
+        let candidate_buckets: Vec<Vec<PathBuf>> = if size > DEDUP_PARTIAL_HASH_BYTES as u64 {
+            let mut by_prefix: HashMap<[u8; 32], Vec<PathBuf>> = HashMap::new();
+            for p in paths {
+                if let Ok(prefix_hash) = hash_file_prefix_sha256(&p, DEDUP_PARTIAL_HASH_BYTES) {
+                    by_prefix.entry(prefix_hash).or_default().push(p);
+                }
+            }
+            by_prefix
+                .into_values()
+                .filter(|bucket| bucket.len() >= 2)
+                .collect()
+        } else {
+            vec![paths]
+        };
+
         let mut by_hash: HashMap<String, Vec<PathBuf>> = HashMap::new();
-        for p in paths {
-            if let Ok(res) = run_hash_file(&p.to_string_lossy(), HashAlgorithm::Sha256, None) {
-                by_hash.entry(res.digest).or_default().push(p);
+        for bucket in candidate_buckets {
+            for p in bucket {
+                if let Ok(res) = run_hash_file(&p.to_string_lossy(), HashAlgorithm::Sha256, None) {
+                    by_hash.entry(res.digest).or_default().push(p);
+                }
             }
         }
         for (hash, dup_paths) in by_hash {

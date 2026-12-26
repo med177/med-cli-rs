@@ -112,10 +112,7 @@ pub struct HeadersReport {
 }
 
 pub async fn run_headers_inspect(url: &str, max_redirects: usize) -> Result<HeadersReport> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(10))
-        .build()?;
+    let client = crate::tools::network::shared_http_client(false)?;
 
     let mut current_url = url.trim().to_string();
     if current_url.is_empty() {
@@ -126,7 +123,11 @@ pub async fn run_headers_inspect(url: &str, max_redirects: usize) -> Result<Head
 
     for _ in 0..max_hops {
         let start = Instant::now();
-        let resp = client.get(&current_url).send().await?;
+        let resp = client
+            .get(&current_url)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await?;
         let elapsed_ms = start.elapsed().as_millis();
         let status = resp.status();
         let status_code = status.as_u16();
@@ -268,10 +269,13 @@ pub async fn run_ip_info(include_public: bool) -> Result<IpReport> {
     interfaces.sort();
 
     let public_ip = if include_public {
-        let client = reqwest::Client::builder()
+        let client = crate::tools::network::shared_http_client(true)?;
+        match client
+            .get("https://api.ipify.org")
             .timeout(Duration::from_secs(5))
-            .build()?;
-        match client.get("https://api.ipify.org").send().await {
+            .send()
+            .await
+        {
             Ok(resp) if resp.status().is_success() => {
                 Some(resp.text().await.unwrap_or_default().trim().to_string())
             }

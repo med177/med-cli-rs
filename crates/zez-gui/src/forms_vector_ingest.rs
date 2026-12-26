@@ -56,7 +56,10 @@ impl MedCliApp {
 
     #[inline(never)]
     pub(crate) fn render_vector_ingest_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let cur_embed = self.vec_embed_model.read(cx).value().trim().to_string();
+        let Some(vf) = self.vec_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        let cur_embed = vf.vec_embed_model.read(cx).value().trim().to_string();
         let embed_models = self.vec_available_models.clone();
         let embed_dd = self.render_string_dropdown(
             "vec-embed-model-dd",
@@ -65,9 +68,11 @@ impl MedCliApp {
             embed_models,
             "Modelleri Yenile (Ollama)",
             |this, val, window, cx| {
-                this.vec_embed_model.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
+                if let Some(ent) = this.vec_forms.as_deref().map(|f| f.vec_embed_model.clone()) {
+                    ent.update(cx, |st, cx| {
+                        st.set_value(val, window, cx);
+                    });
+                }
             },
             cx,
         );
@@ -81,11 +86,11 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(220.))
                     .max_w(px(340.))
-                    .child(self.form_field("qdrant_url", Input::new(&self.vec_qdrant_url), cx)),
+                    .child(self.form_field("qdrant_url", Input::new(&vf.vec_qdrant_url), cx)),
             )
             .child(div().w(px(140.)).child(self.form_field(
                 crate::locales::tr("collection_2"),
-                Input::new(&self.vec_collection),
+                Input::new(&vf.vec_collection),
                 cx,
             )))
             .child(div().w(px(185.)).child(embed_dd))
@@ -104,12 +109,12 @@ impl MedCliApp {
             .gap_3()
             .child(div().flex_1().min_w(px(280.)).child(self.form_field(
                 "embedding_url",
-                Input::new(&self.vec_embed_url),
+                Input::new(&vf.vec_embed_url),
                 cx,
             )))
             .child(div().flex_1().min_w(px(280.)).child(self.form_field(
                 "chat_url",
-                Input::new(&self.vec_chat_url),
+                Input::new(&vf.vec_chat_url),
                 cx,
             )));
 
@@ -123,21 +128,21 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("qdrant_api_key", Input::new(&self.vec_qdrant_key), cx)),
+                    .child(self.form_field("qdrant_api_key", Input::new(&vf.vec_qdrant_key), cx)),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("embedding_key", Input::new(&self.vec_embed_key), cx)),
+                    .child(self.form_field("embedding_key", Input::new(&vf.vec_embed_key), cx)),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w(px(160.))
                     .max_w(px(260.))
-                    .child(self.form_field("chat_api_key", Input::new(&self.vec_chat_key), cx)),
+                    .child(self.form_field("chat_api_key", Input::new(&vf.vec_chat_key), cx)),
             );
 
         let dist_buttons = vec![
@@ -152,12 +157,12 @@ impl MedCliApp {
             .gap_3()
             .child(div().w(px(96.)).child(self.form_field(
                 "chunk_size",
-                Input::new(&self.vec_chunk_size),
+                Input::new(&vf.vec_chunk_size),
                 cx,
             )))
             .child(div().w(px(86.)).child(self.form_field(
                 "overlap",
-                Input::new(&self.vec_overlap),
+                Input::new(&vf.vec_overlap),
                 cx,
             )))
             .child(
@@ -205,7 +210,7 @@ impl MedCliApp {
             .child(self.path_field(
                 "pick-vec-ingest-dir",
                 crate::locales::tr("folder_path_2"),
-                &self.vec_ingest_dir,
+                &vf.vec_ingest_dir,
                 true,
                 cx,
             ))
@@ -217,7 +222,7 @@ impl MedCliApp {
                     .gap_2()
                     .child(div().flex_1().min_w(px(200.)).child(self.form_field(
                         crate::locales::tr("extensions_comma_separated_2"),
-                        Input::new(&self.vec_extensions),
+                        Input::new(&vf.vec_extensions),
                         cx,
                     )))
                     .child(self.vec_btn(
@@ -235,13 +240,13 @@ impl MedCliApp {
             .gap_2()
             .child(self.form_field(
                 crate::locales::tr("source_name_e_g_architecture_md_for_updates"),
-                Input::new(&self.vec_ids),
+                Input::new(&vf.vec_ids),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-input",
                 crate::locales::tr("text_or_load_from_file_2"),
-                &self.vec_input,
+                &vf.vec_input,
                 px(130.),
                 cx,
             ))
@@ -301,20 +306,37 @@ impl MedCliApp {
                 return;
             }
         };
-        let col = self.vec_collection.read(cx).value().to_string();
-        let dir = self.vec_ingest_dir.read(cx).value().to_string();
-        let exts = self.vec_extensions.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let dir = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_ingest_dir.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let exts = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_extensions.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chunk_size.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(800);
         let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_overlap.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(100);
@@ -337,19 +359,31 @@ impl MedCliApp {
     }
 
     pub(crate) fn action_vec_chunk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw = self.vec_input.read(cx).value().to_string();
-        let src = self.vec_ids.read(cx).value().to_string();
+        let raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_input.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let src = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_ids.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chunk_size.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(800);
         let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_overlap.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(100);
@@ -388,7 +422,12 @@ impl MedCliApp {
                 return;
             }
         };
-        let raw = self.vec_input.read(cx).value().to_string();
+        let raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_input.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Embedding üretiliyor...",
             "Embedding",
@@ -411,20 +450,37 @@ impl MedCliApp {
                 return;
             }
         };
-        let col = self.vec_collection.read(cx).value().to_string();
-        let raw = self.vec_input.read(cx).value().to_string();
-        let src = self.vec_ids.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_input.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let src = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_ids.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let chunk_size = self
-            .vec_chunk_size
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chunk_size.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(800);
         let overlap = self
-            .vec_overlap
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_overlap.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(100);

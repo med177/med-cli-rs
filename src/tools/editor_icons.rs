@@ -343,6 +343,10 @@ pub fn discover_vscode_icon_theme() -> Option<VsCodeIconTheme> {
             let Ok(pkg_raw) = fs::read_to_string(&pkg_path) else {
                 continue;
             };
+            // Tam JSON ayrıştırmadan önce hızlı alt-metin ön filtresi (eklentilerin çoğu ikon teması içermez).
+            if !pkg_raw.contains("iconThemes") {
+                continue;
+            }
             let Ok(pkg) = serde_json::from_str::<Value>(&pkg_raw) else {
                 continue;
             };

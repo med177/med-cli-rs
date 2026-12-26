@@ -20,9 +20,9 @@ impl MedCliApp {
                 let mut cmd = format!(
                     "zez request --method {} --url {}",
                     self.req_method.as_str().to_ascii_lowercase(),
-                    q(&self.req_url.read(cx).value())
+                    q(&self.net_forms.as_deref().map(|f| f.req_url.read(cx).value()).unwrap_or_default())
                 );
-                let body = self.req_body.read(cx).value();
+                let body = self.net_forms.as_deref().map(|f| f.req_body.read(cx).value()).unwrap_or_default();
                 if !body.trim().is_empty() {
                     cmd.push_str(&format!(" --body '{}'", body.trim()));
                 }
@@ -30,25 +30,25 @@ impl MedCliApp {
             }
             Page::Ping => format!(
                 "zez ping {} --count {}",
-                q(&self.ping_host.read(cx).value()),
-                self.ping_count.read(cx).value().trim()
+                q(&self.net_forms.as_deref().map(|f| f.ping_host.read(cx).value()).unwrap_or_default()),
+                self.net_forms.as_deref().map(|f| f.ping_count.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Port => format!(
                 "zez port {} --ports {} --timeout-ms {}",
-                q(&self.port_host.read(cx).value()),
-                q(&self.port_list.read(cx).value()),
-                self.port_timeout.read(cx).value().trim()
+                q(&self.net_forms.as_deref().map(|f| f.port_host.read(cx).value()).unwrap_or_default()),
+                q(&self.net_forms.as_deref().map(|f| f.port_list.read(cx).value()).unwrap_or_default()),
+                self.net_forms.as_deref().map(|f| f.port_timeout.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Download => format!(
                 "zez download --url {} --output {}",
-                q(&self.dl_url.read(cx).value()),
-                q(&self.dl_output.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.dl_url.read(cx).value()).unwrap_or_default()),
+                q(&self.net_forms.as_deref().map(|f| f.dl_output.read(cx).value()).unwrap_or_default())
             ),
             Page::Dns => {
-                let srv = self.dns_server.read(cx).value();
+                let srv = self.net_forms.as_deref().map(|f| f.dns_server.read(cx).value()).unwrap_or_default();
                 let mut cmd = format!(
                     "zez dns {} --type {}",
-                    q(&self.dns_domain.read(cx).value()),
+                    q(&self.net_forms.as_deref().map(|f| f.dns_domain.read(cx).value()).unwrap_or_default()),
                     self.dns_type.as_str().to_ascii_lowercase()
                 );
                 if !srv.trim().is_empty() {
@@ -58,12 +58,12 @@ impl MedCliApp {
             }
             Page::Tls => format!(
                 "zez tls {} --port {}",
-                q(&self.tls_host.read(cx).value()),
-                self.tls_port.read(cx).value().trim()
+                q(&self.net_forms.as_deref().map(|f| f.tls_host.read(cx).value()).unwrap_or_default()),
+                self.net_forms.as_deref().map(|f| f.tls_port.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Headers => format!(
                 "zez headers {}",
-                q(&self.headers_url.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.headers_url.read(cx).value()).unwrap_or_default())
             ),
             Page::Ip => {
                 if self.ip_include_public {
@@ -74,11 +74,11 @@ impl MedCliApp {
             }
             Page::Subnet => format!(
                 "zez subnet {}",
-                q(&self.subnet_cidr.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.subnet_cidr.read(cx).value()).unwrap_or_default())
             ),
             Page::Whois => {
-                let srv = self.whois_server.read(cx).value();
-                let mut cmd = format!("zez whois {}", q(&self.whois_query.read(cx).value()));
+                let srv = self.net_forms.as_deref().map(|f| f.whois_server.read(cx).value()).unwrap_or_default();
+                let mut cmd = format!("zez whois {}", q(&self.net_forms.as_deref().map(|f| f.whois_query.read(cx).value()).unwrap_or_default()));
                 if !srv.trim().is_empty() {
                     cmd.push_str(&format!(" --server {}", q(&srv)));
                 }
@@ -86,24 +86,24 @@ impl MedCliApp {
             }
             Page::Serve => format!(
                 "zez serve --dir {} --bind {} --port {}",
-                q(&self.serve_dir.read(cx).value()),
-                q(&self.serve_bind.read(cx).value()),
-                self.serve_port.read(cx).value().trim()
+                q(&self.net_forms.as_deref().map(|f| f.serve_dir.read(cx).value()).unwrap_or_default()),
+                q(&self.net_forms.as_deref().map(|f| f.serve_bind.read(cx).value()).unwrap_or_default()),
+                self.net_forms.as_deref().map(|f| f.serve_port.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Bench => format!(
                 "zez bench {} -n {} -c {}",
-                q(&self.bench_url.read(cx).value()),
-                self.bench_total.read(cx).value().trim(),
-                self.bench_conc.read(cx).value().trim()
+                q(&self.net_forms.as_deref().map(|f| f.bench_url.read(cx).value()).unwrap_or_default()),
+                self.net_forms.as_deref().map(|f| f.bench_total.read(cx).value()).unwrap_or_default().trim(),
+                self.net_forms.as_deref().map(|f| f.bench_conc.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Lookup => format!(
                 "zez lookup {}",
-                q(&self.lookup_code.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.lookup_code.read(cx).value()).unwrap_or_default())
             ),
             Page::Mac => {
-                let v = self.mac_input.read(cx).value();
+                let v = self.net_forms.as_deref().map(|f| f.mac_input.read(cx).value()).unwrap_or_default();
                 if v.trim().is_empty() {
-                    format!("zez mac --count {}", self.mac_count.read(cx).value().trim())
+                    format!("zez mac --count {}", self.net_forms.as_deref().map(|f| f.mac_count.read(cx).value()).unwrap_or_default().trim())
                 } else {
                     format!("zez mac {}", q(&v))
                 }
@@ -111,19 +111,19 @@ impl MedCliApp {
             Page::Probe => "zez probe https://example.com ...".to_string(),
             Page::Ws => format!(
                 "zez ws {} --message {}",
-                q(&self.ws_url.read(cx).value()),
-                q(&self.ws_message.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.ws_url.read(cx).value()).unwrap_or_default()),
+                q(&self.net_forms.as_deref().map(|f| f.ws_message.read(cx).value()).unwrap_or_default())
             ),
             Page::Crypto => format!(
                 "zez crypto hmac {} {}",
-                q(&self.crypto_secret.read(cx).value()),
-                q(&self.crypto_input.read(cx).value())
+                q(&self.net_forms.as_deref().map(|f| f.crypto_secret.read(cx).value()).unwrap_or_default()),
+                q(&self.net_forms.as_deref().map(|f| f.crypto_input.read(cx).value()).unwrap_or_default())
             ),
             Page::Copy => {
                 let mut cmd = format!(
                     "zez copy --source {} --destination {}",
-                    q(&self.copy_source.read(cx).value()),
-                    q(&self.copy_destination.read(cx).value())
+                    q(&self.files_forms.as_deref().map(|f| f.copy_source.read(cx).value()).unwrap_or_default()),
+                    q(&self.files_forms.as_deref().map(|f| f.copy_destination.read(cx).value()).unwrap_or_default())
                 );
                 if self.copy_recursive {
                     cmd.push_str(" --recursive");
@@ -136,16 +136,16 @@ impl MedCliApp {
                     format!(
                         "zez hash --algorithm {} --file {}",
                         algo,
-                        q(&self.hash_file.read(cx).value())
+                        q(&self.files_forms.as_deref().map(|f| f.hash_file.read(cx).value()).unwrap_or_default())
                     )
                 } else {
                     format!(
                         "zez hash --algorithm {} --text {}",
                         algo,
-                        q(&self.hash_text.read(cx).value())
+                        q(&self.files_forms.as_deref().map(|f| f.hash_text.read(cx).value()).unwrap_or_default())
                     )
                 };
-                let exp = self.hash_expected.read(cx).value();
+                let exp = self.files_forms.as_deref().map(|f| f.hash_expected.read(cx).value()).unwrap_or_default();
                 if !exp.trim().is_empty() {
                     cmd.push_str(&format!(" --expected {}", q(&exp)));
                 }
@@ -154,10 +154,10 @@ impl MedCliApp {
             Page::Search => {
                 let mut cmd = format!(
                     "zez search --root {}",
-                    q(&self.search_root.read(cx).value())
+                    q(&self.files_forms.as_deref().map(|f| f.search_root.read(cx).value()).unwrap_or_default())
                 );
-                let name = self.search_name.read(cx).value();
-                let content = self.search_content.read(cx).value();
+                let name = self.files_forms.as_deref().map(|f| f.search_name.read(cx).value()).unwrap_or_default();
+                let content = self.files_forms.as_deref().map(|f| f.search_content.read(cx).value()).unwrap_or_default();
                 if !name.trim().is_empty() {
                     cmd.push_str(&format!(" --name {}", q(&name)));
                 }
@@ -168,24 +168,24 @@ impl MedCliApp {
             }
             Page::Du => format!(
                 "zez du {} --max-items {}",
-                q(&self.du_path.read(cx).value()),
-                self.du_max_items.read(cx).value().trim()
+                q(&self.files_forms.as_deref().map(|f| f.du_path.read(cx).value()).unwrap_or_default()),
+                self.files_forms.as_deref().map(|f| f.du_max_items.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Archive => format!(
                 "zez archive {:?} --source {} --destination {}",
                 self.archive_action,
-                q(&self.archive_source.read(cx).value()),
-                q(&self.archive_dest.read(cx).value())
+                q(&self.files_forms.as_deref().map(|f| f.archive_source.read(cx).value()).unwrap_or_default()),
+                q(&self.files_forms.as_deref().map(|f| f.archive_dest.read(cx).value()).unwrap_or_default())
             )
             .to_ascii_lowercase(),
-            Page::Dedup => format!("zez dedup {}", q(&self.dedup_dir.read(cx).value())),
+            Page::Dedup => format!("zez dedup {}", q(&self.files_forms.as_deref().map(|f| f.dedup_dir.read(cx).value()).unwrap_or_default())),
             Page::Rename => {
                 let mut cmd = format!(
                     "zez rename --dir {}",
-                    q(&self.rename_dir.read(cx).value())
+                    q(&self.files_forms.as_deref().map(|f| f.rename_dir.read(cx).value()).unwrap_or_default())
                 );
-                let pre = self.rename_prefix.read(cx).value();
-                let suf = self.rename_suffix.read(cx).value();
+                let pre = self.files_forms.as_deref().map(|f| f.rename_prefix.read(cx).value()).unwrap_or_default();
+                let suf = self.files_forms.as_deref().map(|f| f.rename_suffix.read(cx).value()).unwrap_or_default();
                 if !pre.is_empty() {
                     cmd.push_str(&format!(" --prefix {}", q(&pre)));
                 }
@@ -199,14 +199,14 @@ impl MedCliApp {
             }
             Page::Watch => format!(
                 "zez watch {} --interval-ms {} --max-events {}",
-                q(&self.watch_path.read(cx).value()),
-                self.watch_interval.read(cx).value().trim(),
-                self.watch_max_events.read(cx).value().trim()
+                q(&self.files_forms.as_deref().map(|f| f.watch_path.read(cx).value()).unwrap_or_default()),
+                self.files_forms.as_deref().map(|f| f.watch_interval.read(cx).value()).unwrap_or_default().trim(),
+                self.files_forms.as_deref().map(|f| f.watch_max_events.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Sysinfo => "zez sysinfo".to_string(),
             Page::Env => {
-                let ex = self.env_example.read(cx).value();
-                let mut cmd = format!("zez env {}", q(&self.env_file.read(cx).value()));
+                let ex = self.files_forms.as_deref().map(|f| f.env_example.read(cx).value()).unwrap_or_default();
+                let mut cmd = format!("zez env {}", q(&self.files_forms.as_deref().map(|f| f.env_file.read(cx).value()).unwrap_or_default()));
                 if !ex.trim().is_empty() {
                     cmd.push_str(&format!(" --example {}", q(&ex)));
                 }
@@ -214,24 +214,24 @@ impl MedCliApp {
             }
             Page::Eol => format!(
                 "zez eol {} --mode detect",
-                q(&self.eol_file.read(cx).value())
+                q(&self.files_forms.as_deref().map(|f| f.eol_file.read(cx).value()).unwrap_or_default())
             ),
-            Page::Loc => format!("zez loc {}", q(&self.loc_dir.read(cx).value())),
+            Page::Loc => format!("zez loc {}", q(&self.files_forms.as_deref().map(|f| f.loc_dir.read(cx).value()).unwrap_or_default())),
             Page::Split => format!(
                 "zez split split {} --chunk-kb {} --output-dir {}",
-                q(&self.split_source.read(cx).value()),
-                self.split_chunk_kb.read(cx).value().trim(),
-                q(&self.split_dest.read(cx).value())
+                q(&self.files_forms.as_deref().map(|f| f.split_source.read(cx).value()).unwrap_or_default()),
+                self.files_forms.as_deref().map(|f| f.split_chunk_kb.read(cx).value()).unwrap_or_default().trim(),
+                q(&self.files_forms.as_deref().map(|f| f.split_dest.read(cx).value()).unwrap_or_default())
             ),
             Page::Ps => {
-                let f = self.ps_filter.read(cx).value();
-                let mut cmd = format!("zez ps --limit {}", self.ps_limit.read(cx).value().trim());
+                let f = self.files_forms.as_deref().map(|f| f.ps_filter.read(cx).value()).unwrap_or_default();
+                let mut cmd = format!("zez ps --limit {}", self.files_forms.as_deref().map(|f| f.ps_limit.read(cx).value()).unwrap_or_default().trim());
                 if !f.trim().is_empty() {
                     cmd.push_str(&format!(" --filter {}", q(&f)));
                 }
                 cmd
             }
-            Page::Clean => format!("zez clean {}", q(&self.clean_dir.read(cx).value())),
+            Page::Clean => format!("zez clean {}", q(&self.files_forms.as_deref().map(|f| f.clean_dir.read(cx).value()).unwrap_or_default())),
             Page::Clip => "zez clip".to_string(),
             Page::Json => "zez json --file veri.json --action format".to_string(),
             Page::Encode => format!(
@@ -242,10 +242,10 @@ impl MedCliApp {
             Page::JwtSign => "zez jwt-sign sign '<secret>' --file payload.json".to_string(),
             Page::Gen => format!(
                 "zez gen uuid --count {}",
-                self.gen_count.read(cx).value().trim()
+                self.dev_forms.as_deref().map(|f| f.gen_count.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Time => {
-                let v = self.time_input.read(cx).value();
+                let v = self.dev_forms.as_deref().map(|f| f.time_input.read(cx).value()).unwrap_or_default();
                 if v.trim().is_empty() {
                     "zez time".to_string()
                 } else {
@@ -254,14 +254,14 @@ impl MedCliApp {
             }
             Page::Regex => format!(
                 "zez regex {} '<metin>'",
-                q(&self.regex_pattern.read(cx).value())
+                q(&self.dev_forms.as_deref().map(|f| f.regex_pattern.read(cx).value()).unwrap_or_default())
             ),
             Page::Diff => {
                 if self.diff_files_mode {
                     format!(
                         "zez diff {} {} --files",
-                        q(&self.diff_left_file.read(cx).value()),
-                        q(&self.diff_right_file.read(cx).value())
+                        q(&self.dev_forms.as_deref().map(|f| f.diff_left_file.read(cx).value()).unwrap_or_default()),
+                        q(&self.dev_forms.as_deref().map(|f| f.diff_right_file.read(cx).value()).unwrap_or_default())
                     )
                 } else {
                     "zez diff '<sol>' '<sağ>'".to_string()
@@ -269,12 +269,12 @@ impl MedCliApp {
             }
             Page::Convert => format!(
                 "zez convert color {}",
-                q(&self.convert_input.read(cx).value())
+                q(&self.dev_forms.as_deref().map(|f| f.convert_input.read(cx).value()).unwrap_or_default())
             ),
             Page::Cron => format!(
                 "zez cron {} --next {}",
-                q(&self.cron_expr.read(cx).value()),
-                self.cron_count.read(cx).value().trim()
+                q(&self.dev_forms.as_deref().map(|f| f.cron_expr.read(cx).value()).unwrap_or_default()),
+                self.dev_forms.as_deref().map(|f| f.cron_count.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Format => format!(
                 "zez format --file veri.{} --from {} --to {}",
@@ -283,8 +283,8 @@ impl MedCliApp {
                 self.format_to.as_str().to_ascii_lowercase()
             ),
             Page::Qr => {
-                let svg = self.qr_svg_path.read(cx).value();
-                let mut cmd = format!("zez qr {}", q(&self.qr_content.read(cx).value()));
+                let svg = self.dev_forms.as_deref().map(|f| f.qr_svg_path.read(cx).value()).unwrap_or_default();
+                let mut cmd = format!("zez qr {}", q(&self.dev_forms.as_deref().map(|f| f.qr_content.read(cx).value()).unwrap_or_default()));
                 if !svg.trim().is_empty() {
                     cmd.push_str(&format!(" --svg {}", q(&svg)));
                 }
@@ -292,11 +292,11 @@ impl MedCliApp {
             }
             Page::Mock => format!(
                 "zez mock --kind lorem --count {}",
-                self.mock_count.read(cx).value().trim()
+                self.dev_forms.as_deref().map(|f| f.mock_count.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Jq => format!(
                 "zez jq {} --file veri.json",
-                q(&self.jq_query.read(cx).value())
+                q(&self.dev_forms.as_deref().map(|f| f.jq_query.read(cx).value()).unwrap_or_default())
             ),
             Page::Sql => "zez sql --file sorgu.sql".to_string(),
             Page::Curl => "zez curl --file istek.sh".to_string(),
@@ -306,49 +306,49 @@ impl MedCliApp {
             ),
             Page::Text => "zez text --file metin.txt --action stats".to_string(),
             Page::Md => "zez md --file README.md".to_string(),
-            Page::Chmod => format!("zez chmod {}", q(&self.chmod_input.read(cx).value())),
+            Page::Chmod => format!("zez chmod {}", q(&self.dev_forms.as_deref().map(|f| f.chmod_input.read(cx).value()).unwrap_or_default())),
             Page::Semver => format!(
                 "zez semver {} {}",
-                q(&self.semver_left.read(cx).value()),
-                q(&self.semver_right.read(cx).value())
+                q(&self.dev_forms.as_deref().map(|f| f.semver_left.read(cx).value()).unwrap_or_default()),
+                q(&self.dev_forms.as_deref().map(|f| f.semver_right.read(cx).value()).unwrap_or_default())
             ),
             Page::Hexdump => format!(
                 "zez hexdump {} --max-bytes {}",
-                q(&self.hexdump_file.read(cx).value()),
-                self.hexdump_max.read(cx).value().trim()
+                q(&self.dev_forms.as_deref().map(|f| f.hexdump_file.read(cx).value()).unwrap_or_default()),
+                self.dev_forms.as_deref().map(|f| f.hexdump_max.read(cx).value()).unwrap_or_default().trim()
             ),
-            Page::Url => format!("zez url {}", q(&self.url_parse_input.read(cx).value())),
-            Page::Cert => format!("zez cert {}", q(&self.cert_file.read(cx).value())),
+            Page::Url => format!("zez url {}", q(&self.dev_forms.as_deref().map(|f| f.url_parse_input.read(cx).value()).unwrap_or_default())),
+            Page::Cert => format!("zez cert {}", q(&self.dev_forms.as_deref().map(|f| f.cert_file.read(cx).value()).unwrap_or_default())),
             Page::Unit => format!(
                 "zez unit {} {} {}",
-                self.unit_value.read(cx).value().trim(),
-                self.unit_from.read(cx).value().trim(),
-                self.unit_to.read(cx).value().trim()
+                self.dev_forms.as_deref().map(|f| f.unit_value.read(cx).value()).unwrap_or_default().trim(),
+                self.dev_forms.as_deref().map(|f| f.unit_from.read(cx).value()).unwrap_or_default().trim(),
+                self.dev_forms.as_deref().map(|f| f.unit_to.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Gitignore => format!(
                 "zez gitignore {}",
-                q(&self.gitignore_templates.read(cx).value())
+                q(&self.dev_forms.as_deref().map(|f| f.gitignore_templates.read(cx).value()).unwrap_or_default())
             ),
             Page::VectorChat => format!(
                 "zez vector --url {} ask {} \"<soru>\" --limit {} --min-score {} --embed-model {} --chat-model {}",
-                q(&self.vec_qdrant_url.read(cx).value()),
-                q(&self.vec_collection.read(cx).value()),
-                self.vec_limit.read(cx).value().trim(),
-                self.vec_min_score.read(cx).value().trim(),
-                q(&self.vec_embed_model.read(cx).value()),
-                q(&self.vec_chat_model.read(cx).value()),
+                q(&self.vec_forms.as_deref().map(|f| f.vec_qdrant_url.read(cx).value()).unwrap_or_default()),
+                q(&self.vec_forms.as_deref().map(|f| f.vec_collection.read(cx).value()).unwrap_or_default()),
+                self.vec_forms.as_deref().map(|f| f.vec_limit.read(cx).value()).unwrap_or_default().trim(),
+                self.vec_forms.as_deref().map(|f| f.vec_min_score.read(cx).value()).unwrap_or_default().trim(),
+                q(&self.vec_forms.as_deref().map(|f| f.vec_embed_model.read(cx).value()).unwrap_or_default()),
+                q(&self.vec_forms.as_deref().map(|f| f.vec_chat_model.read(cx).value()).unwrap_or_default()),
             ),
             Page::VectorIngest => {
-                let col = q(&self.vec_collection.read(cx).value());
-                let url = q(&self.vec_qdrant_url.read(cx).value());
-                let dir = self.vec_ingest_dir.read(cx).value();
+                let col = q(&self.vec_forms.as_deref().map(|f| f.vec_collection.read(cx).value()).unwrap_or_default());
+                let url = q(&self.vec_forms.as_deref().map(|f| f.vec_qdrant_url.read(cx).value()).unwrap_or_default());
+                let dir = self.vec_forms.as_deref().map(|f| f.vec_ingest_dir.read(cx).value()).unwrap_or_default();
                 if !dir.trim().is_empty() {
                     format!(
                         "zez vector --url {} ingest-dir {} {} --extensions {} --auto-create{}",
                         url,
                         col,
                         q(&dir),
-                        q(&self.vec_extensions.read(cx).value()),
+                        q(&self.vec_forms.as_deref().map(|f| f.vec_extensions.read(cx).value()).unwrap_or_default()),
                         if self.vec_replace_source { " --replace-source" } else { "" },
                     )
                 } else {
@@ -356,18 +356,18 @@ impl MedCliApp {
                         "zez vector --url {} ingest {} --file <dosya> --auto-create --embed-model {}",
                         url,
                         col,
-                        q(&self.vec_embed_model.read(cx).value()),
+                        q(&self.vec_forms.as_deref().map(|f| f.vec_embed_model.read(cx).value()).unwrap_or_default()),
                     )
                 }
             }
             Page::VectorManage => format!(
                 "zez vector --url {} sources {}",
-                q(&self.vec_qdrant_url.read(cx).value()),
-                q(&self.vec_collection.read(cx).value())
+                q(&self.vec_forms.as_deref().map(|f| f.vec_qdrant_url.read(cx).value()).unwrap_or_default()),
+                q(&self.vec_forms.as_deref().map(|f| f.vec_collection.read(cx).value()).unwrap_or_default())
             ),
             Page::PortProc => {
-                let port = self.pp_port.read(cx).value();
-                let pid = self.pp_kill_pid.read(cx).value();
+                let port = self.net_forms.as_deref().map(|f| f.pp_port.read(cx).value()).unwrap_or_default();
+                let pid = self.net_forms.as_deref().map(|f| f.pp_kill_pid.read(cx).value()).unwrap_or_default();
                 if !pid.trim().is_empty() {
                     format!(
                         "zez port-proc {} --kill-pid {}",
@@ -380,16 +380,16 @@ impl MedCliApp {
             }
             Page::Secrets => format!(
                 "zez secrets {} --max-findings {}",
-                q(&self.secrets_path.read(cx).value()),
-                self.secrets_max.read(cx).value().trim()
+                q(&self.files_forms.as_deref().map(|f| f.secrets_path.read(cx).value()).unwrap_or_default()),
+                self.files_forms.as_deref().map(|f| f.secrets_max.read(cx).value()).unwrap_or_default().trim()
             ),
             Page::Tail => {
                 let mut cmd = format!(
                     "zez tail {} -n {}",
-                    q(&self.tail_file.read(cx).value()),
-                    self.tail_lines.read(cx).value().trim()
+                    q(&self.files_forms.as_deref().map(|f| f.tail_file.read(cx).value()).unwrap_or_default()),
+                    self.files_forms.as_deref().map(|f| f.tail_lines.read(cx).value()).unwrap_or_default().trim()
                 );
-                let f = self.tail_filter.read(cx).value();
+                let f = self.files_forms.as_deref().map(|f| f.tail_filter.read(cx).value()).unwrap_or_default();
                 if !f.trim().is_empty() {
                     cmd.push_str(&format!(" --filter {}", q(&f)));
                 }

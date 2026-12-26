@@ -202,3 +202,139 @@ fn local_rag_ingest_dir_indexes_supported_files_and_skips_ignored() {
         .unwrap();
     assert_eq!(hits[0].source, "sub/bilgi.html");
 }
+
+#[test]
+fn local_vector_db_migrates_legacy_db_to_fts5_and_zero_alloc_cosine() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("legacy.db");
+
+    // Eski şema (chunks_fts ve trigger'lar yok) oluştur ve örnek satır ekle
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                collection TEXT NOT NULL,
+                source TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                embedding BLOB
+            );",
+        )
+        .unwrap();
+        let mut blob = Vec::new();
+        for f in [1.0f32, 0.0, 0.0] {
+            blob.extend_from_slice(&f.to_le_bytes());
+        }
+        conn.execute(
+            "INSERT INTO chunks (collection, source, chunk_index, text, embedding) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params!["legacy", "eski.md", 0i64, "Eski kayit sqlite migrasyon testi", blob],
+        )
+        .unwrap();
+    }
+
+    // LocalVectorDb::open FTS5 sanal tablosunu oluşturup eski satırları rebuild etmeli
+    let db = LocalVectorDb::open(&db_path).unwrap();
+    let hits = db
+        .search_hybrid("legacy", "migrasyon", None, 5, 0.5, false)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].source, "eski.md");
+
+    // Sıfır-tahsis cosine doğruluk testi
+    let mut b = Vec::new();
+    for f in [0.6f32, 0.8, 0.0] {
+        b.extend_from_slice(&f.to_le_bytes());
+    }
+    let sim = cosine_similarity_le_bytes(&[1.0, 0.0, 0.0], &b).unwrap();
+    assert!((sim - 0.6).abs() < 1e-5);
+    assert!(cosine_similarity_le_bytes(&[1.0, 0.0], &b).is_none());
+}
+
+#[test]
+fn network_shared_client_port_check_probe_and_download_streaming() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    // İki ayrı Tokio runtime arasında shared_http_client güvenli olmalı
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_c = stop.clone();
+    std::thread::spawn(move || {
+        while !stop_c.load(Ordering::Relaxed) {
+            if let Ok((mut s, _)) = listener.accept() {
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                    let _ = s.read(&mut buf);
+                    std::thread::sleep(Duration::from_millis(40));
+                    let body = r#"{"data":[{"id":"m1"}],"result":{"collections":[{"name":"c1"}]}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                });
+            }
+        }
+    });
+
+    let base_url = format!("http://127.0.0.1:{}", port);
+    let rt1 = tokio::runtime::Runtime::new().unwrap();
+    rt1.block_on(async {
+        let r = run_request(&base_url, HttpMethod::Get, None, vec![])
+            .await
+            .unwrap();
+        assert_eq!(r.status, 200);
+
+        // Tokio runtime içinden senkron run_port_check paniklememeli
+        let ports = run_port_check("127.0.0.1", &port.to_string(), 200).unwrap();
+        assert_eq!(ports.len(), 1);
+        assert!(ports[0].open);
+
+        // Sıralı vs tokio::join! (model + koleksiyon)
+        let qcfg = QdrantConfig::new(&base_url, None);
+        let t_seq = Instant::now();
+        let _ = list_openai_models(&base_url, None).await.unwrap();
+        let _ = qdrant_list_collection_names(&qcfg).await.unwrap();
+        let seq_ms = t_seq.elapsed().as_millis();
+
+        let t_par = Instant::now();
+        let (m_res, c_res) = tokio::join!(
+            list_openai_models(&base_url, None),
+            qdrant_list_collection_names(&qcfg),
+        );
+        let par_ms = t_par.elapsed().as_millis();
+        assert_eq!(m_res.unwrap(), vec!["m1"]);
+        assert_eq!(c_res.unwrap(), vec!["c1"]);
+        assert!(par_ms <= seq_ms + 10);
+
+        // run_probe sıra koruma testi
+        let urls = format!("{}/a\n{}/b\n{}/c", base_url, base_url, base_url);
+        let out = run_probe(&urls).await.unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].ends_with("/a"));
+        assert!(lines[1].ends_with("/b"));
+        assert!(lines[2].ends_with("/c"));
+    });
+    drop(rt1);
+
+    // İkinci runtime'da aynı URL'ye istek bayat reactor hatası vermemeli
+    let rt2 = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempdir().unwrap();
+    let dl_out = dir.path().join("out.json");
+    rt2.block_on(async {
+        let dl = run_download(&base_url, &dl_out.to_string_lossy())
+            .await
+            .unwrap();
+        assert!(dl.bytes > 0);
+        assert!(dl_out.exists());
+    });
+    stop.store(true, Ordering::Relaxed);
+}

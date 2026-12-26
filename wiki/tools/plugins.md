@@ -12,5 +12,6 @@
 ## Güvenlik Modeli
 - Tanımlı izinler: `network`, `fs_read`, `fs_write`, `exec`.
 - WASM çalıştırıcı yakıt (`fuel`) sınırlıdır; ağ ve dosya sistemi erişimi vermez.
+- Paylaşılan `wasmi::Engine` (`CompilationMode::Eager`, `consume_fuel(true)`) ve `(PathBuf, SystemTime)` anahtarlı 32 girişlik `Module` LRU önbelleği (`path_aliases` ile isabet yolunda `fs::canonicalize` olmadan) kullanılır; her çağrı izole bir `Store` alır (`wasm_module_cache_len`, `clear_wasm_module_cache`).
 
 İlgili karar: [0003-wasm-sandbox-and-plugin-permissions.md](../decisions/0003-wasm-sandbox-and-plugin-permissions.md)

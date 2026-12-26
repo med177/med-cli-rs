@@ -31,11 +31,7 @@ pub async fn run_bench(url: &str, total: usize, concurrency: usize) -> Result<Be
     let total = total.clamp(1, 5000);
     let concurrency = concurrency.clamp(1, 200);
 
-    let client = Arc::new(
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .build()?,
-    );
+    let client = crate::tools::network::shared_http_client(true)?;
     let sem = Arc::new(Semaphore::new(concurrency));
     let started = Instant::now();
     let mut handles = Vec::with_capacity(total);
@@ -47,7 +43,12 @@ pub async fn run_bench(url: &str, total: usize, concurrency: usize) -> Result<Be
         handles.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.ok()?;
             let t0 = Instant::now();
-            match client.get(&target).send().await {
+            match client
+                .get(&target)
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+            {
                 Ok(resp) => Some((Ok(resp.status().as_u16()), t0.elapsed().as_millis())),
                 Err(_) => Some((Err(()), t0.elapsed().as_millis())),
             }
@@ -267,25 +268,41 @@ pub async fn run_probe(urls_raw: &str) -> Result<String> {
         anyhow::bail!("En az bir URL girin (her satıra bir URL).");
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()?;
-    let mut lines = Vec::new();
+    let client = crate::tools::network::shared_http_client(true)?;
+    let sem = Arc::new(Semaphore::new(16));
+    let mut handles = Vec::with_capacity(urls.len());
     for url in urls {
-        let t0 = Instant::now();
-        match client.get(&url).send().await {
-            Ok(resp) => lines.push(format!(
-                "[{}] {:>5} ms  {}",
-                resp.status(),
-                t0.elapsed().as_millis(),
-                url
-            )),
-            Err(err) => lines.push(format!(
-                "[HATA] {:>4} ms  {} ({})",
-                t0.elapsed().as_millis(),
-                url,
-                err
-            )),
+        let client = client.clone();
+        let sem = sem.clone();
+        handles.push(tokio::spawn(async move {
+            let _permit = sem.acquire_owned().await.ok();
+            let t0 = Instant::now();
+            match client
+                .get(&url)
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await
+            {
+                Ok(resp) => format!(
+                    "[{}] {:>5} ms  {}",
+                    resp.status(),
+                    t0.elapsed().as_millis(),
+                    url
+                ),
+                Err(err) => format!(
+                    "[HATA] {:>4} ms  {} ({})",
+                    t0.elapsed().as_millis(),
+                    url,
+                    err
+                ),
+            }
+        }));
+    }
+
+    let mut lines = Vec::with_capacity(handles.len());
+    for h in handles {
+        if let Ok(line) = h.await {
+            lines.push(line);
         }
     }
     Ok(lines.join("\n"))

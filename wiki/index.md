@@ -20,6 +20,8 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [decisions/0001-shared-core-and-modular-interfaces.md](decisions/0001-shared-core-and-modular-interfaces.md) — Tek çekirdek kütüphane, ince ve modüler CLI/GUI arayüz katmanları.
 - [decisions/0002-sqlite-local-rag-and-hybrid-rrf.md](decisions/0002-sqlite-local-rag-and-hybrid-rrf.md) — Sunucusuz RAG için `rusqlite` (bundled) + BM25/vektör RRF hibrit arama seçimi.
 - [decisions/0003-wasm-sandbox-and-plugin-permissions.md](decisions/0003-wasm-sandbox-and-plugin-permissions.md) — Eklentilerde izin beyanı (`--allow-perms`) ve yakıt sınırlı `wasmi` sandbox.
+- [decisions/0004-sqlite-fts5-and-wal.md](decisions/0004-sqlite-fts5-and-wal.md) — Yerel SQLite RAG için WAL, FTS5 aday ön-elemesi ve sıfır-tahsis cosine taraması.
+- [decisions/0005-release-gui-profile.md](decisions/0005-release-gui-profile.md) — Root `zez` boyut profili korunarak GUI çalışma zamanı için ayrı `[profile.release-gui]` (`opt-level = 3`, `lto = "thin"`).
 
 ## Planlar
 - [plans/_template.md](plans/_template.md) — Yeni geliştirme istekleri için standart plan şablonu.
@@ -40,3 +42,4 @@ Bu dizin, `zez` projesinde çalışan geliştiriciler ve AI agent'lar için **te
 - [plans/2026-12-25-vscode-github-actions-parity.md](plans/2026-12-25-vscode-github-actions-parity.md) — `[tamamlandı]` VS Code tarzı GitHub Actions ağacı (`Current Branch → job → step`), alt `Workflows` ve `Settings` (`Environments`, `Secrets`, `Variables`).
 - [plans/2026-12-26-editor-file-previews.md](plans/2026-12-26-editor-file-previews.md) — `[tamamlandı]` Kod editörü dosya önizleme (Markdown, HTML, SVG, Görsel, PDF) ve üst sağ önizleme kontrolleri.
 - [plans/2026-12-26-editor-zoom-and-autoscroll.md](plans/2026-12-26-editor-zoom-and-autoscroll.md) — `[tamamlandı]` Kod editörü orta alanda `Ctrl+MouseScroll` zoom (kod + tüm önizlemeler) ve orta tuş otomatik kaydırma kilidi.
+- [plans/2026-12-26-performance-optimization.md](plans/2026-12-26-performance-optimization.md) — `[tamamlandı]` Uygulama geneli performans iyileştirme yol haritası (Faz 1–5 tamamlandı).

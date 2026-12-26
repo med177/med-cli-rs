@@ -31,26 +31,33 @@ impl MedCliApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.plugin_param_inputs.clear();
-        let Some(plugin) = self.plugins_list.get(self.selected_plugin_idx) else {
-            return;
-        };
-        for param in &plugin.manifest.params {
-            let ph = if param.placeholder.is_empty() {
-                param.name.clone()
-            } else {
-                param.placeholder.clone()
-            };
-            let def = param.default.clone();
-            let ent: Entity<InputState> = cx.new(|cx| {
-                let st = InputState::new(window, cx).placeholder(ph);
-                if def.is_empty() {
-                    st
+        if self.plugin_forms.is_none() {
+            self.plugin_forms = Some(Box::new(crate::form_states::PluginFormState::new(
+                window, cx,
+            )));
+        }
+        let mut next_inputs = Vec::new();
+        if let Some(plugin) = self.plugins_list.get(self.selected_plugin_idx) {
+            for param in &plugin.manifest.params {
+                let ph = if param.placeholder.is_empty() {
+                    param.name.clone()
                 } else {
-                    st.default_value(def)
-                }
-            });
-            self.plugin_param_inputs.push((param.flag.clone(), ent));
+                    param.placeholder.clone()
+                };
+                let def = param.default.clone();
+                let ent: Entity<InputState> = cx.new(|cx| {
+                    let st = InputState::new(window, cx).placeholder(ph);
+                    if def.is_empty() {
+                        st
+                    } else {
+                        st.default_value(def)
+                    }
+                });
+                next_inputs.push((param.flag.clone(), ent));
+            }
+        }
+        if let Some(pf) = self.plugin_forms.as_deref_mut() {
+            pf.plugin_param_inputs = next_inputs;
         }
     }
 
@@ -404,7 +411,11 @@ impl MedCliApp {
 
         let mut param_rows: Vec<AnyElement> = Vec::new();
         for (idx, param) in selected.manifest.params.iter().enumerate() {
-            if let Some((_, input_ent)) = self.plugin_param_inputs.get(idx) {
+            if let Some((_, input_ent)) = self
+                .plugin_forms
+                .as_deref()
+                .and_then(|pf| pf.plugin_param_inputs.get(idx))
+            {
                 let label = param.display_label(is_en).to_string();
                 let btn_id = format!("plugin-pick-{}-{}", selected.manifest.id, idx);
                 let row: AnyElement = match param.effective_kind() {
@@ -503,13 +514,18 @@ impl MedCliApp {
             }
         }
 
-        let extra_row = self.form_field(
-            crate::locales::tr("extra_arguments_optional_2"),
-            div()
-                .max_w(px(460.))
-                .child(Input::new(&self.plugin_extra_args).small()),
-            cx,
-        );
+        let extra_row: AnyElement = if let Some(pf) = self.plugin_forms.as_deref() {
+            self.form_field(
+                crate::locales::tr("extra_arguments_optional_2"),
+                div()
+                    .max_w(px(460.))
+                    .child(Input::new(&pf.plugin_extra_args).small()),
+                cx,
+            )
+            .into_any_element()
+        } else {
+            div().into_any_element()
+        };
 
         let run_btn = Button::new("plugin-run-btn")
             .cursor_pointer()
@@ -521,18 +537,20 @@ impl MedCliApp {
                     return;
                 };
                 let mut user_args: Vec<String> = Vec::new();
-                for (flag, input_ent) in &this.plugin_param_inputs {
-                    let val = input_ent.read(cx).value().trim().to_string();
-                    if !val.is_empty() {
-                        if !flag.trim().is_empty() {
-                            user_args.push(flag.clone());
+                if let Some(pf) = this.plugin_forms.as_deref() {
+                    for (flag, input_ent) in &pf.plugin_param_inputs {
+                        let val = input_ent.read(cx).value().trim().to_string();
+                        if !val.is_empty() {
+                            if !flag.trim().is_empty() {
+                                user_args.push(flag.clone());
+                            }
+                            user_args.push(val);
                         }
-                        user_args.push(val);
                     }
-                }
-                let extra_raw = this.plugin_extra_args.read(cx).value().trim().to_string();
-                if !extra_raw.is_empty() {
-                    user_args.extend(extra_raw.split_whitespace().map(|s| s.to_string()));
+                    let extra_raw = pf.plugin_extra_args.read(cx).value().trim().to_string();
+                    if !extra_raw.is_empty() {
+                        user_args.extend(extra_raw.split_whitespace().map(|s| s.to_string()));
+                    }
                 }
                 let running_msg = format!("{} çalıştırılıyor...", plugin.manifest.id);
                 this.run_blocking_task(

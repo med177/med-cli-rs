@@ -2,6 +2,8 @@
 
 **Kaynaklar:** `src/tools/{files,files_extra,files_more,extras,files_roadmap}.rs` | **CLI:** `src/main.rs`, `src/cli/files.rs` | **GUI:** `forms_files*`, `forms_extras`, `forms_roadmap`.
 
+`run_hash_file` `128 KiB` okuma tamponu, `run_dedup` ilk `4 KiB` kısmi SHA-256 ön-hash aşaması ve `run_search` (`editor.rs` ile birlikte) `ignore::WalkParallel` çok çekirdekli tarama kullanır.
+
 | Araç | Kısa Açıklama |
 | --- | --- |
 | `copy` | Dosya/dizin kopyalama (`--recursive`) |

@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use gpui_kit::{
     component::{scroll::ScrollableElement as _, ActiveTheme as _},
@@ -11,6 +12,16 @@ use gpui_kit::{
 pub(crate) struct ParsedTable {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
+}
+
+/// Filtrelenmiş ve sıralanmış satır indekslerini revizyon + filtre + sıralama anahtarıyla önbellekler.
+#[derive(Default)]
+pub(crate) struct TableViewCache {
+    pub(crate) revision: u64,
+    pub(crate) initialized: bool,
+    pub(crate) filter: String,
+    pub(crate) sort: Option<(usize, bool)>,
+    pub(crate) indices: Arc<Vec<usize>>,
 }
 
 /// Çıktı metnini tablo olarak ayrıştırmayı dener:
@@ -166,51 +177,100 @@ fn try_parse_whitespace_table(lines: &[&str]) -> Option<ParsedTable> {
     Some(ParsedTable { headers, rows })
 }
 
-fn compare_cell(a: &str, b: &str) -> Ordering {
-    let na = a.replace(',', "").trim().parse::<f64>().ok();
-    let nb = b.replace(',', "").trim().parse::<f64>().ok();
-    match (na, nb) {
-        (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
-        _ => a.to_lowercase().cmp(&b.to_lowercase()),
+enum SortKey {
+    Num(f64),
+    Text(String),
+}
+
+fn build_sort_key(s: &str) -> SortKey {
+    let trimmed = s.trim();
+    if let Ok(n) = trimmed.parse::<f64>() {
+        return SortKey::Num(n);
+    }
+    if trimmed.contains(',') {
+        if let Ok(n) = trimmed.replace(',', "").parse::<f64>() {
+            return SortKey::Num(n);
+        }
+    }
+    SortKey::Text(trimmed.to_lowercase())
+}
+
+fn compare_sort_key(a: &SortKey, b: &SortKey) -> Ordering {
+    match (a, b) {
+        (SortKey::Num(x), SortKey::Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+        (SortKey::Num(_), SortKey::Text(_)) => Ordering::Less,
+        (SortKey::Text(_), SortKey::Num(_)) => Ordering::Greater,
+        (SortKey::Text(x), SortKey::Text(y)) => x.cmp(y),
     }
 }
 
-/// Sıralanabilir ve filtrelenebilir basit tablo bileşenini çizer.
-pub(crate) fn render_parsed_table(
+fn contains_ci_ascii_fast(hay: &str, needle_lower: &str) -> bool {
+    if hay.is_ascii() && needle_lower.is_ascii() {
+        let h = hay.as_bytes();
+        let n = needle_lower.as_bytes();
+        if n.len() > h.len() {
+            return false;
+        }
+        return h
+            .windows(n.len())
+            .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b));
+    }
+    hay.to_lowercase().contains(needle_lower)
+}
+
+/// Filtrelenmiş ve sıralanmış satır indekslerini tek geçişli anahtar ön-hesaplamasıyla üretir.
+pub(crate) fn compute_table_indices(
     table: &ParsedTable,
     filter: &str,
     sort: Option<(usize, bool)>,
-    on_sort: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
-    empty_label: &'static str,
-    rows_suffix: &'static str,
-    cx: &App,
-) -> AnyElement {
+) -> Vec<usize> {
     let q = filter.trim().to_lowercase();
-    let mut filtered: Vec<&Vec<String>> = table
+    let mut indices: Vec<usize> = table
         .rows
         .iter()
-        .filter(|row| {
-            if q.is_empty() {
-                true
+        .enumerate()
+        .filter_map(|(idx, row)| {
+            if q.is_empty() || row.iter().any(|c| contains_ci_ascii_fast(c, &q)) {
+                Some(idx)
             } else {
-                row.iter().any(|c| c.to_lowercase().contains(&q))
+                None
             }
         })
         .collect();
 
     if let Some((col, asc)) = sort {
-        filtered.sort_by(|ra, rb| {
-            let va = ra.get(col).map(String::as_str).unwrap_or("");
-            let vb = rb.get(col).map(String::as_str).unwrap_or("");
-            let ord = compare_cell(va, vb);
+        let mut keyed: Vec<(usize, SortKey)> = indices
+            .into_iter()
+            .map(|idx| {
+                let v = table.rows[idx].get(col).map(String::as_str).unwrap_or("");
+                (idx, build_sort_key(v))
+            })
+            .collect();
+        keyed.sort_by(|(_, ka), (_, kb)| {
+            let ord = compare_sort_key(ka, kb);
             if asc {
                 ord
             } else {
                 ord.reverse()
             }
         });
+        indices = keyed.into_iter().map(|(idx, _)| idx).collect();
     }
+    indices
+}
 
+/// Önbellekli indeks ve `uniform_list` sanallaştırmasıyla sıralanabilir/filtrelenebilir tablo çizer.
+pub(crate) fn render_parsed_table(
+    table: Arc<ParsedTable>,
+    indices: Arc<Vec<usize>>,
+    sort: Option<(usize, bool)>,
+    scroll_handle: &UniformListScrollHandle,
+    on_sort: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+    empty_label: &'static str,
+    rows_suffix: &'static str,
+    cx: &App,
+) -> AnyElement {
+    let row_count = indices.len();
     let border = cx.theme().border;
     let header_bg = cx.theme().muted.opacity(0.6);
     let stripe_bg = cx.theme().muted.opacity(0.22);
@@ -246,7 +306,7 @@ pub(crate) fn render_parsed_table(
                 .child(format!("{}{}", name, arrow))
         }));
 
-    let body = if filtered.is_empty() {
+    let body = if row_count == 0 {
         div()
             .p_3()
             .text_xs()
@@ -254,29 +314,54 @@ pub(crate) fn render_parsed_table(
             .child(empty_label)
             .into_any_element()
     } else {
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .children(filtered.iter().enumerate().map(|(r_idx, row)| {
-                div()
-                    .flex()
-                    .w_full()
-                    .border_b_1()
-                    .border_color(border.opacity(0.6))
-                    .when(r_idx % 2 == 1, |el| el.bg(stripe_bg))
-                    .children(row.iter().map(|cell| {
+        let tbl = Arc::clone(&table);
+        let idxs = Arc::clone(&indices);
+        let handle = scroll_handle.clone();
+        let list = uniform_list(
+            "output-table-uniform-list",
+            row_count,
+            move |range, _, _| {
+                let mut items = Vec::with_capacity(range.len());
+                for r_idx in range {
+                    let Some(&row_i) = idxs.get(r_idx) else {
+                        continue;
+                    };
+                    let Some(row) = tbl.rows.get(row_i) else {
+                        continue;
+                    };
+                    items.push(
                         div()
-                            .flex_1()
-                            .min_w(px(80.))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .text_color(fg)
-                            .truncate()
-                            .child(cell.clone())
-                    }))
-            }))
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .h(px(28.))
+                            .border_b_1()
+                            .border_color(border.opacity(0.6))
+                            .when(r_idx % 2 == 1, |el| el.bg(stripe_bg))
+                            .children(row.iter().map(|cell| {
+                                div()
+                                    .flex_1()
+                                    .min_w(px(80.))
+                                    .px_2()
+                                    .text_xs()
+                                    .text_color(fg)
+                                    .truncate()
+                                    .child(cell.clone())
+                            })),
+                    );
+                }
+                items
+            },
+        )
+        .size_full()
+        .track_scroll(&handle);
+
+        div()
+            .relative()
+            .size_full()
+            .min_h_0()
+            .child(list)
+            .vertical_scrollbar(&handle)
             .into_any_element()
     };
 
@@ -290,7 +375,7 @@ pub(crate) fn render_parsed_table(
         .border_1()
         .border_color(border)
         .child(header_row)
-        .child(div().flex_1().overflow_y_scrollbar().child(body))
+        .child(div().flex_1().min_h_0().child(body))
         .child(
             div()
                 .px_2()
@@ -299,7 +384,7 @@ pub(crate) fn render_parsed_table(
                 .border_color(border)
                 .text_xs()
                 .text_color(muted)
-                .child(format!("{} {}", filtered.len(), rows_suffix)),
+                .child(format!("{} {}", row_count, rows_suffix)),
         )
         .into_any_element()
 }

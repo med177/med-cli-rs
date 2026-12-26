@@ -7,20 +7,23 @@
 use anyhow::{anyhow, bail, Context, Result};
 use ignore::WalkBuilder;
 use regex::Regex;
-use rusqlite::{params, Connection};
+use rusqlite::{params, params_from_iter, Connection};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
+use std::sync::OnceLock;
 use zip::ZipArchive;
 
 use crate::tools::files_roadmap::run_pdf_extract_text;
 use crate::tools::vector::{
-    chat_complete, chat_complete_stream, chunk_text_structured, cosine_similarity, embed_texts,
-    rag_build_context, ChatConfig, ChatMessage, EmbeddingConfig, RagAnswer, RagSourceHit,
-    SourceSummary,
+    chat_complete, chat_complete_stream, chunk_text_structured, embed_texts, rag_build_context,
+    ChatConfig, ChatMessage, EmbeddingConfig, RagAnswer, RagSourceHit, SourceSummary,
 };
+
+const EMBED_BATCH_SIZE: usize = 48;
 
 // =========================================================================
 // 1. Zengin belge metin çıkarma (PDF, DOCX, HTML, düz metin)
@@ -82,10 +85,12 @@ fn strip_xml_with_paragraphs(xml: &str) -> String {
 
 /// HTML etiketlerini ve `<script>`/`<style>` bloklarını temizleyerek metni çıkarır.
 pub fn strip_html_to_text(html: &str) -> String {
-    let re_script = Regex::new(r"(?is)<(script|style)[^>]*>.*?</(script|style)>").ok();
-    let cleaned = match re_script {
-        Some(re) => re.replace_all(html, " ").into_owned(),
-        None => html.to_string(),
+    static RE_SCRIPT_STYLE: OnceLock<Option<Regex>> = OnceLock::new();
+    let cleaned: Cow<'_, str> = match RE_SCRIPT_STYLE
+        .get_or_init(|| Regex::new(r"(?is)<(script|style)[^>]*>.*?</(script|style)>").ok())
+    {
+        Some(re) => re.replace_all(html, " "),
+        None => Cow::Borrowed(html),
     };
     let with_breaks = cleaned
         .replace("</p>", "\n")
@@ -253,17 +258,64 @@ pub struct LocalIngestSummary {
     pub chunks_saved: usize,
 }
 
-fn vec_to_blob(v: &[f32]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(v.len() * 4);
+fn write_vec_to_blob_buf(v: &[f32], buf: &mut Vec<u8>) {
+    buf.clear();
+    buf.reserve(v.len() * 4);
     for f in v {
-        bytes.extend_from_slice(&f.to_le_bytes());
+        buf.extend_from_slice(&f.to_le_bytes());
     }
-    bytes
 }
 
-fn blob_to_vec(bytes: &[u8]) -> Vec<f32> {
-    let (chunks, _) = bytes.as_chunks::<4>();
-    chunks.iter().map(|c| f32::from_le_bytes(*c)).collect()
+/// Little-endian `f32` bayt dilimi üzerinde tahsis yapmadan cosine benzerliği hesaplar.
+pub fn cosine_similarity_le_bytes(query: &[f32], blob: &[u8]) -> Option<f32> {
+    if query.is_empty() || blob.len() != query.len() * 4 {
+        return None;
+    }
+    let norm_sq = query
+        .iter()
+        .map(|&x| {
+            let xf = x as f64;
+            xf * xf
+        })
+        .sum::<f64>();
+    if norm_sq == 0.0 {
+        return Some(0.0);
+    }
+    cosine_similarity_le_bytes_with_norm(query, norm_sq.sqrt(), blob)
+}
+
+fn cosine_similarity_le_bytes_with_norm(query: &[f32], norm_q: f64, blob: &[u8]) -> Option<f32> {
+    if query.is_empty() || norm_q == 0.0 || blob.len() != query.len() * 4 {
+        return None;
+    }
+    let (chunks, _) = blob.as_chunks::<4>();
+    let mut dot = 0.0f64;
+    let mut norm_b_sq = 0.0f64;
+    for (&q, c) in query.iter().zip(chunks.iter()) {
+        let qf = q as f64;
+        let bf = f32::from_le_bytes(*c) as f64;
+        dot += qf * bf;
+        norm_b_sq += bf * bf;
+    }
+    if norm_b_sq == 0.0 {
+        return Some(0.0);
+    }
+    Some((dot / (norm_q * norm_b_sq.sqrt())) as f32)
+}
+
+fn build_fts5_match_query(query: &str) -> String {
+    let mut seen = HashSet::new();
+    let mut terms = Vec::new();
+    for raw in query.split(|c: char| !c.is_alphanumeric()) {
+        if raw.chars().count() < 2 {
+            continue;
+        }
+        let dedup_key = raw.to_lowercase();
+        if seen.insert(dedup_key) {
+            terms.push(format!("\"{}\"", raw.replace('"', "\"\"")));
+        }
+    }
+    terms.join(" OR ")
 }
 
 pub struct LocalVectorDb {
@@ -272,7 +324,7 @@ pub struct LocalVectorDb {
 }
 
 impl LocalVectorDb {
-    /// SQLite tabanlı yerel vektör deposunu açar (yoksa oluşturur).
+    /// SQLite tabanlı yerel vektör deposunu açar (yoksa oluşturur; WAL ve FTS5 etkinleştirilir).
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -281,6 +333,19 @@ impl LocalVectorDb {
         }
         let conn = Connection::open(path)
             .with_context(|| format!("SQLite vektör DB açılamadı: {}", path.display()))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA cache_size = -16000;",
+        )?;
+
+        let fts_existed: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='chunks_fts'",
+            [],
+            |r| r.get(0),
+        )?;
+
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS chunks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -291,8 +356,34 @@ impl LocalVectorDb {
                 embedding BLOB
             );
             CREATE INDEX IF NOT EXISTS idx_chunks_col ON chunks(collection);
-            CREATE INDEX IF NOT EXISTS idx_chunks_src ON chunks(collection, source);",
+            CREATE INDEX IF NOT EXISTS idx_chunks_src ON chunks(collection, source);
+            CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                text,
+                content='chunks',
+                content_rowid='id',
+                tokenize='unicode61'
+            );
+            CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+                INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+                INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
+                INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text);
+                INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+            END;",
         )?;
+
+        // Önceden oluşturulmuş DB'lerde `chunks_fts` yeni açıldıysa mevcut satırları tek seferde indeksle.
+        if fts_existed == 0 {
+            let existing_rows: i64 =
+                conn.query_row("SELECT COUNT(*) FROM chunks", [], |r| r.get(0))?;
+            if existing_rows > 0 {
+                conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')", [])?;
+            }
+        }
+
         Ok(Self {
             conn,
             path: path.to_string_lossy().to_string(),
@@ -318,17 +409,22 @@ impl LocalVectorDb {
         }
         let tx = self.conn.transaction()?;
         if replace_source {
-            tx.execute(
-                "DELETE FROM chunks WHERE collection = ?1 AND source = ?2",
-                params![col, source],
-            )?;
+            let mut del_stmt =
+                tx.prepare_cached("DELETE FROM chunks WHERE collection = ?1 AND source = ?2")?;
+            del_stmt.execute(params![col, source])?;
         }
-        for (i, text) in texts.iter().enumerate() {
-            let blob = embeddings.and_then(|es| es.get(i)).map(|v| vec_to_blob(v));
-            tx.execute(
+        {
+            let mut ins_stmt = tx.prepare_cached(
                 "INSERT INTO chunks (collection, source, chunk_index, text, embedding) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![col, source, i as i64, text, blob],
             )?;
+            let mut blob_buf = Vec::new();
+            for (i, text) in texts.iter().enumerate() {
+                let blob_opt: Option<&[u8]> = embeddings.and_then(|es| es.get(i)).map(|v| {
+                    write_vec_to_blob_buf(v, &mut blob_buf);
+                    blob_buf.as_slice()
+                });
+                ins_stmt.execute(params![col, source, i as i64, text, blob_opt])?;
+            }
         }
         tx.commit()?;
         Ok(LocalIngestSummary {
@@ -339,9 +435,57 @@ impl LocalVectorDb {
         })
     }
 
+    /// Birden fazla kaynağın parçalarını tek bir SQLite transaction içinde kaydeder.
+    fn upsert_sources_batch(
+        &mut self,
+        collection: &str,
+        entries: &[(String, Vec<String>)],
+        embeddings: Option<&[Vec<f32>]>,
+        replace_source: bool,
+    ) -> Result<usize> {
+        let col = collection.trim();
+        if col.is_empty() {
+            bail!("Koleksiyon adı boş olamaz.");
+        }
+        let tx = self.conn.transaction()?;
+        let mut total_saved = 0usize;
+        let mut emb_offset = 0usize;
+        let mut blob_buf = Vec::new();
+
+        {
+            let mut del_stmt = if replace_source {
+                Some(tx.prepare_cached("DELETE FROM chunks WHERE collection = ?1 AND source = ?2")?)
+            } else {
+                None
+            };
+            let mut ins_stmt = tx.prepare_cached(
+                "INSERT INTO chunks (collection, source, chunk_index, text, embedding) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+
+            for (source, texts) in entries {
+                if let Some(ref mut del) = del_stmt {
+                    del.execute(params![col, source])?;
+                }
+                for (i, text) in texts.iter().enumerate() {
+                    let blob_opt: Option<&[u8]> =
+                        embeddings.and_then(|es| es.get(emb_offset)).map(|v| {
+                            write_vec_to_blob_buf(v, &mut blob_buf);
+                            blob_buf.as_slice()
+                        });
+                    ins_stmt.execute(params![col, source, i as i64, text, blob_opt])?;
+                    emb_offset += 1;
+                    total_saved += 1;
+                }
+            }
+        }
+
+        tx.commit()?;
+        Ok(total_saved)
+    }
+
     /// Koleksiyondaki kaynak özetlerini döndürür.
     pub fn list_sources(&self, collection: &str) -> Result<Vec<SourceSummary>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT source, COUNT(*) FROM chunks WHERE collection = ?1 GROUP BY source ORDER BY source",
         )?;
         let rows = stmt.query_map(params![collection.trim()], |row| {
@@ -366,7 +510,7 @@ impl LocalVectorDb {
         Ok(affected)
     }
 
-    /// Hibrit arama (BM25 + varsa vektör cosine + RRF fusion + isteğe bağlı rerank).
+    /// Hibrit arama (FTS5 BM25 aday ön-elemesi + sıfır-tahsis vektör cosine + RRF + geç metin yükleme).
     pub fn search_hybrid(
         &self,
         collection: &str,
@@ -376,76 +520,156 @@ impl LocalVectorDb {
         alpha_vector: f32,
         rerank: bool,
     ) -> Result<Vec<RagSourceHit>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, source, chunk_index, text, embedding FROM chunks WHERE collection = ?1",
-        )?;
-        struct RowData {
-            id: i64,
-            source: String,
-            chunk_index: usize,
-            text: String,
-            vec: Option<Vec<f32>>,
-        }
-        let rows: Vec<RowData> = stmt
-            .query_map(params![collection.trim()], |r| {
-                let blob: Option<Vec<u8>> = r.get(4)?;
-                Ok(RowData {
-                    id: r.get(0)?,
-                    source: r.get(1)?,
-                    chunk_index: r.get::<_, i64>(2)? as usize,
-                    text: r.get(3)?,
-                    vec: blob.map(|b| blob_to_vec(&b)),
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let col = collection.trim();
+        let top_limit = limit.max(1);
+        let fetch_k = top_limit * 3;
+        let fts_query = build_fts5_match_query(query);
 
-        if rows.is_empty() {
-            return Ok(Vec::new());
-        }
-        let doc_refs: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
-        let bm = bm25_scores(query, &doc_refs);
-
-        let ranked: Vec<(usize, f32)> = if let Some(qv) = query_vec {
-            let vscores: Vec<f32> = rows
-                .iter()
-                .map(|r| {
-                    r.vec
-                        .as_deref()
-                        .and_then(|v| cosine_similarity(qv, v).ok())
-                        .unwrap_or(0.0)
-                })
-                .collect();
-            hybrid_rrf_fuse(&vscores, &bm, alpha_vector, 60.0)
+        // 1. SQLite FTS5 ile BM25 aday ön-elemesi (metin sütunu henüz okunmaz)
+        let bm25_cand_limit = if query_vec.is_some() {
+            (top_limit * 20).max(200)
         } else {
-            let mut out: Vec<(usize, f32)> = bm.into_iter().enumerate().collect();
+            fetch_k
+        };
+        let mut bm25_ranks: Vec<(i64, f32)> = Vec::new();
+        if !fts_query.is_empty() {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT c.id, -bm25(chunks_fts) AS score
+                 FROM chunks_fts
+                 JOIN chunks c ON c.id = chunks_fts.rowid
+                 WHERE chunks_fts MATCH ?1 AND c.collection = ?2
+                 ORDER BY bm25(chunks_fts)
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![fts_query, col, bm25_cand_limit as i64], |r| {
+                let id: i64 = r.get(0)?;
+                let raw_score: f64 = r.get(1)?;
+                Ok((id, (raw_score as f32).max(1e-6)))
+            })?;
+            for r in rows {
+                bm25_ranks.push(r?);
+            }
+        }
+
+        // 2. Vektör sorgusu varsa BLOB dilimleri üzerinde sıfır-tahsis cosine taraması yap ve RRF uygula
+        let selected: Vec<(i64, f32)> = if let Some(qv) = query_vec {
+            let vec_cand_limit = (top_limit * 20).max(200);
+            let norm_q = qv
+                .iter()
+                .map(|&x| {
+                    let xf = x as f64;
+                    xf * xf
+                })
+                .sum::<f64>()
+                .sqrt();
+
+            let mut vec_scores: Vec<(i64, f32)> = Vec::new();
+            if norm_q > 0.0 {
+                let mut stmt = self.conn.prepare_cached(
+                    "SELECT id, embedding FROM chunks WHERE collection = ?1 AND embedding IS NOT NULL",
+                )?;
+                let mut rows = stmt.query(params![col])?;
+                while let Some(row) = rows.next()? {
+                    let id: i64 = row.get(0)?;
+                    let Some(blob) = row.get_ref(1)?.as_blob_or_null()? else {
+                        continue;
+                    };
+                    if let Some(sc) = cosine_similarity_le_bytes_with_norm(qv, norm_q, blob) {
+                        vec_scores.push((id, sc));
+                    }
+                }
+            }
+
+            if vec_scores.len() > vec_cand_limit {
+                vec_scores.select_nth_unstable_by(vec_cand_limit, |a, b| {
+                    b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                vec_scores.truncate(vec_cand_limit);
+            }
+            vec_scores.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+            if vec_scores.is_empty() && bm25_ranks.is_empty() {
+                return Ok(Vec::new());
+            }
+
+            let w_v = alpha_vector.clamp(0.0, 1.0);
+            let w_b = 1.0 - w_v;
+            let k_rrf = 60.0f32;
+            let mut fused: HashMap<i64, f32> =
+                HashMap::with_capacity(vec_scores.len() + bm25_ranks.len());
+            for (rank, &(id, _)) in vec_scores.iter().enumerate() {
+                *fused.entry(id).or_insert(0.0) += w_v / (k_rrf + (rank + 1) as f32);
+            }
+            for (rank, &(id, bm_score)) in bm25_ranks.iter().enumerate() {
+                if bm_score > 0.0 {
+                    *fused.entry(id).or_insert(0.0) += w_b / (k_rrf + (rank + 1) as f32);
+                }
+            }
+            let mut out: Vec<(i64, f32)> = fused.into_iter().filter(|&(_, sc)| sc > 0.0).collect();
+            if out.len() > fetch_k {
+                out.select_nth_unstable_by(fetch_k, |a, b| {
+                    b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                out.truncate(fetch_k);
+            }
             out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             out
+        } else {
+            bm25_ranks
+                .into_iter()
+                .filter(|&(_, sc)| sc > 0.0)
+                .take(fetch_k)
+                .collect()
         };
 
-        let fetch_k = (limit.max(1) * 3).min(ranked.len());
-        let mut hits: Vec<RagSourceHit> = ranked
-            .into_iter()
-            .take(fetch_k)
-            .filter(|&(_, sc)| sc > 0.0)
-            .enumerate()
-            .map(|(rank_idx, (idx, sc))| {
-                let r = &rows[idx];
-                RagSourceHit {
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // 3. Metin sütununu yalnızca seçilen top-K satırlar için çek
+        let placeholders = std::iter::repeat_n("?", selected.len())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT id, source, chunk_index, text FROM chunks WHERE id IN ({})",
+            placeholders
+        );
+        let mut fetch_stmt = self.conn.prepare(&sql)?;
+        let fetched_rows =
+            fetch_stmt.query_map(params_from_iter(selected.iter().map(|(id, _)| *id)), |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)? as usize,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+        let mut row_map: HashMap<i64, (String, usize, String)> =
+            HashMap::with_capacity(selected.len());
+        for row in fetched_rows {
+            let (id, source, chunk_index, text) = row?;
+            row_map.insert(id, (source, chunk_index, text));
+        }
+
+        let mut hits = Vec::with_capacity(selected.len());
+        for (rank_idx, (id, sc)) in selected.into_iter().enumerate() {
+            if let Some((source, chunk_index, text)) = row_map.remove(&id) {
+                hits.push(RagSourceHit {
                     rank: rank_idx + 1,
-                    id: r.id.to_string(),
+                    id: id.to_string(),
                     score: sc,
-                    source: r.source.clone(),
-                    chunk_index: Some(r.chunk_index as u64),
+                    source,
+                    chunk_index: Some(chunk_index as u64),
                     heading: None,
-                    text: r.text.clone(),
-                }
-            })
-            .collect();
+                    text,
+                });
+            }
+        }
 
         if rerank {
             rerank_hits(query, &mut hits);
         }
-        hits.truncate(limit.max(1));
+        hits.truncate(top_limit);
         for (i, h) in hits.iter_mut().enumerate() {
             h.rank = i + 1;
         }
@@ -548,9 +772,9 @@ pub async fn local_rag_ingest_dir(
 
     let mut files_indexed = 0usize;
     let mut files_skipped = 0usize;
-    let mut total_chunks = 0usize;
     let mut skipped_notes = Vec::new();
-    let mut db = LocalVectorDb::open(db_path)?;
+    let mut pending_entries: Vec<(String, Vec<String>)> = Vec::new();
+    let mut all_texts_for_embed: Vec<String> = Vec::new();
 
     for file in &files {
         let rel_source = file
@@ -580,20 +804,32 @@ pub async fn local_rag_ingest_dir(
             skipped_notes.push(format!("{}: boş içerik", rel_source));
             continue;
         }
-        let embeddings = match embed_cfg {
-            Some(cfg) => Some(embed_texts(cfg, &texts).await?),
-            None => None,
-        };
-        let saved = db.upsert_chunks(
-            collection,
-            &rel_source,
-            &texts,
-            embeddings.as_deref(),
-            replace_source,
-        )?;
+        if embed_cfg.is_some() {
+            all_texts_for_embed.extend(texts.iter().cloned());
+        }
+        pending_entries.push((rel_source, texts));
         files_indexed += 1;
-        total_chunks += saved.chunks_saved;
     }
+
+    // Dosyalar arası parçaları toplu batch'ler halinde embed et (32–64 aralığı: 48)
+    let all_embeddings: Option<Vec<Vec<f32>>> = if let Some(cfg) = embed_cfg {
+        let mut collected = Vec::with_capacity(all_texts_for_embed.len());
+        for batch in all_texts_for_embed.chunks(EMBED_BATCH_SIZE) {
+            let vecs = embed_texts(cfg, batch).await?;
+            collected.extend(vecs);
+        }
+        Some(collected)
+    } else {
+        None
+    };
+
+    let mut db = LocalVectorDb::open(db_path)?;
+    let total_chunks = db.upsert_sources_batch(
+        collection,
+        &pending_entries,
+        all_embeddings.as_deref(),
+        replace_source,
+    )?;
 
     Ok(LocalDirIngestSummary {
         db_path: db.db_path().to_string(),

@@ -150,8 +150,11 @@ impl MedCliApp {
 
     #[inline(never)]
     pub(crate) fn render_vector_chat_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let cur_col = self.vec_collection.read(cx).value().trim().to_string();
-        let cur_model = self.vec_chat_model.read(cx).value().trim().to_string();
+        let Some(vf) = self.vec_forms.as_deref() else {
+            return div().into_any_element();
+        };
+        let cur_col = vf.vec_collection.read(cx).value().trim().to_string();
+        let cur_model = vf.vec_chat_model.read(cx).value().trim().to_string();
         let cols = self.vec_available_collections.clone();
         let models = self.vec_available_models.clone();
 
@@ -162,9 +165,11 @@ impl MedCliApp {
             cols,
             crate::locales::tr("click_refresh_collections_first"),
             |this, val, window, cx| {
-                this.vec_collection.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
+                if let Some(ent) = this.vec_forms.as_deref().map(|f| f.vec_collection.clone()) {
+                    ent.update(cx, |st, cx| {
+                        st.set_value(val, window, cx);
+                    });
+                }
                 this.vec_source_filter = None;
             },
             cx,
@@ -176,9 +181,11 @@ impl MedCliApp {
             models,
             crate::locales::tr("click_refresh_models_first"),
             |this, val, window, cx| {
-                this.vec_chat_model.update(cx, |st, cx| {
-                    st.set_value(val, window, cx);
-                });
+                if let Some(ent) = this.vec_forms.as_deref().map(|f| f.vec_chat_model.clone()) {
+                    ent.update(cx, |st, cx| {
+                        st.set_value(val, window, cx);
+                    });
+                }
             },
             cx,
         );
@@ -190,14 +197,14 @@ impl MedCliApp {
             .gap_3()
             .child(div().w(px(150.)).child(col_dd))
             .child(div().w(px(210.)).child(model_dd))
-            .child(div().w(px(72.)).child(self.form_field(
-                "top_k",
-                Input::new(&self.vec_limit),
-                cx,
-            )))
+            .child(
+                div()
+                    .w(px(72.))
+                    .child(self.form_field("top_k", Input::new(&vf.vec_limit), cx)),
+            )
             .child(div().w(px(86.)).child(self.form_field(
                 crate::locales::tr("min_score"),
-                Input::new(&self.vec_min_score),
+                Input::new(&vf.vec_min_score),
                 cx,
             )));
 
@@ -302,7 +309,7 @@ impl MedCliApp {
         rows.push(
             self.form_field(
                 crate::locales::tr("question_ask_ai_using_selected_sources"),
-                Textarea::new(&self.vec_question).h(px(76.)),
+                Textarea::new(&vf.vec_question).h(px(76.)),
                 cx,
             )
             .into_any_element(),
@@ -340,7 +347,13 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let question = self.vec_question.read(cx).value().trim().to_string();
+        let question = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_question.read(cx).value())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if question.is_empty() {
             self.set_output(true, "Eksik Soru", "Lütfen bir soru yazın.", window, cx);
             return;
@@ -365,18 +378,25 @@ impl MedCliApp {
             None
         };
 
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let limit = self
-            .vec_limit
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_limit.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(5);
         let min_score = self
-            .vec_min_score
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_min_score.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .replace(',', ".")
             .parse::<f32>()
@@ -399,9 +419,11 @@ impl MedCliApp {
             elapsed_ms: None,
             hits: Vec::new(),
         });
-        self.vec_question.update(cx, |st, cx| {
-            st.set_value("", window, cx);
-        });
+        if let Some(ent) = self.vec_forms.as_deref().map(|f| f.vec_question.clone()) {
+            ent.update(cx, |st, cx| {
+                st.set_value("", window, cx);
+            });
+        }
 
         let target_page = self.active_page;
         self.is_running = true;
@@ -497,6 +519,7 @@ impl MedCliApp {
                                     this.output_state.update(cx, |st, cx| {
                                         st.set_value(snap, window, cx);
                                     });
+                                    this.output_revision = this.output_revision.wrapping_add(1);
                                 }
                                 cx.notify();
                             });

@@ -24,10 +24,15 @@ impl MedCliApp {
         );
 
         let cur_page = self.active_page;
-        self.roadmap.save_page(cur_page, cx);
+        if let Some(rm) = self.roadmap.as_deref_mut() {
+            rm.save_page(cur_page, cx);
+        }
 
         self.active_page = next_page;
-        self.roadmap.load_page(next_page, window, cx);
+        self.ensure_form_group_for_page(next_page, window, cx);
+        if let Some(rm) = self.roadmap.as_deref_mut() {
+            rm.load_page(next_page, window, cx);
+        }
         if !self.open_tabs.contains(&next_page) {
             self.open_tabs.push(next_page);
         }
@@ -46,6 +51,7 @@ impl MedCliApp {
             state.set_placeholder(next_page.output_placeholder_for(self.lang), window, cx);
             state.set_value(saved.text, window, cx);
         });
+        self.output_revision = self.output_revision.wrapping_add(1);
         if matches!(
             next_page,
             Page::VectorChat | Page::VectorIngest | Page::VectorManage
@@ -106,6 +112,7 @@ impl MedCliApp {
             self.output_state.update(cx, |state, cx| {
                 state.set_value(text_s, window, cx);
             });
+            self.output_revision = self.output_revision.wrapping_add(1);
         }
         cx.notify();
     }
@@ -191,6 +198,7 @@ impl MedCliApp {
         self.output_state.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
+        self.output_revision = self.output_revision.wrapping_add(1);
         cx.notify();
     }
 
@@ -334,37 +342,148 @@ impl MedCliApp {
         };
 
         let mut handled = true;
+        self.ensure_form_group_for_page(self.active_page, window, cx);
         match self.active_page {
             Page::VectorIngest | Page::VectorChat | Page::VectorManage => {
-                if is_dir {
-                    set_input(&self.vec_ingest_dir, path_str.clone(), window, cx);
-                } else if load_text(&self.vec_input, first, window, cx) {
-                    set_input(&self.vec_ids, file_name.clone(), window, cx);
+                if let Some(vf) = self.vec_forms.as_deref() {
+                    if is_dir {
+                        set_input(&vf.vec_ingest_dir, path_str.clone(), window, cx);
+                    } else if load_text(&vf.vec_input, first, window, cx) {
+                        set_input(&vf.vec_ids, file_name.clone(), window, cx);
+                    } else {
+                        handled = false;
+                    }
                 } else {
                     handled = false;
                 }
             }
             Page::Hash => {
-                self.hash_is_file = true;
-                set_input(&self.hash_file, path_str.clone(), window, cx);
+                if let Some(ff) = self.files_forms.as_deref() {
+                    self.hash_is_file = true;
+                    set_input(&ff.hash_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
             }
-            Page::Copy => set_input(&self.copy_source, path_str.clone(), window, cx),
-            Page::Archive => set_input(&self.archive_source, path_str.clone(), window, cx),
-            Page::Du => set_input(&self.du_path, path_str.clone(), window, cx),
-            Page::Search => set_input(&self.search_root, path_str.clone(), window, cx),
-            Page::Dedup => set_input(&self.dedup_dir, path_str.clone(), window, cx),
-            Page::Loc => set_input(&self.loc_dir, path_str.clone(), window, cx),
-            Page::Clean => set_input(&self.clean_dir, path_str.clone(), window, cx),
-            Page::Rename => set_input(&self.rename_dir, path_str.clone(), window, cx),
-            Page::Serve => set_input(&self.serve_dir, path_str.clone(), window, cx),
-            Page::Watch => set_input(&self.watch_path, path_str.clone(), window, cx),
-            Page::Split => set_input(&self.split_source, path_str.clone(), window, cx),
-            Page::Eol => set_input(&self.eol_file, path_str.clone(), window, cx),
-            Page::Hexdump => set_input(&self.hexdump_file, path_str.clone(), window, cx),
-            Page::Cert => set_input(&self.cert_file, path_str.clone(), window, cx),
-            Page::Env => set_input(&self.env_file, path_str.clone(), window, cx),
-            Page::Secrets => set_input(&self.secrets_path, path_str.clone(), window, cx),
-            Page::Tail => set_input(&self.tail_file, path_str.clone(), window, cx),
+            Page::Copy => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.copy_source, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Archive => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.archive_source, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Du => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.du_path, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Search => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.search_root, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Dedup => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.dedup_dir, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Loc => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.loc_dir, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Clean => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.clean_dir, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Rename => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.rename_dir, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Serve => {
+                if let Some(nf) = self.net_forms.as_deref() {
+                    set_input(&nf.serve_dir, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Watch => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.watch_path, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Split => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.split_source, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Eol => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.eol_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Hexdump => {
+                if let Some(df) = self.dev_forms.as_deref() {
+                    set_input(&df.hexdump_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Cert => {
+                if let Some(df) = self.dev_forms.as_deref() {
+                    set_input(&df.cert_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Env => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.env_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Secrets => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.secrets_path, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
+            Page::Tail => {
+                if let Some(ff) = self.files_forms.as_deref() {
+                    set_input(&ff.tail_file, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
+            }
             Page::Sync
             | Page::Encrypt
             | Page::Image
@@ -374,18 +493,72 @@ impl MedCliApp {
             | Page::Git
             | Page::EnvDiff
             | Page::LocalRag => {
-                set_input(&self.roadmap.rm_target, path_str.clone(), window, cx);
+                if let Some(rm) = self.roadmap.as_deref() {
+                    set_input(&rm.rm_target, path_str.clone(), window, cx);
+                } else {
+                    handled = false;
+                }
             }
-            Page::Csv => handled = load_text(&self.roadmap.rm_body, first, window, cx),
-            Page::Json => handled = load_text(&self.json_input, first, window, cx),
-            Page::Format => handled = load_text(&self.format_input, first, window, cx),
-            Page::Jq => handled = load_text(&self.jq_input, first, window, cx),
-            Page::Sql => handled = load_text(&self.sql_input, first, window, cx),
-            Page::Md => handled = load_text(&self.md_input, first, window, cx),
-            Page::Text => handled = load_text(&self.text_input, first, window, cx),
-            Page::Encode => handled = load_text(&self.encode_input, first, window, cx),
-            Page::Jwt => handled = load_text(&self.jwt_input, first, window, cx),
-            Page::Regex => handled = load_text(&self.regex_text, first, window, cx),
+            Page::Csv => {
+                handled = self
+                    .roadmap
+                    .as_deref()
+                    .is_some_and(|rm| load_text(&rm.rm_body, first, window, cx));
+            }
+            Page::Json => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.json_input, first, window, cx));
+            }
+            Page::Format => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.format_input, first, window, cx));
+            }
+            Page::Jq => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.jq_input, first, window, cx));
+            }
+            Page::Sql => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.sql_input, first, window, cx));
+            }
+            Page::Md => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.md_input, first, window, cx));
+            }
+            Page::Text => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.text_input, first, window, cx));
+            }
+            Page::Encode => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.encode_input, first, window, cx));
+            }
+            Page::Jwt => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.jwt_input, first, window, cx));
+            }
+            Page::Regex => {
+                handled = self
+                    .dev_forms
+                    .as_deref()
+                    .is_some_and(|df| load_text(&df.regex_text, first, window, cx));
+            }
             _ => {
                 handled = false;
             }
@@ -421,13 +594,6 @@ impl MedCliApp {
                 let ph = crate::locales::translate(key, lang);
                 e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
             };
-        let set_ta = |e: &Entity<TextareaState>,
-                      key: &'static str,
-                      w: &mut Window,
-                      cx: &mut Context<Self>| {
-            let ph = crate::locales::translate(key, lang);
-            e.update(cx, |st, cx| st.set_placeholder(ph, w, cx));
-        };
 
         set_in(&self.sidebar_filter, "filter_tools", window, cx);
         set_in(&self.preset_name, "ph_preset_name", window, cx);
@@ -443,50 +609,18 @@ impl MedCliApp {
             st.set_placeholder(self.active_page.output_placeholder_for(lang), window, cx);
         });
 
-        // Ağ & Güvenlik
-        set_ta(&self.req_headers, "ph_req_headers", window, cx);
-        set_in(&self.ping_host, "ph_ping_host", window, cx);
-        set_in(&self.dl_output, "ph_dl_output", window, cx);
-        set_in(&self.dns_server, "ph_dns_server", window, cx);
-        set_in(&self.whois_server, "ph_whois_server", window, cx);
-        set_in(&self.lookup_code, "ph_lookup_code", window, cx);
-        set_in(&self.crypto_input, "ph_crypto_input", window, cx);
-
-        // Dosya & Sistem
-        set_in(&self.copy_source, "ph_copy_source", window, cx);
-        set_in(&self.copy_destination, "ph_copy_destination", window, cx);
-        set_ta(&self.hash_text, "ph_hash_text", window, cx);
-        set_in(&self.hash_expected, "ph_hash_expected", window, cx);
-        set_in(&self.search_name, "ph_search_name", window, cx);
-        set_in(&self.search_content, "ph_search_content", window, cx);
-        set_in(&self.archive_source, "ph_archive_source", window, cx);
-        set_in(&self.archive_dest, "ph_archive_dest", window, cx);
-        set_in(&self.rename_dir, "ph_rename_dir", window, cx);
-        set_in(&self.rename_find, "ph_rename_find", window, cx);
-        set_in(&self.rename_replace, "ph_rename_replace", window, cx);
-        set_in(&self.split_source, "ph_split_source", window, cx);
-        set_in(&self.split_dest, "ph_split_dest", window, cx);
-        set_in(&self.ps_filter, "ph_ps_filter", window, cx);
-        set_ta(&self.clip_text, "ph_clip_text", window, cx);
-
-        // Geliştirici Araçları
-        set_ta(&self.encode_input, "ph_encode_input", window, cx);
-        set_in(&self.time_input, "ph_time_input", window, cx);
-        set_ta(&self.diff_left_text, "ph_diff_left_text", window, cx);
-        set_ta(&self.diff_right_text, "ph_diff_right_text", window, cx);
-        set_in(&self.qr_svg_path, "ph_qr_svg_path", window, cx);
-        set_in(&self.chmod_input, "ph_chmod_input", window, cx);
-        set_in(&self.cert_file, "ph_cert_file", window, cx);
-
-        // Vektör DB (Qdrant) & RAG
-        set_in(&self.vec_qdrant_key, "ph_vec_qdrant_key", window, cx);
-        set_in(&self.vec_collection, "ph_vec_collection", window, cx);
-        set_in(&self.vec_embed_key, "ph_vec_embed_key", window, cx);
-        set_in(&self.vec_chat_key, "ph_vec_embed_key", window, cx);
-        set_in(&self.vec_ingest_dir, "ph_vec_ingest_dir", window, cx);
-        set_in(&self.vec_ids, "ph_vec_ids", window, cx);
-        set_ta(&self.vec_input, "ph_vec_input", window, cx);
-        set_ta(&self.vec_question, "ph_vec_question", window, cx);
-        set_in(&self.pp_kill_pid, "ph_pp_kill_pid", window, cx);
+        // Yalnızca başlatılmış form gruplarının placeholder'larını güncelle.
+        if let Some(nf) = self.net_forms.as_deref() {
+            nf.apply_placeholders(lang, window, cx);
+        }
+        if let Some(ff) = self.files_forms.as_deref() {
+            ff.apply_placeholders(lang, window, cx);
+        }
+        if let Some(df) = self.dev_forms.as_deref() {
+            df.apply_placeholders(lang, window, cx);
+        }
+        if let Some(vf) = self.vec_forms.as_deref() {
+            vf.apply_placeholders(lang, window, cx);
+        }
     }
 }

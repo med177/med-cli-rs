@@ -21,6 +21,26 @@ const PREVIEW_MIN_ZOOM: f32 = 0.5;
 const PREVIEW_MAX_ZOOM: f32 = 2.5;
 const WHEEL_ZOOM_FACTOR: f32 = 1.12;
 const PDF_ZOOM_DEBOUNCE_MS: u64 = 140;
+pub(crate) const PREVIEW_CONTENT_DEBOUNCE_MS: u64 = 120;
+
+/// Sekme başına önbelleklenmiş önizleme verileri (`SVG Arc<Image>`, normalize Markdown/HTML).
+#[derive(Default)]
+pub(crate) struct PreviewRenderCache {
+    pub(crate) revision: u64,
+    pub(crate) initialized: bool,
+    pub(crate) markdown_normalized: Option<SharedString>,
+    pub(crate) html_content: Option<SharedString>,
+    pub(crate) svg_image: Option<Arc<gpui_kit::Image>>,
+}
+
+impl PreviewRenderCache {
+    pub(crate) fn clear(&mut self) {
+        self.initialized = false;
+        self.markdown_normalized = None;
+        self.html_content = None;
+        self.svg_image = None;
+    }
+}
 
 /// Bir sekmenin görünüm modu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -370,6 +390,12 @@ impl CodeEditorView {
         if let Some(tab) = self.tabs.get_mut(idx) {
             if tab.preview_kind.is_some_and(|k| k.supports_source_toggle()) {
                 tab.preview_mode = mode;
+                // Code→Preview/Split geçişinde bekleyen debounce varsa önizlemeyi hemen tazele.
+                if mode != EditorPreviewMode::Code && tab.preview_pending {
+                    tab.preview_pending = false;
+                    tab.preview_debounce_gen = tab.preview_debounce_gen.wrapping_add(1);
+                    tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                }
                 cx.notify();
             }
         }
@@ -965,7 +991,23 @@ impl CodeEditorView {
         tab: &EditorTab,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let content = tab.state.read(cx).value().to_string();
+        let normalized = {
+            let mut cache = tab.preview_cache.borrow_mut();
+            if !cache.initialized || cache.revision != tab.preview_revision {
+                cache.revision = tab.preview_revision;
+                cache.initialized = true;
+                cache.markdown_normalized = None;
+                cache.html_content = None;
+                cache.svg_image = None;
+            }
+            cache
+                .markdown_normalized
+                .get_or_insert_with(|| {
+                    let raw = tab.state.read(cx).value();
+                    SharedString::from(normalize_markdown_display(raw.as_ref()))
+                })
+                .clone()
+        };
         let bg = cx.theme().background;
         let base_path = tab.path.clone();
         let img_base = base_path.clone();
@@ -974,7 +1016,7 @@ impl CodeEditorView {
 
         let body = TextView::markdown(
             SharedString::from(format!("ed-md-preview-{}", idx)),
-            normalize_markdown_display(&content),
+            normalized,
         )
         .selectable(true)
         .scrollable(false)
@@ -1028,7 +1070,20 @@ impl CodeEditorView {
         tab: &EditorTab,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let content = tab.state.read(cx).value().to_string();
+        let content = {
+            let mut cache = tab.preview_cache.borrow_mut();
+            if !cache.initialized || cache.revision != tab.preview_revision {
+                cache.revision = tab.preview_revision;
+                cache.initialized = true;
+                cache.markdown_normalized = None;
+                cache.html_content = None;
+                cache.svg_image = None;
+            }
+            cache
+                .html_content
+                .get_or_insert_with(|| tab.state.read(cx).value())
+                .clone()
+        };
         let bg = cx.theme().background;
         let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
@@ -1126,17 +1181,33 @@ impl CodeEditorView {
     }
 
     fn render_svg_preview(&self, tab: &EditorTab, cx: &Context<Self>) -> AnyElement {
-        let content = tab.state.read(cx).value().to_string();
         let border = cx.theme().border;
         let canvas_bg = if self.dark_mode {
             rgb(0x1f2228)
         } else {
             rgb(0xf0f2f5)
         };
-        let svg_source = ImageSource::Image(Arc::new(gpui_kit::Image::from_bytes(
-            gpui_kit::ImageFormat::Svg,
-            content.into_bytes(),
-        )));
+        let svg_image = {
+            let mut cache = tab.preview_cache.borrow_mut();
+            if !cache.initialized || cache.revision != tab.preview_revision {
+                cache.revision = tab.preview_revision;
+                cache.initialized = true;
+                cache.markdown_normalized = None;
+                cache.html_content = None;
+                cache.svg_image = None;
+            }
+            cache
+                .svg_image
+                .get_or_insert_with(|| {
+                    let raw = tab.state.read(cx).value();
+                    Arc::new(gpui_kit::Image::from_bytes(
+                        gpui_kit::ImageFormat::Svg,
+                        raw.as_bytes().to_vec(),
+                    ))
+                })
+                .clone()
+        };
+        let svg_source = ImageSource::Image(svg_image);
 
         if let Some(scale) = tab.image_zoom {
             let w = (760.0 * scale).clamp(64.0, 4000.0);

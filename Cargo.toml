@@ -12,7 +12,17 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6"
 serde = { version = "1", features = ["derive"] }
 reqwest = { version = "0.12", features = ["json", "stream"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+] }
 serde_json = "1"
 anyhow = "1"
 ping = "0.5"
@@ -53,6 +63,12 @@ debug = false
 strip = true      # sembolleri at, dosya küçülür
 lto = true        # link-time optimization
 opt-level = "z"   # boyut optimizasyonu
+
+[profile.release-gui]
+inherits = "release"
+opt-level = 3     # GUI ve sıcak bağımlılıklar (gpui-kit, tree-sitter, image, rusqlite) için hız optimizasyonu
+lto = "thin"      # tam LTO'ya göre daha kısa derleme süresi, yakın çalışma zamanı hızı
+strip = true
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

@@ -266,24 +266,29 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         Switch::new(id)
-            .checked(self.roadmap.rm_flag)
+            .checked(self.roadmap.as_deref().is_some_and(|r| r.rm_flag))
             .label(crate::locales::tr(label_key))
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                this.roadmap.rm_flag = *checked;
+                if let Some(rm) = this.roadmap.as_deref_mut() {
+                    rm.rm_flag = *checked;
+                }
                 cx.notify();
             }))
             .into_any_element()
     }
 
     fn form_traceroute(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("target_host_ip_2"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("max_hops"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-trace-btn")
@@ -291,7 +296,13 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("run_traceroute"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let target = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                let target = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let target = if target.is_empty() {
                     "1.1.1.1".to_string()
                 } else {
@@ -299,9 +310,9 @@ impl MedCliApp {
                 };
                 let hops = this
                     .roadmap
-                    .rm_opt1
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .parse::<u32>()
                     .unwrap_or(20);
@@ -326,14 +337,17 @@ impl MedCliApp {
     }
 
     fn form_scan(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("cidr_range_2"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("ports_e_g_22_80_443_2"),
-            Input::new(&self.roadmap.rm_secondary).small(),
+            Input::new(&_rm.rm_secondary).small(),
             cx,
         );
         let btn = Button::new("rm-scan-btn")
@@ -341,7 +355,13 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("scan_network"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let cidr = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                let cidr = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let cidr = if cidr.is_empty() {
                     "127.0.0.1/32".to_string()
                 } else {
@@ -349,9 +369,9 @@ impl MedCliApp {
                 };
                 let ports = this
                     .roadmap
-                    .rm_secondary
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_secondary.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .to_string();
                 let ports = if ports.is_empty() {
@@ -380,14 +400,17 @@ impl MedCliApp {
     }
 
     fn form_speedtest(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("download_url_empty_cloudflare_2"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("upload_url_optional_2"),
-            Input::new(&self.roadmap.rm_secondary).small(),
+            Input::new(&_rm.rm_secondary).small(),
             cx,
         );
         let btn = Button::new("rm-speed-btn")
@@ -395,7 +418,13 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("run_speed_test"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let dl = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                let dl = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let dl = if dl.is_empty() {
                     "https://speed.cloudflare.com/__down?bytes=5000000".to_string()
                 } else {
@@ -403,9 +432,9 @@ impl MedCliApp {
                 };
                 let ul = this
                     .roadmap
-                    .rm_secondary
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_secondary.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .to_string();
                 this.run_async_task(
@@ -434,14 +463,17 @@ impl MedCliApp {
     }
 
     fn form_mail_check(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("domain"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("dkim_selector_optional_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-mail-btn")
@@ -449,8 +481,20 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("check_mail_dns"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let domain = this.roadmap.rm_target.read(cx).value().trim().to_string();
-                let sel = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
+                let domain = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let sel = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 this.run_blocking_task(
                     "DNS kontrol ediliyor...",
                     "Kontrol Tamamlandı",
@@ -475,17 +519,23 @@ impl MedCliApp {
     }
 
     fn form_proxy(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("upstream_url"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("local_port_default_8888_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
-        let running = self.roadmap.rm_proxy_stop.is_some();
+        let running = self
+            .roadmap
+            .as_deref()
+            .is_some_and(|r| r.rm_proxy_stop.is_some());
         let row = div()
             .flex()
             .gap_2()
@@ -496,18 +546,25 @@ impl MedCliApp {
                         .small()
                         .label(crate::locales::tr("start_proxy_10_reqs"))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            let upstream =
-                                this.roadmap.rm_target.read(cx).value().trim().to_string();
+                            let upstream = this
+                                .roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim()
+                                .to_string();
                             let port = this
                                 .roadmap
-                                .rm_opt1
-                                .read(cx)
-                                .value()
+                                .as_deref()
+                                .map(|r| r.rm_opt1.read(cx).value())
+                                .unwrap_or_default()
                                 .trim()
                                 .parse::<u16>()
                                 .unwrap_or(8888);
                             let (tx, rx) = tokio::sync::watch::channel(false);
-                            this.roadmap.rm_proxy_stop = Some(tx);
+                            if let Some(rm) = this.roadmap.as_deref_mut() {
+                                rm.rm_proxy_stop = Some(tx);
+                            }
                             let rt = this.runtime.clone();
                             let target_page = this.active_page;
                             this.is_running = true;
@@ -535,7 +592,9 @@ impl MedCliApp {
                                     })
                                     .await;
                                 let _ = this.update_in(cx, |this, window, cx| {
-                                    this.roadmap.rm_proxy_stop = None;
+                                    if let Some(rm) = this.roadmap.as_deref_mut() {
+                                        rm.rm_proxy_stop = None;
+                                    }
                                     match res {
                                         Ok(t) => this.set_output_for_page(
                                             target_page,
@@ -567,7 +626,11 @@ impl MedCliApp {
                         .small()
                         .label(crate::locales::tr("stop"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(tx) = this.roadmap.rm_proxy_stop.take() {
+                            if let Some(tx) = this
+                                .roadmap
+                                .as_deref_mut()
+                                .and_then(|rm| rm.rm_proxy_stop.take())
+                            {
                                 let _ = tx.send(true);
                             }
                             cx.notify();
@@ -582,19 +645,22 @@ impl MedCliApp {
     }
 
     fn form_graphql(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("graphql_endpoint"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("query_2"),
-            Textarea::new(&self.roadmap.rm_body).h(px(140.)),
+            Textarea::new(&_rm.rm_body).h(px(140.)),
             cx,
         );
         let f3 = self.form_field(
             crate::locales::tr("variables_json_optional"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let sw = self.rm_flag_switch("rm-gql-intro", "schema_introspection", cx);
@@ -603,10 +669,27 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("send"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let ep = this.roadmap.rm_target.read(cx).value().trim().to_string();
-                let q = this.roadmap.rm_body.read(cx).value().to_string();
-                let vars = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
-                let intro = this.roadmap.rm_flag;
+                let ep = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let q = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_body.read(cx).value())
+                    .unwrap_or_default()
+                    .to_string();
+                let vars = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let intro = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                 this.run_async_task(
                     "GraphQL sorgusu gönderiliyor...",
                     "Yanıt Alındı",
@@ -639,17 +722,20 @@ impl MedCliApp {
     }
 
     fn form_sync(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-sync-src",
             crate::locales::tr("source_folder"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             true,
             cx,
         );
         let f2 = self.path_field(
             "rm-sync-dst",
             crate::locales::tr("destination_folder"),
-            &self.roadmap.rm_secondary,
+            &_rm.rm_secondary,
             true,
             cx,
         );
@@ -663,9 +749,21 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("preview_dry_run_2"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let s = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let d = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
-                        let del = this.roadmap.rm_flag;
+                        let s = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let d = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let del = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                         this.run_blocking_task(
                             "Karşılaştırılıyor...",
                             "Önizleme Hazır",
@@ -682,9 +780,21 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("apply_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let s = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let d = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
-                        let del = this.roadmap.rm_flag;
+                        let s = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let d = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let del = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                         this.run_blocking_task(
                             "Senkronize ediliyor...",
                             "Sync Tamamlandı",
@@ -704,23 +814,26 @@ impl MedCliApp {
     }
 
     fn form_encrypt(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-enc-in",
             crate::locales::tr("input_file_2"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-enc-out",
             crate::locales::tr("output_file_2"),
-            &self.roadmap.rm_secondary,
+            &_rm.rm_secondary,
             false,
             cx,
         );
         let f3 = self.form_field(
             crate::locales::tr("password"),
-            Input::new(&self.roadmap.rm_password).small().mask_toggle(),
+            Input::new(&_rm.rm_password).small().mask_toggle(),
             cx,
         );
         let row = div()
@@ -732,9 +845,26 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("encrypt"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
-                        let pw = this.roadmap.rm_password.read(cx).value().to_string();
+                        let inp = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let out = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let pw = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_password.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
                         this.run_blocking_task(
                             "Şifreleniyor...",
                             "Şifrelendi",
@@ -754,9 +884,26 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("decrypt"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
-                        let pw = this.roadmap.rm_password.read(cx).value().to_string();
+                        let inp = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let out = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let pw = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_password.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
                         this.run_blocking_task(
                             "Çözülüyor...",
                             "Çözüldü",
@@ -779,28 +926,31 @@ impl MedCliApp {
     }
 
     fn form_image(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-img-in",
             crate::locales::tr("image_file_2"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-img-out",
             crate::locales::tr("output_file_3"),
-            &self.roadmap.rm_secondary,
+            &_rm.rm_secondary,
             false,
             cx,
         );
         let f3 = self.form_field(
             crate::locales::tr("width_optional_px_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let f4 = self.form_field(
             crate::locales::tr("height_optional_px_2"),
-            Input::new(&self.roadmap.rm_opt2).small(),
+            Input::new(&_rm.rm_opt2).small(),
             cx,
         );
         let row = div()
@@ -812,7 +962,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("info_and_exif"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
+                        let p = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_blocking_task(
                             "Okunuyor...",
                             "Tamamlandı",
@@ -829,21 +985,33 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("convert_strip_exif"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let inp = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
+                        let inp = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let out = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         let w = this
                             .roadmap
-                            .rm_opt1
-                            .read(cx)
-                            .value()
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
                             .trim()
                             .parse::<u32>()
                             .ok();
                         let h = this
                             .roadmap
-                            .rm_opt2
-                            .read(cx)
-                            .value()
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
                             .trim()
                             .parse::<u32>()
                             .ok();
@@ -867,16 +1035,19 @@ impl MedCliApp {
     }
 
     fn form_pdf(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-pdf-in",
             crate::locales::tr("pdf_file_comma_separated_for_merge"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             false,
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("output_file_dir"),
-            Input::new(&self.roadmap.rm_secondary).small(),
+            Input::new(&_rm.rm_secondary).small(),
             cx,
         );
         let row = div()
@@ -889,7 +1060,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("info"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
+                        let p = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_blocking_task(
                             "PDF okunuyor...",
                             "Tamamlandı",
@@ -912,7 +1089,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("extract_text"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
+                        let p = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_blocking_task(
                             "Metin çıkarılıyor...",
                             "Tamamlandı",
@@ -929,8 +1112,20 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("split_pages"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let p = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
+                        let p = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let out = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_blocking_task(
                             "Bölünüyor...",
                             "Tamamlandı",
@@ -956,15 +1151,21 @@ impl MedCliApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         let inputs: Vec<PathBuf> = this
                             .roadmap
-                            .rm_target
-                            .read(cx)
-                            .value()
+                            .as_deref()
+                            .map(|r| r.rm_target.read(cx).value())
+                            .unwrap_or_default()
                             .split(',')
                             .map(|s| s.trim())
                             .filter(|s| !s.is_empty())
                             .map(PathBuf::from)
                             .collect();
-                        let out = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
+                        let out = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_secondary.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_blocking_task(
                             "Birleştiriliyor...",
                             "Birleştirildi",
@@ -983,16 +1184,19 @@ impl MedCliApp {
     }
 
     fn form_tree(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-tree-dir",
             crate::locales::tr("folder_2"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("max_depth_optional"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let sw = self.rm_flag_switch("rm-tree-hidden", "show_hidden_files", cx);
@@ -1001,17 +1205,23 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("show_tree"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let raw = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                let raw = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let p = PathBuf::from(if raw.is_empty() { "." } else { &raw });
                 let depth = this
                     .roadmap
-                    .rm_opt1
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .parse::<usize>()
                     .ok();
-                let hidden = this.roadmap.rm_flag;
+                let hidden = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                 this.run_blocking_task(
                     "Taranıyor...",
                     "Tamamlandı",
@@ -1030,26 +1240,29 @@ impl MedCliApp {
     }
 
     fn form_replace(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-rep-dir",
             crate::locales::tr("folder_2"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("regex_pattern_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let f3 = self.form_field(
             crate::locales::tr("replacement_2"),
-            Input::new(&self.roadmap.rm_opt2).small(),
+            Input::new(&_rm.rm_opt2).small(),
             cx,
         );
         let f4 = self.form_field(
             crate::locales::tr("extensions_e_g_rs_md"),
-            Input::new(&self.roadmap.rm_secondary).small(),
+            Input::new(&_rm.rm_secondary).small(),
             cx,
         );
         let row = div()
@@ -1061,14 +1274,30 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("preview_2"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let root = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let pat = this.roadmap.rm_opt1.read(cx).value().to_string();
-                        let rep = this.roadmap.rm_opt2.read(cx).value().to_string();
+                        let root = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let pat = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
+                        let rep = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
                         let ext = this
                             .roadmap
-                            .rm_secondary
-                            .read(cx)
-                            .value()
+                            .as_deref()
+                            .map(|r| r.rm_secondary.read(cx).value())
+                            .unwrap_or_default()
                             .trim()
                             .to_string();
                         this.run_blocking_task(
@@ -1096,14 +1325,30 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("apply_apply"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let root = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                        let pat = this.roadmap.rm_opt1.read(cx).value().to_string();
-                        let rep = this.roadmap.rm_opt2.read(cx).value().to_string();
+                        let root = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
+                        let pat = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
+                        let rep = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
                         let ext = this
                             .roadmap
-                            .rm_secondary
-                            .read(cx)
-                            .value()
+                            .as_deref()
+                            .map(|r| r.rm_secondary.read(cx).value())
+                            .unwrap_or_default()
                             .trim()
                             .to_string();
                         this.run_blocking_task(
@@ -1135,14 +1380,17 @@ impl MedCliApp {
     }
 
     fn form_csv(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("csv_text"),
-            Textarea::new(&self.roadmap.rm_body).h(px(140.)),
+            Textarea::new(&_rm.rm_body).h(px(140.)),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("filter_optional"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let sw = self.rm_flag_switch("rm-csv-json", "output_as_json", cx);
@@ -1151,9 +1399,20 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("parse_csv"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let raw = this.roadmap.rm_body.read(cx).value().to_string();
-                let filter = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
-                let as_json = this.roadmap.rm_flag;
+                let raw = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_body.read(cx).value())
+                    .unwrap_or_default()
+                    .to_string();
+                let filter = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let as_json = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                 this.run_blocking_task(
                     "CSV işleniyor...",
                     "Tamamlandı",
@@ -1184,19 +1443,22 @@ impl MedCliApp {
     }
 
     fn form_bits(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("value_2"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("operation_optional"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let f3 = self.form_field(
             crate::locales::tr("operand"),
-            Input::new(&self.roadmap.rm_opt2).small(),
+            Input::new(&_rm.rm_opt2).small(),
             cx,
         );
         let btn = Button::new("rm-bits-btn")
@@ -1204,9 +1466,27 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("calculate"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let v = this.roadmap.rm_target.read(cx).value().trim().to_string();
-                let op = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
-                let op2 = this.roadmap.rm_opt2.read(cx).value().trim().to_string();
+                let v = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let op = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let op2 = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_opt2.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 this.run_blocking_task(
                     "Hesaplanıyor...",
                     "Tamamlandı",
@@ -1237,6 +1517,9 @@ impl MedCliApp {
     }
 
     fn form_fake(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let kinds = [
             (FakeKind::Person, "Kişi"),
             (FakeKind::Email, "E-posta"),
@@ -1249,21 +1532,28 @@ impl MedCliApp {
         ];
         let mut picker = div().flex().flex_wrap().gap_1();
         for (k, lbl) in kinds {
-            let active = self.roadmap.rm_fake_kind == k;
+            let active = self
+                .roadmap
+                .as_deref()
+                .map(|r| r.rm_fake_kind)
+                .unwrap_or(FakeKind::Person)
+                == k;
             let btn = Button::new(SharedString::from(format!("rm-fk-{}", lbl)))
                 .small()
                 .when(active, |b| b.primary())
                 .when(!active, |b| b.outline())
                 .label(lbl)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.roadmap.rm_fake_kind = k;
+                    if let Some(rm) = this.roadmap.as_deref_mut() {
+                        rm.rm_fake_kind = k;
+                    }
                     cx.notify();
                 }));
             picker = picker.child(btn);
         }
         let cnt = self.form_field(
             crate::locales::tr("count_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let run = Button::new("rm-fake-btn")
@@ -1271,12 +1561,16 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("generate"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let kind = this.roadmap.rm_fake_kind;
+                let kind = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_fake_kind)
+                    .unwrap_or(FakeKind::Person);
                 let n = this
                     .roadmap
-                    .rm_opt1
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .parse::<usize>()
                     .unwrap_or(5);
@@ -1297,6 +1591,9 @@ impl MedCliApp {
     }
 
     fn form_snippet(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let langs = [
             (SnippetLang::Rust, "Rust"),
             (SnippetLang::Python, "Python"),
@@ -1305,7 +1602,12 @@ impl MedCliApp {
         ];
         let mut row = div().flex().gap_1();
         for (l, lbl) in langs {
-            let active = self.roadmap.rm_snippet_lang == l;
+            let active = self
+                .roadmap
+                .as_deref()
+                .map(|r| r.rm_snippet_lang)
+                .unwrap_or(SnippetLang::Rust)
+                == l;
             row = row.child(
                 Button::new(SharedString::from(format!("rm-sn-{}", lbl)))
                     .small()
@@ -1313,14 +1615,16 @@ impl MedCliApp {
                     .when(!active, |b| b.outline())
                     .label(lbl)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.roadmap.rm_snippet_lang = l;
+                        if let Some(rm) = this.roadmap.as_deref_mut() {
+                            rm.rm_snippet_lang = l;
+                        }
                         cx.notify();
                     })),
             );
         }
         let f1 = self.form_field(
             crate::locales::tr("curl_command_2"),
-            Textarea::new(&self.roadmap.rm_body).h(px(120.)),
+            Textarea::new(&_rm.rm_body).h(px(120.)),
             cx,
         );
         let run = Button::new("rm-snip-btn")
@@ -1328,8 +1632,17 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("convert_to_code"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let cmd = this.roadmap.rm_body.read(cx).value().to_string();
-                let lang = this.roadmap.rm_snippet_lang;
+                let cmd = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_body.read(cx).value())
+                    .unwrap_or_default()
+                    .to_string();
+                let lang = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_snippet_lang)
+                    .unwrap_or(SnippetLang::Rust);
                 this.run_blocking_task(
                     "Dönüştürülüyor...",
                     "Hazır",
@@ -1347,16 +1660,19 @@ impl MedCliApp {
     }
 
     fn form_git(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-git-dir",
             crate::locales::tr("git_repository"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             true,
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("large_file_threshold_kb_2"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let btn = Button::new("rm-git-btn")
@@ -1364,13 +1680,19 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("analyze_repo"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let raw = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                let raw = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
                 let p = PathBuf::from(if raw.is_empty() { "." } else { &raw });
                 let kb = this
                     .roadmap
-                    .rm_opt1
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_opt1.read(cx).value())
+                    .unwrap_or_default()
                     .trim()
                     .parse::<u64>()
                     .unwrap_or(512);
@@ -1391,17 +1713,20 @@ impl MedCliApp {
     }
 
     fn form_env_diff(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.path_field(
             "rm-env-l",
             crate::locales::tr("left_env_file_2"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             false,
             cx,
         );
         let f2 = self.path_field(
             "rm-env-r",
             crate::locales::tr("right_env_file_2"),
-            &self.roadmap.rm_secondary,
+            &_rm.rm_secondary,
             false,
             cx,
         );
@@ -1411,9 +1736,21 @@ impl MedCliApp {
             .small()
             .label(crate::locales::tr("diff_env_files"))
             .on_click(cx.listener(|this, _, window, cx| {
-                let l = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
-                let r = PathBuf::from(this.roadmap.rm_secondary.read(cx).value().trim());
-                let mask = this.roadmap.rm_flag;
+                let l = PathBuf::from(
+                    this.roadmap
+                        .as_deref()
+                        .map(|r| r.rm_target.read(cx).value())
+                        .unwrap_or_default()
+                        .trim(),
+                );
+                let r = PathBuf::from(
+                    this.roadmap
+                        .as_deref()
+                        .map(|r| r.rm_secondary.read(cx).value())
+                        .unwrap_or_default()
+                        .trim(),
+                );
+                let mask = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                 this.run_blocking_task(
                     "Karşılaştırılıyor...",
                     "Tamamlandı",
@@ -1432,9 +1769,12 @@ impl MedCliApp {
     }
 
     fn form_docker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("container_name_id_for_logs_2"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let sw = self.rm_flag_switch("rm-dk-all", "show_stopped_containers_a", cx);
@@ -1447,7 +1787,7 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("list_containers"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let all = this.roadmap.rm_flag;
+                        let all = this.roadmap.as_deref().is_some_and(|r| r.rm_flag);
                         this.run_blocking_task(
                             "Docker sorgulanıyor...",
                             "Tamamlandı",
@@ -1464,7 +1804,13 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("last_100_logs"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let c = this.roadmap.rm_target.read(cx).value().trim().to_string();
+                        let c = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_target.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         this.run_blocking_task(
                             "Loglar okunuyor...",
                             "Tamamlandı",
@@ -1479,14 +1825,17 @@ impl MedCliApp {
     }
 
     fn form_pipe(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f1 = self.form_field(
             crate::locales::tr("steps_pipe_separated"),
-            Input::new(&self.roadmap.rm_target).small(),
+            Input::new(&_rm.rm_target).small(),
             cx,
         );
         let f2 = self.form_field(
             crate::locales::tr("initial_input_2"),
-            Textarea::new(&self.roadmap.rm_body).h(px(150.)),
+            Textarea::new(&_rm.rm_body).h(px(150.)),
             cx,
         );
         let btn = Button::new("rm-pipe-btn")
@@ -1496,14 +1845,19 @@ impl MedCliApp {
             .on_click(cx.listener(|this, _, window, cx| {
                 let steps: Vec<String> = this
                     .roadmap
-                    .rm_target
-                    .read(cx)
-                    .value()
+                    .as_deref()
+                    .map(|r| r.rm_target.read(cx).value())
+                    .unwrap_or_default()
                     .split('|')
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect();
-                let input = this.roadmap.rm_body.read(cx).value().to_string();
+                let input = this
+                    .roadmap
+                    .as_deref()
+                    .map(|r| r.rm_body.read(cx).value())
+                    .unwrap_or_default()
+                    .to_string();
                 this.run_async_task(
                     "İş akışı çalışıyor...",
                     "Zincir Tamamlandı",
@@ -1524,26 +1878,29 @@ impl MedCliApp {
     }
 
     fn form_local_rag(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_rm) = self.roadmap.as_deref() else {
+            return div().into_any_element();
+        };
         let f_db = self.form_field(
             crate::locales::tr("sqlite_db_path"),
-            Input::new(&self.roadmap.rm_opt1).small(),
+            Input::new(&_rm.rm_opt1).small(),
             cx,
         );
         let f_col = self.form_field(
             crate::locales::tr("collection"),
-            Input::new(&self.roadmap.rm_opt2).small(),
+            Input::new(&_rm.rm_opt2).small(),
             cx,
         );
         let f_file = self.path_field(
             "rm-lrag-file",
             crate::locales::tr("file_or_folder_to_ingest"),
-            &self.roadmap.rm_target,
+            &_rm.rm_target,
             false,
             cx,
         );
         let f_q = self.form_field(
             crate::locales::tr("question"),
-            Textarea::new(&self.roadmap.rm_body).h(px(100.)),
+            Textarea::new(&_rm.rm_body).h(px(100.)),
             cx,
         );
         let row = div()
@@ -1556,19 +1913,37 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("ingest_file"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
+                        let db = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let db = PathBuf::from(if db.is_empty() {
                             "./zez_vectors.db"
                         } else {
                             &db
                         });
-                        let col = this.roadmap.rm_opt2.read(cx).value().trim().to_string();
+                        let col = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let col = if col.is_empty() {
                             "local_docs".to_string()
                         } else {
                             col
                         };
-                        let file = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
+                        let file = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_async_task(
                             "Yerel DB'ye indeksleniyor...",
                             "İndekslendi",
@@ -1593,19 +1968,37 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("ingest_folder"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
+                        let db = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let db = PathBuf::from(if db.is_empty() {
                             "./zez_vectors.db"
                         } else {
                             &db
                         });
-                        let col = this.roadmap.rm_opt2.read(cx).value().trim().to_string();
+                        let col = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let col = if col.is_empty() {
                             "local_docs".to_string()
                         } else {
                             col
                         };
-                        let dir = PathBuf::from(this.roadmap.rm_target.read(cx).value().trim());
+                        let dir = PathBuf::from(
+                            this.roadmap
+                                .as_deref()
+                                .map(|r| r.rm_target.read(cx).value())
+                                .unwrap_or_default()
+                                .trim(),
+                        );
                         this.run_async_task(
                             "Klasör yerel DB'ye indeksleniyor...",
                             "Klasör İndekslendi",
@@ -1637,19 +2030,36 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("hybrid_search"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
+                        let db = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let db = PathBuf::from(if db.is_empty() {
                             "./zez_vectors.db"
                         } else {
                             &db
                         });
-                        let col = this.roadmap.rm_opt2.read(cx).value().trim().to_string();
+                        let col = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let col = if col.is_empty() {
                             "local_docs".to_string()
                         } else {
                             col
                         };
-                        let q = this.roadmap.rm_body.read(cx).value().to_string();
+                        let q = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_body.read(cx).value())
+                            .unwrap_or_default()
+                            .to_string();
                         this.run_async_task(
                             "BM25 hibrit arama...",
                             "Tamamlandı",
@@ -1681,13 +2091,25 @@ impl MedCliApp {
                     .small()
                     .label(crate::locales::tr("list_sources"))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let db = this.roadmap.rm_opt1.read(cx).value().trim().to_string();
+                        let db = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt1.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let db = PathBuf::from(if db.is_empty() {
                             "./zez_vectors.db"
                         } else {
                             &db
                         });
-                        let col = this.roadmap.rm_opt2.read(cx).value().trim().to_string();
+                        let col = this
+                            .roadmap
+                            .as_deref()
+                            .map(|r| r.rm_opt2.read(cx).value())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string();
                         let col = if col.is_empty() {
                             "local_docs".to_string()
                         } else {

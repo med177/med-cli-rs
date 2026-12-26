@@ -13,6 +13,7 @@ mod editor_search_ui;
 mod editor_terminal;
 mod editor_tree;
 mod editor_view;
+mod form_states;
 mod forms_devtools;
 mod forms_devtools_more;
 mod forms_extras;

@@ -112,8 +112,7 @@ impl CodeEditorView {
             }
         }
         self.refresh_search_results();
-
-        self.recent_dirs.retain(|d| d != &dir_str);
+        self.invalidate_tree_rows();
         self.recent_dirs.insert(0, dir_str);
         self.recent_dirs.truncate(MAX_RECENT_DIRS);
 
@@ -130,10 +129,24 @@ impl CodeEditorView {
         self.status_msg = Some((false, status_text.into()));
 
         self.save_current_workspace();
-        self.refresh_quick_open_cache();
+        self.refresh_quick_open_cache(cx);
         self.git_diff_cache.clear();
         self.refresh_git_status_async(cx);
-        self.gh_workflows = zez::discover_github_workflows(&abs);
+        self.gh_workflows.clear();
+        let wf_root = abs.clone();
+        let wf_task = cx
+            .background_executor()
+            .spawn(async move { (wf_root.clone(), zez::discover_github_workflows(&wf_root)) });
+        cx.spawn(async move |this, cx| {
+            let (wf_root, workflows) = wf_task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.root_dir.as_ref() == Some(&wf_root) {
+                    view.gh_workflows = workflows;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         self.gh_runs.clear();
         self.gh_error = None;
         self.gh_expanded_runs.clear();
@@ -172,6 +185,7 @@ impl CodeEditorView {
                 self.git_statuses.clear();
                 self.git_commits.clear();
                 self.git_diff_cache.clear();
+                self.invalidate_tree_rows();
                 cx.notify();
             }
             return;
@@ -181,6 +195,7 @@ impl CodeEditorView {
             return;
         }
         self.git_refresh_in_flight = true;
+        self.last_git_poll = std::time::Instant::now();
         let need_log = self.git_commits.is_empty()
             || self.sidebar_mode == crate::editor_git_ui::EditorSidebarMode::SourceControl;
         let task = cx.background_executor().spawn(async move {
@@ -212,6 +227,7 @@ impl CodeEditorView {
                         }
                         // Durum değiştiği için önbellekteki eski diff'leri temizle.
                         view.git_diff_cache.clear();
+                        view.invalidate_tree_rows();
                     }
                     if let Some(commits) = commits_opt {
                         view.git_commits = commits;
@@ -294,33 +310,45 @@ impl CodeEditorView {
     }
 
     pub(crate) fn show_lsp_status_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let langs = ["rust", "go", "python", "typescript"];
-        let mut lines = Vec::new();
-        for lang in langs {
-            if let Some(spec) = zez::lsp_server_spec_for_language(lang) {
-                let installed = zez::is_lsp_server_installed(&spec);
-                let mark = if installed { "✓" } else { "✗" };
-                lines.push(format!(
-                    "{} {} ({}) — {}",
-                    mark,
-                    spec.language,
-                    spec.program,
-                    if installed {
-                        "kurulu"
-                    } else {
-                        spec.install_hint
-                    }
-                ));
-            }
-        }
-        let text = lines.join("\n");
-        self.tool_result_state.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-        });
-        self.modal = Some(EditorModal::ToolResult {
-            title: crate::locales::tr("lsp_status").to_string(),
-        });
+        self.status_msg = Some((false, "LSP durumu kontrol ediliyor...".into()));
         cx.notify();
+
+        let task = cx.background_executor().spawn(async move {
+            let langs = ["rust", "go", "python", "typescript"];
+            let mut lines = Vec::with_capacity(langs.len());
+            for lang in langs {
+                if let Some(spec) = zez::lsp_server_spec_for_language(lang) {
+                    let installed = zez::is_lsp_server_installed(&spec);
+                    let mark = if installed { "✓" } else { "✗" };
+                    lines.push(format!(
+                        "{} {} ({}) — {}",
+                        mark,
+                        spec.language,
+                        spec.program,
+                        if installed {
+                            "kurulu"
+                        } else {
+                            spec.install_hint
+                        }
+                    ));
+                }
+            }
+            lines.join("\n")
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let text = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.tool_result_state.update(cx, |s, cx| {
+                    s.set_value(text, window, cx);
+                });
+                view.modal = Some(EditorModal::ToolResult {
+                    title: crate::locales::tr("lsp_status").to_string(),
+                });
+                view.status_msg = None;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn run_lsp_for_active(
@@ -455,14 +483,38 @@ impl CodeEditorView {
         cx.notify();
     }
 
-    pub(crate) fn refresh_quick_open_cache(&mut self) {
-        let Some(root) = self.root_dir.as_ref() else {
+    pub(crate) fn refresh_quick_open_cache(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root_dir.clone() else {
+            self.quick_open_gen = self.quick_open_gen.wrapping_add(1);
+            self.quick_open_loading = false;
             self.quick_open_files.clear();
             return;
         };
-        self.quick_open_files =
-            zez::list_editor_files_recursive(root, 4000, self.show_hidden, self.ignore_noisy_dirs)
-                .unwrap_or_default();
+        self.quick_open_gen = self.quick_open_gen.wrapping_add(1);
+        let gen = self.quick_open_gen;
+        self.quick_open_loading = true;
+        let show_hidden = self.show_hidden;
+        let ignore_noisy = self.ignore_noisy_dirs;
+        let task = cx.background_executor().spawn(async move {
+            zez::list_editor_files_recursive(&root, 4000, show_hidden, ignore_noisy)
+                .unwrap_or_default()
+        });
+        cx.spawn(async move |this, cx| {
+            let files = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.quick_open_gen != gen {
+                    return;
+                }
+                view.quick_open_loading = false;
+                view.quick_open_files = files;
+                if matches!(view.modal, Some(EditorModal::QuickOpen)) {
+                    let q = view.modal_input.read(cx).value().to_string();
+                    view.update_quick_open_results(&q);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn update_quick_open_results(&mut self, query: &str) {
@@ -480,8 +532,8 @@ impl CodeEditorView {
         if self.root_dir.is_none() {
             return;
         }
-        if self.quick_open_files.is_empty() {
-            self.refresh_quick_open_cache();
+        if self.quick_open_files.is_empty() && !self.quick_open_loading {
+            self.refresh_quick_open_cache(cx);
         }
         self.update_quick_open_results("");
         let ph = crate::locales::tr("quick_open_placeholder");
@@ -503,6 +555,7 @@ impl CodeEditorView {
         let next = (cur + delta).rem_euclid(len as isize) as usize;
         self.active_tab = Some(next);
         self.save_current_workspace();
+        self.invalidate_tree_rows();
         self.emit_config_changed(cx);
         cx.notify();
     }
@@ -563,27 +616,32 @@ impl CodeEditorView {
             return;
         }
         let opts = self.current_search_options();
-        match zez::replace_in_editor_files_ex(
-            &root,
-            &q,
-            &rep,
-            opts,
-            self.show_hidden,
-            self.ignore_noisy_dirs,
-        ) {
-            Ok((files, count)) => {
-                self.status_msg = Some((
-                    false,
-                    format!("{} dosyada {} değişiklik yapıldı", files, count).into(),
-                ));
-                self.check_external_file_changes(window, cx);
-                self.run_global_search_async(cx);
-            }
-            Err(err) => {
-                self.status_msg = Some((true, err.to_string().into()));
-                cx.notify();
-            }
-        }
+        let show_hidden = self.show_hidden;
+        let ignore_noisy = self.ignore_noisy_dirs;
+        self.status_msg = Some((false, crate::locales::tr("running").into()));
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async move {
+            zez::replace_in_editor_files_ex(&root, &q, &rep, opts, show_hidden, ignore_noisy)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match res {
+                Ok((files, count)) => {
+                    view.status_msg = Some((
+                        false,
+                        format!("{} dosyada {} değişiklik yapıldı", files, count).into(),
+                    ));
+                    view.check_external_file_changes(window.is_window_active(), window, cx);
+                    view.run_global_search_async(cx);
+                }
+                Err(err) => {
+                    view.status_msg = Some((true, err.to_string().into()));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn reload_tab_from_disk(
@@ -639,6 +697,8 @@ impl CodeEditorView {
             tab.dirty = false;
             tab.disk_changed = false;
             tab.last_disk_mtime = mtime;
+            tab.preview_revision = tab.preview_revision.wrapping_add(1);
+            tab.preview_pending = false;
             let state = tab.state.clone();
             state.update(cx, |s, cx| {
                 s.set_value(loaded.content, window, cx);
@@ -660,40 +720,92 @@ impl CodeEditorView {
 
     pub(crate) fn check_external_file_changes(
         &mut self,
+        window_active: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut to_reload = Vec::new();
-        let mut any_flagged = false;
-        for (idx, tab) in self.tabs.iter_mut().enumerate() {
-            let Ok(meta) = fs::metadata(&tab.path) else {
-                continue;
-            };
-            let Ok(mtime) = meta.modified() else {
-                continue;
-            };
-            if let Some(prev) = tab.last_disk_mtime {
-                if mtime != prev {
-                    if tab.dirty {
-                        if !tab.disk_changed {
-                            tab.disk_changed = true;
-                            any_flagged = true;
+        if self.ext_check_in_flight {
+            return;
+        }
+        let snapshots: Vec<(PathBuf, Option<std::time::SystemTime>, bool)> = self
+            .tabs
+            .iter()
+            .map(|t| (t.path.clone(), t.last_disk_mtime, t.dirty))
+            .collect();
+
+        let git_interval = if !window_active {
+            std::time::Duration::from_secs(30)
+        } else if self.sidebar_mode == crate::editor_git_ui::EditorSidebarMode::SourceControl {
+            std::time::Duration::from_secs(10)
+        } else {
+            std::time::Duration::from_secs(15)
+        };
+        let git_due = self.root_dir.is_some() && self.last_git_poll.elapsed() >= git_interval;
+
+        if snapshots.is_empty() {
+            if git_due {
+                self.refresh_git_status_async(cx);
+            }
+            return;
+        }
+
+        self.ext_check_in_flight = true;
+        let task = cx.background_executor().spawn(async move {
+            let mut results = Vec::with_capacity(snapshots.len());
+            for (path, prev_mtime, dirty) in snapshots {
+                let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+                results.push((path, prev_mtime, mtime, dirty));
+            }
+            results
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            let results = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.ext_check_in_flight = false;
+                let mut to_reload = Vec::new();
+                let mut any_flagged = false;
+                let mut any_disk_change = false;
+                for (path, prev_mtime, cur_mtime, was_dirty) in results {
+                    let Some(cur) = cur_mtime else {
+                        continue;
+                    };
+                    let Some((idx, tab)) = view
+                        .tabs
+                        .iter_mut()
+                        .enumerate()
+                        .find(|(_, t)| t.path == path)
+                    else {
+                        continue;
+                    };
+                    if let Some(prev) = prev_mtime {
+                        if cur != prev {
+                            any_disk_change = true;
+                            if tab.dirty || was_dirty {
+                                if !tab.disk_changed {
+                                    tab.disk_changed = true;
+                                    any_flagged = true;
+                                }
+                            } else {
+                                to_reload.push(idx);
+                            }
                         }
-                    } else {
-                        to_reload.push(idx);
+                    } else if tab.last_disk_mtime.is_none() {
+                        tab.last_disk_mtime = Some(cur);
                     }
                 }
-            } else {
-                tab.last_disk_mtime = Some(mtime);
-            }
-        }
-        self.refresh_git_status_async(cx);
-        for idx in to_reload {
-            self.reload_tab_from_disk(idx, window, cx);
-        }
-        if any_flagged {
-            cx.notify();
-        }
+                if any_disk_change || git_due {
+                    view.refresh_git_status_async(cx);
+                }
+                for idx in to_reload {
+                    view.reload_tab_from_disk(idx, window, cx);
+                }
+                if any_flagged {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn open_file_at_location(
@@ -722,6 +834,7 @@ impl CodeEditorView {
         match list_editor_dir(dir, self.show_hidden, self.ignore_noisy_dirs) {
             Ok(entries) => {
                 self.dir_cache.insert(dir.clone(), entries);
+                self.invalidate_tree_rows();
             }
             Err(err) => {
                 self.status_msg = Some((true, err.to_string().into()));
@@ -739,6 +852,7 @@ impl CodeEditorView {
             }
         }
         self.save_current_workspace();
+        self.invalidate_tree_rows();
         self.emit_config_changed(cx);
         cx.notify();
     }
@@ -761,7 +875,8 @@ impl CodeEditorView {
             self.load_dir_into_cache(&dir);
         }
         self.refresh_search_results();
-        self.refresh_quick_open_cache();
+        self.invalidate_tree_rows();
+        self.refresh_quick_open_cache(cx);
         self.refresh_git_status_async(cx);
         cx.notify();
     }
@@ -847,11 +962,18 @@ impl CodeEditorView {
                 line_ending: LineEnding::Lf,
                 size,
                 dirty: false,
+                edit_gen: 0,
                 last_disk_mtime,
                 disk_changed: false,
                 preview_kind,
                 preview_mode: crate::editor_preview_ui::EditorPreviewMode::Preview,
                 preview_zoom: 1.0,
+                preview_revision: 0,
+                preview_debounce_gen: 0,
+                preview_pending: false,
+                preview_cache: std::cell::RefCell::new(
+                    crate::editor_preview_ui::PreviewRenderCache::default(),
+                ),
                 preview_scroll_handle: ScrollHandle::new(),
                 image_meta: None,
                 image_zoom: None,
@@ -908,17 +1030,59 @@ impl CodeEditorView {
         });
 
         let tab_path = path.clone();
+        let tab_lang = lang_id;
         let last_disk_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
         let sub = cx.subscribe_in(
             &state,
             window,
-            move |this, _, event: &InputEvent, window, cx| {
+            move |this, state_entity, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
+                    if let Some(root) = this.root_dir.as_ref() {
+                        // İlgili (root, language) için aktif LSP oturumu yoksa sıfır tahsisle hemen döner.
+                        if zez::has_active_lsp_session(root, tab_lang) {
+                            let content = state_entity.read(cx).value().to_string();
+                            zez::notify_lsp_did_change(root, &tab_path, tab_lang, &content);
+                        }
+                    }
+                    let mut schedule_preview_gen: Option<(PathBuf, u64)> = None;
                     if let Some(tab) = this.tabs.iter_mut().find(|t| t.path == tab_path) {
+                        tab.edit_gen = tab.edit_gen.wrapping_add(1);
+                        if tab.preview_kind.is_some_and(|k| k.supports_source_toggle()) {
+                            if tab.preview_mode == crate::editor_preview_ui::EditorPreviewMode::Code
+                            {
+                                tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                                tab.preview_pending = false;
+                            } else {
+                                tab.preview_pending = true;
+                                tab.preview_debounce_gen = tab.preview_debounce_gen.wrapping_add(1);
+                                schedule_preview_gen =
+                                    Some((tab.path.clone(), tab.preview_debounce_gen));
+                            }
+                        }
                         if !tab.dirty {
                             tab.dirty = true;
                             cx.notify();
                         }
+                    }
+                    if let Some((pv_path, pv_gen)) = schedule_preview_gen {
+                        cx.spawn_in(window, async move |this, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(
+                                    crate::editor_preview_ui::PREVIEW_CONTENT_DEBOUNCE_MS,
+                                ))
+                                .await;
+                            let _ = this.update_in(cx, |view, _, cx| {
+                                if let Some(tab) = view.tabs.iter_mut().find(|t| t.path == pv_path)
+                                {
+                                    if tab.preview_debounce_gen == pv_gen && tab.preview_pending {
+                                        tab.preview_pending = false;
+                                        tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                                        cx.notify();
+                                    }
+                                }
+                            });
+                        })
+                        .detach();
                     }
                     if this.auto_save {
                         this.auto_save_gen = this.auto_save_gen.wrapping_add(1);
@@ -947,11 +1111,18 @@ impl CodeEditorView {
             line_ending,
             size,
             dirty: false,
+            edit_gen: 0,
             last_disk_mtime,
             disk_changed: false,
             preview_kind,
             preview_mode: crate::editor_preview_ui::EditorPreviewMode::Code,
             preview_zoom: 1.0,
+            preview_revision: 0,
+            preview_debounce_gen: 0,
+            preview_pending: false,
+            preview_cache: std::cell::RefCell::new(
+                crate::editor_preview_ui::PreviewRenderCache::default(),
+            ),
             preview_scroll_handle: ScrollHandle::new(),
             image_meta: None,
             image_zoom: None,
@@ -972,101 +1143,150 @@ impl CodeEditorView {
 
     pub(crate) fn save_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(idx) = self.active_tab {
-            self.save_tab(idx, window, cx);
+            self.save_tab_async(idx, false, window, cx);
         }
     }
 
-    pub(crate) fn save_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dirty_indices: Vec<usize> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| t.dirty.then_some(i))
-            .collect();
-        if dirty_indices.is_empty() {
-            return;
-        }
-        let mut saved = 0usize;
-        for idx in dirty_indices {
-            if self.save_tab(idx, window, cx) {
-                saved += 1;
-            }
-        }
-        self.status_msg = Some((
-            false,
-            format!("{} {}", saved, crate::locales::tr("file_s_saved")).into(),
-        ));
-        cx.notify();
-    }
-
-    pub(crate) fn save_tab(
+    pub(crate) fn save_tab_and_close(
         &mut self,
         idx: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
+        self.save_tab_async(idx, true, window, cx);
+    }
+
+    pub(crate) fn save_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dirty_paths: Vec<PathBuf> = self
+            .tabs
+            .iter()
+            .filter(|t| t.dirty && !t.is_binary_preview())
+            .map(|t| t.path.clone())
+            .collect();
+        if dirty_paths.is_empty() {
+            return;
+        }
+        let count = dirty_paths.len();
+        for path in dirty_paths {
+            if let Some(idx) = self.tabs.iter().position(|t| t.path == path) {
+                self.save_tab_async(idx, false, window, cx);
+            }
+        }
+        self.status_msg = Some((
+            false,
+            format!("{} {}", count, crate::locales::tr("file_s_saved")).into(),
+        ));
+        cx.notify();
+    }
+
+    /// Kayıt ve `format_on_save` işlemini UI thread'ini bloklamadan arka planda çalıştırır.
+    /// `edit_gen` eşleşmezse kullanıcının kayıt sırasındaki yeni düzenlemesi ezilmez (`dirty` kalır).
+    pub(crate) fn save_tab_async(
+        &mut self,
+        idx: usize,
+        close_after: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.get(idx) else {
-            return false;
+            return;
         };
         if tab.is_binary_preview() {
-            return false;
+            return;
         }
         let path = tab.path.clone();
-        let mut content = tab.state.read(cx).value().to_string();
+        let original_content = tab.state.read(cx).value().to_string();
         let encoding = tab.encoding;
         let line_ending = tab.line_ending;
         let name = tab.name.clone();
         let lang_id = tab.language;
+        let start_edit_gen = tab.edit_gen;
+        let do_format = self.format_on_save;
 
-        if self.format_on_save {
-            if let Ok((formatted, _)) =
-                format_editor_content_ex(&content, lang_id, line_ending, Some(&name))
-            {
-                if formatted != content {
-                    content = formatted;
-                    if let Some(tab) = self.tabs.get(idx) {
-                        let c = content.clone();
-                        tab.state.update(cx, |s, cx| {
-                            s.set_value(c, window, cx);
-                        });
+        let task_path = path.clone();
+        let task_name = name.clone();
+        let task_orig = original_content.clone();
+        let task_root = self.root_dir.clone();
+        let task = cx.background_executor().spawn(async move {
+            let mut final_content = task_orig.clone();
+            let mut formatted_changed = false;
+            if do_format {
+                if let Ok((formatted, _)) =
+                    format_editor_content_ex(&task_orig, lang_id, line_ending, Some(&task_name))
+                {
+                    if formatted != task_orig {
+                        final_content = formatted;
+                        formatted_changed = true;
                     }
                 }
             }
-        }
+            let written_bytes =
+                write_editor_file_with_options(&task_path, &final_content, encoding, line_ending)?;
+            if let Some(root) = task_root.as_deref() {
+                zez::notify_lsp_did_save(root, &task_path, lang_id, &final_content);
+            }
+            let mtime = fs::metadata(&task_path).and_then(|m| m.modified()).ok();
+            Ok::<_, anyhow::Error>((written_bytes, mtime, final_content, formatted_changed))
+        });
 
-        match write_editor_file_with_options(&path, &content, encoding, line_ending) {
-            Ok(written_bytes) => {
-                let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
-                if let Some(tab) = self.tabs.get_mut(idx) {
-                    tab.dirty = false;
-                    tab.disk_changed = false;
-                    tab.last_disk_mtime = mtime;
-                    tab.size = written_bytes;
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match res {
+                Ok((written_bytes, mtime, final_content, formatted_changed)) => {
+                    let Some(cur_idx) = view.tabs.iter().position(|t| t.path == path) else {
+                        return;
+                    };
+                    let still_same_gen = view.tabs[cur_idx].edit_gen == start_edit_gen;
+                    if formatted_changed && still_same_gen && !close_after {
+                        let state = view.tabs[cur_idx].state.clone();
+                        state.update(cx, |s, cx| {
+                            s.set_value(final_content, window, cx);
+                        });
+                        // `set_value` tarafından tetiklenen Change olayının artırdığı edit_gen'i eşle.
+                        if let Some(tab) = view.tabs.get_mut(cur_idx) {
+                            tab.dirty = false;
+                            tab.disk_changed = false;
+                            tab.last_disk_mtime = mtime;
+                            tab.size = written_bytes;
+                            tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                            tab.preview_pending = false;
+                        }
+                    } else if let Some(tab) = view.tabs.get_mut(cur_idx) {
+                        if still_same_gen {
+                            tab.dirty = false;
+                        }
+                        tab.disk_changed = false;
+                        tab.last_disk_mtime = mtime;
+                        tab.size = written_bytes;
+                    }
+                    if name.eq_ignore_ascii_case("launch.json") {
+                        view.reload_launch_configs();
+                    }
+                    view.status_msg = Some((
+                        false,
+                        format!(
+                            "{}: {} ({}, {})",
+                            crate::locales::tr("saved"),
+                            name,
+                            encoding.label(),
+                            line_ending.label()
+                        )
+                        .into(),
+                    ));
+                    view.refresh_git_status_async(cx);
+                    if close_after && still_same_gen {
+                        view.force_close_tab(cur_idx, cx);
+                    } else {
+                        cx.notify();
+                    }
                 }
-                if name.eq_ignore_ascii_case("launch.json") {
-                    self.reload_launch_configs();
+                Err(err) => {
+                    view.status_msg = Some((true, err.to_string().into()));
+                    cx.notify();
                 }
-                self.status_msg = Some((
-                    false,
-                    format!(
-                        "{}: {} ({}, {})",
-                        crate::locales::tr("saved"),
-                        name,
-                        encoding.label(),
-                        line_ending.label()
-                    )
-                    .into(),
-                ));
-                self.refresh_git_status_async(cx);
-                cx.notify();
-                true
-            }
-            Err(err) => {
-                self.status_msg = Some((true, err.to_string().into()));
-                cx.notify();
-                false
-            }
-        }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn format_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1079,34 +1299,59 @@ impl CodeEditorView {
         if tab.is_binary_preview() {
             return;
         }
+        let path = tab.path.clone();
         let current = tab.state.read(cx).value().to_string();
         let lang_id = tab.language;
         let eol = tab.line_ending;
         let tab_name = tab.name.clone();
-        let state = tab.state.clone();
+        let start_edit_gen = tab.edit_gen;
 
-        match format_editor_content_ex(&current, lang_id, eol, Some(&tab_name)) {
-            Ok((formatted, label)) => {
-                if formatted != current {
-                    state.update(cx, |s, cx| {
-                        s.set_value(formatted, window, cx);
-                    });
-                    if let Some(tab) = self.tabs.get_mut(idx) {
-                        tab.dirty = true;
+        let task_current = current.clone();
+        let task = cx.background_executor().spawn(async move {
+            format_editor_content_ex(&task_current, lang_id, eol, Some(&tab_name))
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match res {
+                Ok((formatted, label)) => {
+                    let Some(cur_idx) = view.tabs.iter().position(|t| t.path == path) else {
+                        return;
+                    };
+                    if view.tabs[cur_idx].edit_gen != start_edit_gen {
+                        view.status_msg = Some((
+                            false,
+                            "Dosya biçimlendirme sırasında değişti; işlem iptal edildi.".into(),
+                        ));
+                        cx.notify();
+                        return;
                     }
-                    self.status_msg = Some((false, label.into()));
-                } else {
-                    self.status_msg = Some((
-                        false,
-                        crate::locales::tr("file_is_already_formatted").into(),
-                    ));
+                    if formatted != current {
+                        let state = view.tabs[cur_idx].state.clone();
+                        state.update(cx, |s, cx| {
+                            s.set_value(formatted, window, cx);
+                        });
+                        if let Some(tab) = view.tabs.get_mut(cur_idx) {
+                            tab.dirty = true;
+                            tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                            tab.preview_pending = false;
+                        }
+                        view.status_msg = Some((false, label.into()));
+                    } else {
+                        view.status_msg = Some((
+                            false,
+                            crate::locales::tr("file_is_already_formatted").into(),
+                        ));
+                    }
+                    cx.notify();
                 }
-            }
-            Err(err) => {
-                self.status_msg = Some((true, err.to_string().into()));
-            }
-        }
-        cx.notify();
+                Err(err) => {
+                    view.status_msg = Some((true, err.to_string().into()));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn toggle_active_line_ending(
@@ -1147,6 +1392,8 @@ impl CodeEditorView {
         let current = tab.state.read(cx).value().to_string();
         let converted = convert_line_endings(&current, ending);
         if converted != current {
+            tab.preview_revision = tab.preview_revision.wrapping_add(1);
+            tab.preview_pending = false;
             tab.state.update(cx, |s, cx| {
                 s.set_value(converted, window, cx);
             });
@@ -1282,7 +1529,10 @@ impl CodeEditorView {
         if idx >= self.tabs.len() {
             return;
         }
-        self.tabs.remove(idx);
+        let closed = self.tabs.remove(idx);
+        if let Some(root) = self.root_dir.as_ref() {
+            zez::notify_lsp_did_close(root, &closed.path, closed.language);
+        }
         if let Some(si) = self.split_tab {
             if si == idx {
                 self.split_tab = None;
@@ -1304,6 +1554,7 @@ impl CodeEditorView {
             Some(0)
         };
         self.save_current_workspace();
+        self.invalidate_tree_rows();
         self.emit_config_changed(cx);
         cx.notify();
     }
@@ -1455,6 +1706,9 @@ impl CodeEditorView {
                                 let new_lang = zez::detect_editor_language(&new_path);
                                 tab.language = new_lang;
                                 tab.preview_kind = zez::detect_editor_preview_kind(&new_path);
+                                tab.preview_revision = tab.preview_revision.wrapping_add(1);
+                                tab.preview_pending = false;
+                                tab.preview_cache.borrow_mut().clear();
                                 tab.state.update(cx, |s, cx| {
                                     s.set_highlighter(new_lang, cx);
                                 });

@@ -85,9 +85,20 @@ pub(crate) struct AppShell {
     toolkit: Option<Entity<MedCliApp>>,
     editor: Option<Entity<CodeEditorView>>,
     bounds_save_gen: u64,
+    config_save_gen: u64,
+    config_save_tx: Option<std::sync::mpsc::Sender<GuiConfig>>,
     _bounds_sub: Option<Subscription>,
     stage_label: SharedString,
     progress: f32,
+}
+
+impl Drop for AppShell {
+    fn drop(&mut self) {
+        if let Some(tx) = &self.config_save_tx {
+            let _ = tx.send(self.saved_config.clone());
+        }
+        zez::shutdown_all_lsp_sessions();
+    }
 }
 
 impl AppShell {
@@ -102,6 +113,8 @@ impl AppShell {
             toolkit: None,
             editor: None,
             bounds_save_gen: 0,
+            config_save_gen: 0,
+            config_save_tx: None,
             _bounds_sub: None,
             stage_label: "Sistem hazırlanıyor...".into(),
             progress: 15.,
@@ -125,9 +138,9 @@ impl AppShell {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
                     .await;
-                let _ = this.update(cx, |this, _cx| {
+                let _ = this.update(cx, |this, cx| {
                     if this.bounds_save_gen == gen {
-                        this.persist_shell_config();
+                        this.schedule_persist_shell_config(cx);
                     }
                 });
             })
@@ -136,10 +149,6 @@ impl AppShell {
         shell._bounds_sub = Some(bounds_sub);
 
         cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(24))
-                .await;
-
             let _ = this.update_in(cx, |this, _, cx| {
                 this.stage_label = "Yapılandırma ve eklentiler yükleniyor...".into();
                 this.progress = 45.;
@@ -170,10 +179,6 @@ impl AppShell {
                 this.progress = 85.;
                 cx.notify();
             });
-
-            cx.background_executor()
-                .timer(Duration::from_millis(16))
-                .await;
 
             let _ = this.update_in(cx, |this, window, cx| {
                 let dark_mode = if !startup_data.saved.language.is_empty() {
@@ -217,15 +222,12 @@ impl AppShell {
             if let Some(mut data) = self.startup_data.take() {
                 data.saved = self.saved_config.clone();
                 let app = cx.new(|cx| MedCliApp::from_startup_data(data, window, cx));
-                cx.subscribe(
-                    &app,
-                    |this, _, event: &ToolkitShellEvent, _cx| match event {
-                        ToolkitShellEvent::ConfigChanged(snapshot) => {
-                            this.apply_toolkit_snapshot(snapshot);
-                            this.persist_shell_config();
-                        }
-                    },
-                )
+                cx.subscribe(&app, |this, _, event: &ToolkitShellEvent, cx| match event {
+                    ToolkitShellEvent::ConfigChanged(snapshot) => {
+                        this.apply_toolkit_snapshot(snapshot);
+                        this.schedule_persist_shell_config(cx);
+                    }
+                })
                 .detach();
                 self.toolkit = Some(app);
             }
@@ -265,10 +267,10 @@ impl AppShell {
             cx.subscribe_in(
                 &editor,
                 window,
-                |this, _, event: &EditorShellEvent, _window, _cx| match event {
+                |this, _, event: &EditorShellEvent, _window, cx| match event {
                     EditorShellEvent::ConfigChanged(snapshot) => {
                         this.apply_editor_snapshot(snapshot);
-                        this.persist_shell_config();
+                        this.schedule_persist_shell_config(cx);
                     }
                 },
             )
@@ -290,7 +292,7 @@ impl AppShell {
             });
             if let Some(snapshot) = updated_snapshot {
                 self.apply_editor_snapshot(&snapshot);
-                self.persist_shell_config();
+                self.schedule_persist_shell_config(cx);
             }
         }
         self.mode = ShellMode::Editor;
@@ -360,18 +362,48 @@ impl AppShell {
         self.saved_config.editor_workspaces = snap.workspaces.clone();
     }
 
-    fn persist_shell_config(&mut self) {
+    fn ensure_config_writer(&mut self) -> &std::sync::mpsc::Sender<GuiConfig> {
+        if self.config_save_tx.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel::<GuiConfig>();
+            let _ = std::thread::Builder::new()
+                .name("zez-cfg-writer".to_string())
+                .spawn(move || {
+                    while let Ok(mut cfg) = rx.recv() {
+                        // Kuyrukta birikmiş daha yeni snapshot'lar varsa yalnızca en güncelini yaz.
+                        while let Ok(newer) = rx.try_recv() {
+                            cfg = newer;
+                        }
+                        let _ = save_gui_config(&cfg);
+                    }
+                });
+            self.config_save_tx = Some(tx);
+        }
+        self.config_save_tx.as_ref().expect("yazıcı kanalı hazır")
+    }
+
+    /// Config yazımını 250ms debounce ile tek sıralı arka plan yazıcısına gönderir.
+    /// Splitter sürükleme gibi sık olaylarda yarışan disk yazımlarını önler.
+    fn schedule_persist_shell_config(&mut self, cx: &mut Context<Self>) {
         self.saved_config.dark_mode = self.dark_mode;
         self.saved_config.language = self.lang.code().to_string();
         if let Some(data) = &mut self.startup_data {
             data.saved = self.saved_config.clone();
         }
-        let cfg = self.saved_config.clone();
-        if let Some(rt) = &self.runtime {
-            rt.spawn_blocking(move || {
-                let _ = save_gui_config(&cfg);
+        self.config_save_gen = self.config_save_gen.wrapping_add(1);
+        let gen = self.config_save_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let _ = this.update(cx, |this, _cx| {
+                if this.config_save_gen == gen {
+                    let cfg = this.saved_config.clone();
+                    let tx = this.ensure_config_writer();
+                    let _ = tx.send(cfg);
+                }
             });
-        }
+        })
+        .detach();
     }
 
     fn render_loading(&self, cx: &Context<Self>) -> AnyElement {
@@ -1025,7 +1057,7 @@ impl AppShell {
                                 crate::locales::set_active_lang(this.lang);
                                 crate::tray::set_tray_language(this.lang);
                                 this.sync_children_prefs(window, cx);
-                                this.persist_shell_config();
+                                this.schedule_persist_shell_config(cx);
                                 cx.notify();
                             })),
                     )
@@ -1048,7 +1080,7 @@ impl AppShell {
                                 };
                                 Theme::change(mode, Some(window), cx);
                                 this.sync_children_prefs(window, cx);
-                                this.persist_shell_config();
+                                this.schedule_persist_shell_config(cx);
                                 cx.notify();
                             })),
                     ),

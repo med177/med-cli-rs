@@ -5,6 +5,7 @@
 //! canlı `stdout`/`stderr` akışını fareyle seçilebilir/kopyalanabilir olarak gösterir,
 //! otomatik en alta kaydırır, durdurma ve harici terminal açma sunar.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -18,6 +19,9 @@ use zez::{
 };
 
 const MAX_TERMINAL_LINES: usize = 1500;
+const TERMINAL_TRIM_SLACK: usize = 128;
+const MAX_TERMINAL_BYTES: usize = 512 * 1024;
+const TERMINAL_BYTE_SLACK: usize = 64 * 1024;
 const MAX_TERMINAL_HISTORY: usize = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,10 +32,171 @@ pub(crate) enum TerminalLineKind {
     Meta,
 }
 
-#[derive(Clone)]
-pub(crate) struct TerminalLine {
-    pub(crate) kind: TerminalLineKind,
-    pub(crate) text: String,
+/// Artımlı terminal metin tamponu: her 45ms akışta tüm satırları klonlayıp `.join("\n")`
+/// yapmak yerine doğrudan `String` sonuna ekler ve kırpmayı gecikmeli (hysteresis) yapar.
+pub(crate) struct TerminalBuffer {
+    text: String,
+    line_byte_lens: VecDeque<usize>,
+    pending_append: String,
+    revision: u64,
+    synced_revision: u64,
+    has_synced: bool,
+    trimmed_since_sync: bool,
+    synced_end_pos: gpui_kit::component::input::Position,
+    end_line: u32,
+    end_col_utf16: u32,
+}
+
+impl Default for TerminalBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn advance_end_pos(end_line: &mut u32, end_col_utf16: &mut u32, added: &str) {
+    for ch in added.chars() {
+        if ch == '\n' {
+            *end_line = end_line.saturating_add(1);
+            *end_col_utf16 = 0;
+        } else {
+            *end_col_utf16 = end_col_utf16.saturating_add(ch.len_utf16() as u32);
+        }
+    }
+}
+
+impl TerminalBuffer {
+    pub(crate) fn new() -> Self {
+        Self {
+            text: String::new(),
+            line_byte_lens: VecDeque::new(),
+            pending_append: String::new(),
+            revision: 0,
+            synced_revision: 0,
+            has_synced: false,
+            trimmed_since_sync: true,
+            synced_end_pos: gpui_kit::component::input::Position {
+                line: 0,
+                character: 0,
+            },
+            end_line: 0,
+            end_col_utf16: 0,
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn line_count(&self) -> usize {
+        self.line_byte_lens.len()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.text.clear();
+        self.line_byte_lens.clear();
+        self.pending_append.clear();
+        self.end_line = 0;
+        self.end_col_utf16 = 0;
+        self.trimmed_since_sync = true;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn recompute_end_pos(&mut self) {
+        let mut line = 0u32;
+        let mut col = 0u32;
+        for ch in self.text.chars() {
+            if ch == '\n' {
+                line = line.saturating_add(1);
+                col = 0;
+            } else {
+                col = col.saturating_add(ch.len_utf16() as u32);
+            }
+        }
+        self.end_line = line;
+        self.end_col_utf16 = col;
+    }
+
+    pub(crate) fn push(&mut self, kind: TerminalLineKind, line: &str) {
+        let start = self.text.len();
+        if !self.text.is_empty() {
+            self.text.push('\n');
+            if !self.trimmed_since_sync {
+                self.pending_append.push('\n');
+            }
+        }
+        if kind == TerminalLineKind::Stderr {
+            self.text.push_str("[ERR] ");
+            if !self.trimmed_since_sync {
+                self.pending_append.push_str("[ERR] ");
+            }
+        }
+        self.text.push_str(line);
+        if !self.trimmed_since_sync {
+            self.pending_append.push_str(line);
+        }
+        let added_len = {
+            let added = &self.text[start..];
+            advance_end_pos(&mut self.end_line, &mut self.end_col_utf16, added);
+            added.len()
+        };
+        self.line_byte_lens.push_back(added_len);
+        self.revision = self.revision.wrapping_add(1);
+
+        let too_many_lines = self.line_byte_lens.len() > MAX_TERMINAL_LINES + TERMINAL_TRIM_SLACK;
+        let too_many_bytes = self.text.len() > MAX_TERMINAL_BYTES + TERMINAL_BYTE_SLACK;
+        if too_many_lines || too_many_bytes {
+            let mut drop_bytes = 0usize;
+            while (self.line_byte_lens.len() > MAX_TERMINAL_LINES
+                || self.text.len().saturating_sub(drop_bytes) > MAX_TERMINAL_BYTES)
+                && self.line_byte_lens.len() > 1
+            {
+                drop_bytes += self.line_byte_lens.pop_front().unwrap_or(0);
+            }
+            // Yeni ilk satırın başındaki '\n' ayırıcısını temizle.
+            if self.text.as_bytes().get(drop_bytes) == Some(&b'\n') {
+                drop_bytes += 1;
+                if let Some(front) = self.line_byte_lens.front_mut() {
+                    *front = front.saturating_sub(1);
+                }
+            }
+            let safe_drop = drop_bytes.min(self.text.len());
+            self.text.drain(0..safe_drop);
+            self.pending_append.clear();
+            self.trimmed_since_sync = true;
+            self.recompute_end_pos();
+        }
+    }
+
+    /// Son senkronizasyondan beri değişim varsa `(full_resync, text_or_chunk, prev_end_pos, next_end_pos)` döner.
+    fn take_sync(
+        &mut self,
+    ) -> Option<(
+        bool,
+        String,
+        gpui_kit::component::input::Position,
+        gpui_kit::component::input::Position,
+    )> {
+        if self.has_synced && self.synced_revision == self.revision {
+            return None;
+        }
+        let next_end = gpui_kit::component::input::Position {
+            line: self.end_line,
+            character: self.end_col_utf16,
+        };
+        let prev_end = self.synced_end_pos;
+        let need_full = !self.has_synced || self.trimmed_since_sync;
+        let payload = if need_full {
+            self.trimmed_since_sync = false;
+            self.pending_append.clear();
+            self.text.clone()
+        } else {
+            std::mem::take(&mut self.pending_append)
+        };
+        self.has_synced = true;
+        self.synced_revision = self.revision;
+        self.synced_end_pos = next_end;
+        Some((need_full, payload, prev_end, next_end))
+    }
 }
 
 impl CodeEditorView {
@@ -56,33 +221,22 @@ impl CodeEditorView {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     }
 
-    pub(crate) fn push_terminal_line(&mut self, kind: TerminalLineKind, text: impl Into<String>) {
-        self.terminal_output.push(TerminalLine {
-            kind,
-            text: text.into(),
-        });
-        if self.terminal_output.len() > MAX_TERMINAL_LINES {
-            let drain = self.terminal_output.len() - MAX_TERMINAL_LINES;
-            self.terminal_output.drain(0..drain);
-        }
+    pub(crate) fn push_terminal_line(&mut self, kind: TerminalLineKind, text: impl AsRef<str>) {
+        self.terminal_output.push(kind, text.as_ref());
     }
 
-    fn terminal_output_plain_text_for_view(&self) -> String {
-        self.terminal_output
-            .iter()
-            .map(|line| match line.kind {
-                TerminalLineKind::Stderr => format!("[ERR] {}", line.text),
-                _ => line.text.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// Salt okunur seçilebilir terminal metnini günceller ve en alta kaydırır
-    /// (odak komut girişindeyse odağı geri verir).
-    pub(crate) fn sync_terminal_output_view(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.terminal_output_plain_text_for_view();
-        let line_count = self.terminal_output.len();
+    /// Salt okunur seçilebilir terminal metnini yalnızca yeni veri geldiğinde günceller:
+    /// kırpma olmadıysa `insert()` ile yalnızca son eklenen parçayı aktarır.
+    pub(crate) fn sync_terminal_output_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((full_resync, payload, prev_end, next_end)) = self.terminal_output.take_sync()
+        else {
+            return;
+        };
+        let line_count = self.terminal_output.line_count();
         let input_focused = self
             .terminal_input
             .read(cx)
@@ -92,13 +246,21 @@ impl CodeEditorView {
         let input_state = self.terminal_input.clone();
 
         output_state.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-            if line_count > 0 {
-                let end_pos = gpui_kit::component::input::Position {
-                    line: line_count.saturating_sub(1) as u32,
-                    character: 0,
-                };
-                s.set_cursor_position(end_pos, window, cx);
+            if full_resync {
+                s.set_value(payload, window, cx);
+                if line_count > 0 {
+                    s.set_cursor_position(
+                        gpui_kit::component::input::Position {
+                            line: next_end.line,
+                            character: 0,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            } else if !payload.is_empty() {
+                s.set_cursor_position(prev_end, window, cx);
+                s.insert(payload, window, cx);
             }
         });
 
@@ -134,11 +296,11 @@ impl CodeEditorView {
     }
 
     pub(crate) fn copy_terminal_output(&mut self, cx: &mut Context<Self>) {
-        let text = self.terminal_output_plain_text_for_view();
+        let text = self.terminal_output.as_str();
         if text.is_empty() {
             return;
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
         self.status_msg = Some((false, crate::locales::tr("terminal_output_copied").into()));
         cx.notify();
     }

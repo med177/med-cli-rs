@@ -92,11 +92,16 @@ pub(crate) struct EditorTab {
     pub(crate) line_ending: LineEnding,
     pub(crate) size: u64,
     pub(crate) dirty: bool,
+    pub(crate) edit_gen: u64,
     pub(crate) last_disk_mtime: Option<std::time::SystemTime>,
     pub(crate) disk_changed: bool,
     pub(crate) preview_kind: Option<zez::EditorPreviewKind>,
     pub(crate) preview_mode: crate::editor_preview_ui::EditorPreviewMode,
     pub(crate) preview_zoom: f32,
+    pub(crate) preview_revision: u64,
+    pub(crate) preview_debounce_gen: u64,
+    pub(crate) preview_pending: bool,
+    pub(crate) preview_cache: std::cell::RefCell<crate::editor_preview_ui::PreviewRenderCache>,
     pub(crate) preview_scroll_handle: ScrollHandle,
     pub(crate) image_meta: Option<zez::ImageInfoReport>,
     pub(crate) image_zoom: Option<f32>,
@@ -167,12 +172,17 @@ pub(crate) enum EditorModal {
     LaunchConfigs,
 }
 
-/// Ağaç satırı için düzleştirilmiş görünüm modeli.
+/// Ağaç satırı için önbelleklenmiş düzleştirilmiş görünüm modeli.
 pub(crate) struct FlatTreeRow {
-    pub(crate) entry: EditorEntry,
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    pub(crate) label: SharedString,
+    pub(crate) is_dir: bool,
     pub(crate) depth: usize,
     pub(crate) is_expanded: bool,
-    pub(crate) display_rel: Option<String>,
+    pub(crate) is_filtered: bool,
+    pub(crate) resolved_icon: Option<Arc<std::path::Path>>,
+    pub(crate) git_badge: Option<SharedString>,
 }
 
 pub(crate) struct CodeEditorView {
@@ -195,6 +205,8 @@ pub(crate) struct CodeEditorView {
     pub(crate) tree_filter: Entity<InputState>,
     pub(crate) tree_filter_text: String,
     pub(crate) search_results: Vec<EditorEntry>,
+    pub(crate) tree_cache: std::cell::RefCell<crate::editor_tree::FlatTreeCache>,
+    pub(crate) tree_scroll_handle: UniformListScrollHandle,
     pub(crate) _filter_sub: Subscription,
 
     pub(crate) tabs: Vec<EditorTab>,
@@ -213,6 +225,8 @@ pub(crate) struct CodeEditorView {
     pub(crate) git_busy: bool,
     pub(crate) git_refresh_in_flight: bool,
     pub(crate) git_refresh_pending: bool,
+    pub(crate) last_git_poll: std::time::Instant,
+    pub(crate) ext_check_in_flight: bool,
     pub(crate) git_diff_gen: u64,
     pub(crate) git_diff_cache: HashMap<(PathBuf, bool), crate::editor_git_ui::ActiveGitDiff>,
     pub(crate) active_diff: Option<crate::editor_git_ui::ActiveGitDiff>,
@@ -230,6 +244,8 @@ pub(crate) struct CodeEditorView {
     pub(crate) quick_open_files: Vec<EditorEntry>,
     pub(crate) quick_open_results: Vec<EditorEntry>,
     pub(crate) quick_open_selected: usize,
+    pub(crate) quick_open_gen: u64,
+    pub(crate) quick_open_loading: bool,
     pub(crate) global_search_input: Entity<InputState>,
     pub(crate) global_replace_input: Entity<InputState>,
     pub(crate) global_search_case: bool,
@@ -298,7 +314,7 @@ pub(crate) struct CodeEditorView {
     pub(crate) terminal_selected_shell: usize,
     pub(crate) terminal_cwd: Option<PathBuf>,
     pub(crate) terminal_input: Entity<InputState>,
-    pub(crate) terminal_output: Vec<crate::editor_terminal::TerminalLine>,
+    pub(crate) terminal_output: crate::editor_terminal::TerminalBuffer,
     pub(crate) terminal_output_state: Entity<TextareaState>,
     pub(crate) terminal_history: Vec<String>,
     pub(crate) terminal_history_idx: Option<usize>,
@@ -317,6 +333,7 @@ pub(crate) struct CodeEditorView {
     // VS Code dosya ikonu teması (ör. Material Icon Theme)
     pub(crate) icon_theme: Option<zez::VsCodeIconTheme>,
     pub(crate) icon_theme_installing: bool,
+    pub(crate) icon_theme_gen: u64,
 
     // Fare ile zoom (Ctrl+MouseScroll) ve orta tuş otomatik kaydırma durumu
     pub(crate) pane_bounds: std::rc::Rc<EditorPaneBounds>,
@@ -410,6 +427,7 @@ impl CodeEditorView {
                 let q = state.read(cx).value().to_string();
                 this.tree_filter_text = q;
                 this.refresh_search_results();
+                this.invalidate_tree_rows();
                 cx.notify();
             }
         });
@@ -509,6 +527,8 @@ impl CodeEditorView {
             tree_filter,
             tree_filter_text: String::new(),
             search_results: Vec::new(),
+            tree_cache: std::cell::RefCell::new(crate::editor_tree::FlatTreeCache::new()),
+            tree_scroll_handle: UniformListScrollHandle::new(),
             _filter_sub: filter_sub,
             tabs: Vec::new(),
             active_tab: None,
@@ -524,6 +544,8 @@ impl CodeEditorView {
             git_busy: false,
             git_refresh_in_flight: false,
             git_refresh_pending: false,
+            last_git_poll: std::time::Instant::now(),
+            ext_check_in_flight: false,
             git_diff_gen: 0,
             git_diff_cache: HashMap::new(),
             active_diff: None,
@@ -538,6 +560,8 @@ impl CodeEditorView {
             quick_open_files: Vec::new(),
             quick_open_results: Vec::new(),
             quick_open_selected: 0,
+            quick_open_gen: 0,
+            quick_open_loading: false,
             global_search_input,
             global_replace_input,
             global_search_case: false,
@@ -600,7 +624,7 @@ impl CodeEditorView {
             terminal_selected_shell,
             terminal_cwd: None,
             terminal_input,
-            terminal_output: Vec::new(),
+            terminal_output: crate::editor_terminal::TerminalBuffer::new(),
             terminal_output_state,
             terminal_history: Vec::new(),
             terminal_history_idx: None,
@@ -613,8 +637,9 @@ impl CodeEditorView {
             launch_configs: Vec::new(),
             selected_launch_idx: 0,
             selected_launch_action: launch_action,
-            icon_theme: zez::discover_vscode_icon_theme(),
+            icon_theme: None,
             icon_theme_installing: false,
+            icon_theme_gen: 0,
             pane_bounds: std::rc::Rc::new(EditorPaneBounds::default()),
             ctrl_scroll_accum: 0.0,
             autoscroll: None,
@@ -636,16 +661,43 @@ impl CodeEditorView {
             }
         }
 
-        // Açık sekmelerde diskten dış değişiklik kontrolü (2.5s hafif polling).
-        cx.spawn_in(window, async move |this, cx| loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(2500))
-                .await;
-            let alive = this.update_in(cx, |view, window, cx| {
-                view.check_external_file_changes(window, cx);
+        // VS Code ikon temasını UI thread'ini bloklamadan arka planda keşfet.
+        view.icon_theme_gen = view.icon_theme_gen.wrapping_add(1);
+        let icon_gen = view.icon_theme_gen;
+        let icon_task = cx
+            .background_executor()
+            .spawn(async move { zez::discover_vscode_icon_theme() });
+        cx.spawn(async move |this, cx| {
+            let found = icon_task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.icon_theme_gen == icon_gen && view.icon_theme.is_none() {
+                    if let Some(theme) = found {
+                        view.icon_theme = Some(theme);
+                        view.invalidate_tree_rows();
+                        cx.notify();
+                    }
+                }
             });
-            if alive.is_err() {
-                break;
+        })
+        .detach();
+
+        // Açık sekmelerde diskten dış değişiklik kontrolü (pencere etkinse 3s, değilse 10s).
+        cx.spawn_in(window, async move |this, cx| {
+            let mut active = true;
+            loop {
+                let delay = if active {
+                    std::time::Duration::from_millis(3000)
+                } else {
+                    std::time::Duration::from_millis(10000)
+                };
+                cx.background_executor().timer(delay).await;
+                let alive = this.update_in(cx, |view, window, cx| {
+                    active = window.is_window_active();
+                    view.check_external_file_changes(active, window, cx);
+                });
+                if alive.is_err() {
+                    break;
+                }
             }
         })
         .detach();
@@ -654,18 +706,33 @@ impl CodeEditorView {
     }
 
     pub(crate) fn reload_icon_theme(&mut self, cx: &mut Context<Self>) {
-        self.icon_theme = zez::discover_vscode_icon_theme();
-        let msg = if let Some(theme) = &self.icon_theme {
-            format!(
-                "{}: {}",
-                crate::locales::tr("icon_theme_loaded"),
-                theme.theme_name
-            )
-        } else {
-            crate::locales::tr("no_installed_vs_code_icon_theme_found_you_can").to_string()
-        };
-        self.status_msg = Some((self.icon_theme.is_none(), msg.into()));
-        cx.notify();
+        self.icon_theme_gen = self.icon_theme_gen.wrapping_add(1);
+        let gen = self.icon_theme_gen;
+        let task = cx
+            .background_executor()
+            .spawn(async move { zez::discover_vscode_icon_theme() });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.icon_theme_gen != gen {
+                    return;
+                }
+                view.icon_theme = found;
+                view.invalidate_tree_rows();
+                let msg = if let Some(theme) = &view.icon_theme {
+                    format!(
+                        "{}: {}",
+                        crate::locales::tr("icon_theme_loaded"),
+                        theme.theme_name
+                    )
+                } else {
+                    crate::locales::tr("no_installed_vs_code_icon_theme_found_you_can").to_string()
+                };
+                view.status_msg = Some((view.icon_theme.is_none(), msg.into()));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn install_icon_theme(&mut self, cx: &mut Context<Self>) {
@@ -689,7 +756,9 @@ impl CodeEditorView {
                 match result {
                     Ok(theme) => {
                         let name = theme.theme_name.clone();
+                        this.icon_theme_gen = this.icon_theme_gen.wrapping_add(1);
                         this.icon_theme = Some(theme);
+                        this.invalidate_tree_rows();
                         this.status_msg = Some((
                             false,
                             format!("{}: {}", crate::locales::tr("icon_theme_installed"), name)
@@ -819,7 +888,10 @@ impl CodeEditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dark_mode = dark_mode;
+        if self.dark_mode != dark_mode {
+            self.dark_mode = dark_mode;
+            self.invalidate_tree_rows();
+        }
         self.lang = lang;
         let placeholder = crate::locales::tr("search_files");
         self.tree_filter.update(cx, |s, cx| {
@@ -3412,10 +3484,8 @@ impl CodeEditorView {
                                     .small()
                                     .label(crate::locales::tr("save_and_close"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        if this.save_tab(tab_idx, window, cx) {
-                                            this.modal = None;
-                                            this.force_close_tab(tab_idx, cx);
-                                        }
+                                        this.modal = None;
+                                        this.save_tab_and_close(tab_idx, window, cx);
                                     })),
                             ),
                     )

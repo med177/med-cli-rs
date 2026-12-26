@@ -559,7 +559,7 @@ impl CodeEditorView {
                         view.git_diff_cache.clear();
                         view.refresh_git_status_async(cx);
                         if op_name != "push" {
-                            view.check_external_file_changes(window, cx);
+                            view.check_external_file_changes(window.is_window_active(), window, cx);
                             view.refresh_tree(cx);
                         }
                     }

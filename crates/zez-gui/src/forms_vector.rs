@@ -33,8 +33,18 @@ use crate::{page::Page, MedCliApp, RagChatTurn};
 
 impl MedCliApp {
     pub(crate) fn qdrant_config_from_ui(&self, cx: &App) -> QdrantConfig {
-        let url = self.vec_qdrant_url.read(cx).value().to_string();
-        let key = self.vec_qdrant_key.read(cx).value().to_string();
+        let url = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_qdrant_url.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let key = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_qdrant_key.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let key_opt = if key.trim().is_empty() {
             None
         } else {
@@ -44,9 +54,24 @@ impl MedCliApp {
     }
 
     pub(crate) fn embedding_config_from_ui(&self, cx: &App) -> anyhow::Result<EmbeddingConfig> {
-        let url = self.vec_embed_url.read(cx).value().to_string();
-        let model = self.vec_embed_model.read(cx).value().to_string();
-        let key = self.vec_embed_key.read(cx).value().to_string();
+        let url = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_embed_url.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let model = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_embed_model.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let key = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_embed_key.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let key_opt = if key.trim().is_empty() {
             None
         } else {
@@ -56,9 +81,24 @@ impl MedCliApp {
     }
 
     pub(crate) fn chat_config_from_ui(&self, cx: &App) -> anyhow::Result<ChatConfig> {
-        let url = self.vec_chat_url.read(cx).value().to_string();
-        let model = self.vec_chat_model.read(cx).value().to_string();
-        let key = self.vec_chat_key.read(cx).value().to_string();
+        let url = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_url.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let model = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_model.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let key = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_key.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let key_opt = if key.trim().is_empty() {
             None
         } else {
@@ -288,8 +328,18 @@ impl MedCliApp {
     ) {
         self.vec_auto_fetched = true;
         let qcfg = self.qdrant_config_from_ui(cx);
-        let chat_url = self.vec_chat_url.read(cx).value().to_string();
-        let chat_key = self.vec_chat_key.read(cx).value().to_string();
+        let chat_url = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_url.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let chat_key = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_key.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let runtime = self.runtime.clone();
 
         cx.spawn_in(window, async move |this, cx| {
@@ -301,8 +351,12 @@ impl MedCliApp {
                     } else {
                         Some(chat_key.as_str())
                     };
-                    let m = runtime.block_on(list_openai_models(&chat_url, k_opt));
-                    let c = runtime.block_on(qdrant_list_collection_names(&qcfg));
+                    let (m, c) = runtime.block_on(async {
+                        tokio::join!(
+                            list_openai_models(&chat_url, k_opt),
+                            qdrant_list_collection_names(&qcfg),
+                        )
+                    });
                     (m, c)
                 })
                 .await;
@@ -329,8 +383,20 @@ impl MedCliApp {
                         models.iter().find(|m| fallback(m)).cloned()
                     };
 
-                    let cur_chat = this.vec_chat_model.read(cx).value().trim().to_string();
-                    let cur_embed = this.vec_embed_model.read(cx).value().trim().to_string();
+                    let cur_chat = this
+                        .vec_forms
+                        .as_deref()
+                        .map(|f| f.vec_chat_model.read(cx).value())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    let cur_embed = this
+                        .vec_forms
+                        .as_deref()
+                        .map(|f| f.vec_embed_model.read(cx).value())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
                     let mut changed = false;
 
                     // Kurulu listede yoksa veya boşsa tercih edilen sohbet modelini seç
@@ -342,9 +408,13 @@ impl MedCliApp {
                                 !l.contains("embed") && !l.contains("bge")
                             },
                         ) {
-                            this.vec_chat_model.update(cx, |st, cx| {
-                                st.set_value(best_chat, window, cx);
-                            });
+                            if let Some(ent) =
+                                this.vec_forms.as_deref().map(|f| f.vec_chat_model.clone())
+                            {
+                                ent.update(cx, |st, cx| {
+                                    st.set_value(best_chat, window, cx);
+                                });
+                            }
                             changed = true;
                         }
                     }
@@ -360,9 +430,13 @@ impl MedCliApp {
                             ],
                             is_embed_model,
                         ) {
-                            this.vec_embed_model.update(cx, |st, cx| {
-                                st.set_value(best_emb, window, cx);
-                            });
+                            if let Some(ent) =
+                                this.vec_forms.as_deref().map(|f| f.vec_embed_model.clone())
+                            {
+                                ent.update(cx, |st, cx| {
+                                    st.set_value(best_emb, window, cx);
+                                });
+                            }
                             changed = true;
                         }
                     }
@@ -373,12 +447,22 @@ impl MedCliApp {
                     this.vec_available_models = models;
                 }
                 if let Ok(cols) = cols_res {
-                    let cur_col = this.vec_collection.read(cx).value().trim().to_string();
+                    let cur_col = this
+                        .vec_forms
+                        .as_deref()
+                        .map(|f| f.vec_collection.read(cx).value())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
                     if !cols.is_empty() && !cols.contains(&cur_col) {
                         let v = cols[0].clone();
-                        this.vec_collection.update(cx, |st, cx| {
-                            st.set_value(v, window, cx);
-                        });
+                        if let Some(ent) =
+                            this.vec_forms.as_deref().map(|f| f.vec_collection.clone())
+                        {
+                            ent.update(cx, |st, cx| {
+                                st.set_value(v, window, cx);
+                            });
+                        }
                     }
                     this.vec_available_collections = cols;
                 }
@@ -517,6 +601,9 @@ impl MedCliApp {
     #[inline(never)]
 
     pub(crate) fn render_vector_manage_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(_vec_forms) = self.vec_forms.as_deref() else {
+            return div().into_any_element();
+        };
         let col_row = div()
             .flex()
             .flex_wrap()
@@ -527,16 +614,20 @@ impl MedCliApp {
                     .flex_1()
                     .min_w(px(220.))
                     .max_w(px(340.))
-                    .child(self.form_field("qdrant_url", Input::new(&self.vec_qdrant_url), cx)),
+                    .child(self.form_field(
+                        "qdrant_url",
+                        Input::new(&_vec_forms.vec_qdrant_url),
+                        cx,
+                    )),
             )
             .child(div().w(px(160.)).child(self.form_field(
                 crate::locales::tr("collection_2"),
-                Input::new(&self.vec_collection),
+                Input::new(&_vec_forms.vec_collection),
                 cx,
             )))
             .child(div().w(px(96.)).child(self.form_field(
                 crate::locales::tr("size_2"),
-                Input::new(&self.vec_size),
+                Input::new(&_vec_forms.vec_size),
                 cx,
             )));
 
@@ -666,18 +757,18 @@ impl MedCliApp {
             .gap_2()
             .child(self.form_field(
                 crate::locales::tr("point_ids_comma_separated_2"),
-                Input::new(&self.vec_ids),
+                Input::new(&_vec_forms.vec_ids),
                 cx,
             ))
             .child(self.form_field(
                 crate::locales::tr("qdrant_filter_json_optional"),
-                Input::new(&self.vec_filter),
+                Input::new(&_vec_forms.vec_filter),
                 cx,
             ))
             .child(self.textarea_with_file(
                 "load-vec-crud",
                 crate::locales::tr("raw_json_jsonl_point_data_or_vector_0_1_0_2_2"),
-                &self.vec_input,
+                &_vec_forms.vec_input,
                 px(110.),
                 cx,
             ))
@@ -820,8 +911,18 @@ impl MedCliApp {
         if self.is_running {
             return;
         }
-        let url = self.vec_chat_url.read(cx).value().to_string();
-        let key = self.vec_chat_key.read(cx).value().to_string();
+        let url = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_url.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let key = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_chat_key.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let target_page = self.active_page;
         self.is_running = true;
         self.last_status = Some((false, "Modeller alınıyor...".into()));
@@ -871,7 +972,12 @@ impl MedCliApp {
             return;
         }
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let target_page = self.active_page;
         self.is_running = true;
         self.last_status = Some((false, "Kaynaklar taranıyor...".into()));
@@ -919,7 +1025,12 @@ impl MedCliApp {
             return;
         }
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let target_page = self.active_page;
         self.is_running = true;
         self.last_status = Some((false, "Kaynak siliniyor...".into()));
@@ -977,7 +1088,12 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Bilgi alınıyor...",
             "Koleksiyon Bilgisi",
@@ -994,11 +1110,17 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let size = self
-            .vec_size
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_size.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(0);
@@ -1021,7 +1143,12 @@ impl MedCliApp {
         cx: &mut Context<Self>,
     ) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Koleksiyon siliniyor...",
             "Silindi",
@@ -1034,8 +1161,18 @@ impl MedCliApp {
 
     pub(crate) fn action_vec_upsert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
-        let raw = self.vec_input.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_input.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Noktalar yazılıyor...",
             "Yazıldı",
@@ -1052,8 +1189,18 @@ impl MedCliApp {
 
     pub(crate) fn action_vec_get(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
-        let ids_raw = self.vec_ids.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let ids_raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_ids.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Noktalar okunuyor...",
             "Okundu",
@@ -1069,15 +1216,26 @@ impl MedCliApp {
 
     pub(crate) fn action_vec_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let limit = self
-            .vec_limit
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_limit.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(10);
-        let filter = self.vec_filter.read(cx).value().to_string();
+        let filter = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_filter.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Kayıtlar listeleniyor...",
             "Scroll",
@@ -1099,8 +1257,18 @@ impl MedCliApp {
 
     pub(crate) fn action_vec_delete_points(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
-        let ids_raw = self.vec_ids.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let ids_raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_ids.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Noktalar siliniyor...",
             "Silindi",
@@ -1116,16 +1284,32 @@ impl MedCliApp {
 
     pub(crate) fn action_vec_search_vector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let qcfg = self.qdrant_config_from_ui(cx);
-        let col = self.vec_collection.read(cx).value().to_string();
-        let vec_raw = self.vec_input.read(cx).value().to_string();
+        let col = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_collection.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
+        let vec_raw = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_input.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         let limit = self
-            .vec_limit
-            .read(cx)
-            .value()
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_limit.read(cx).value())
+            .unwrap_or_default()
             .trim()
             .parse::<usize>()
             .unwrap_or(5);
-        let filter = self.vec_filter.read(cx).value().to_string();
+        let filter = self
+            .vec_forms
+            .as_deref()
+            .map(|f| f.vec_filter.read(cx).value())
+            .unwrap_or_default()
+            .to_string();
         self.run_async_vector_task(
             "Vektör aranıyor...",
             "Arama Sonucu",

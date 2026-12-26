@@ -1,13 +1,14 @@
 //! Sistem tepsisi (system tray) ve global kısayol (`Ctrl+Alt+Z`) desteği.
+//! Olay güdümlü (`set_event_handler` + `tokio::sync::mpsc`) yapıyla boşta 0 uyanma/sn tüketir.
 
 use std::cell::RefCell;
-use std::time::Duration;
 
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
 use gpui_kit::{AnyWindowHandle, App, Entity};
+use tokio::sync::mpsc;
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
@@ -18,6 +19,12 @@ use crate::{i18n::Lang, startup::AppShell, APP_ICON_PNG};
 const MENU_SHOW_ID: &str = "zez-tray-show";
 const MENU_PALETTE_ID: &str = "zez-tray-palette";
 const MENU_QUIT_ID: &str = "zez-tray-quit";
+
+enum TraySignal {
+    Show,
+    Palette,
+    Quit,
+}
 
 struct TrayUiHandles {
     tray: Option<TrayIcon>,
@@ -93,7 +100,7 @@ fn build_tray_menu() -> (Menu, MenuItem, MenuItem, MenuItem) {
     (menu, show, palette, quit)
 }
 
-/// Sistem tepsisini ve global kısayolu (`Ctrl+Alt+Z`) başlatır; herhangi biri
+/// Sistem tepsisini ve global kısayolu (`Ctrl+Alt+Z`) olay güdümlü başlatır;
 /// desteklenmiyorsa veya çakışıyorsa uygulamayı düşürmeden sessizce devam eder.
 pub(crate) fn init_tray_and_hotkey(
     handle: AnyWindowHandle,
@@ -140,68 +147,67 @@ pub(crate) fn init_tray_and_hotkey(
         Err(_) => (None, None),
     };
 
+    let (tx, mut rx) = mpsc::unbounded_channel::<TraySignal>();
+
+    let menu_tx = tx.clone();
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| {
+        match ev.id.0.as_str() {
+            MENU_SHOW_ID => {
+                let _ = menu_tx.send(TraySignal::Show);
+            }
+            MENU_PALETTE_ID => {
+                let _ = menu_tx.send(TraySignal::Palette);
+            }
+            MENU_QUIT_ID => {
+                let _ = menu_tx.send(TraySignal::Quit);
+            }
+            _ => {}
+        }
+    })));
+
+    let tray_tx = tx.clone();
+    TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = ev
+        {
+            let _ = tray_tx.send(TraySignal::Show);
+        }
+    }));
+
     let hk_id = hotkey_id;
-    let menu_rx = MenuEvent::receiver().clone();
-    let tray_rx = TrayIconEvent::receiver().clone();
-    let hotkey_rx = GlobalHotKeyEvent::receiver().clone();
+    let hk_tx = tx;
+    GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
+        if ev.state == HotKeyState::Pressed && Some(ev.id) == hk_id {
+            let _ = hk_tx.send(TraySignal::Palette);
+        }
+    }));
 
-    cx.spawn(async move |cx| loop {
-        cx.background_executor()
-            .timer(Duration::from_millis(80))
-            .await;
-
-        let mut do_show = false;
-        let mut do_palette = false;
-        let mut do_quit = false;
-
-        while let Ok(ev) = menu_rx.try_recv() {
-            match ev.id.0.as_str() {
-                MENU_SHOW_ID => do_show = true,
-                MENU_PALETTE_ID => {
-                    do_show = true;
-                    do_palette = true;
+    cx.spawn(async move |cx| {
+        while let Some(signal) = rx.recv().await {
+            match signal {
+                TraySignal::Quit => {
+                    let _ = cx.update(|cx| cx.quit());
+                    break;
                 }
-                MENU_QUIT_ID => do_quit = true,
-                _ => {}
-            }
-        }
-
-        while let Ok(ev) = tray_rx.try_recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = ev
-            {
-                do_show = true;
-            }
-        }
-
-        while let Ok(ev) = hotkey_rx.try_recv() {
-            if ev.state == HotKeyState::Pressed && Some(ev.id) == hk_id {
-                do_show = true;
-                do_palette = true;
-            }
-        }
-
-        if do_quit {
-            let _ = cx.update(|cx| cx.quit());
-            break;
-        }
-
-        if do_show || do_palette {
-            let shell_entity = shell_entity.clone();
-            let _ = cx.update(|cx| {
-                cx.activate(true);
-                let _ = handle.update(cx, |_, window, cx| {
-                    window.activate_window();
-                    if do_palette {
-                        shell_entity.update(cx, |shell, cx| {
-                            shell.open_toolkit_palette(window, cx);
+                TraySignal::Show | TraySignal::Palette => {
+                    let open_palette = matches!(signal, TraySignal::Palette);
+                    let shell_entity = shell_entity.clone();
+                    let _ = cx.update(|cx| {
+                        cx.activate(true);
+                        let _ = handle.update(cx, |_, window, cx| {
+                            window.activate_window();
+                            if open_palette {
+                                shell_entity.update(cx, |shell, cx| {
+                                    shell.open_toolkit_palette(window, cx);
+                                });
+                            }
                         });
-                    }
-                });
-            });
+                    });
+                }
+            }
         }
     })
     .detach();

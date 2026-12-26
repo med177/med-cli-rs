@@ -2,6 +2,8 @@
 
 **Kaynaklar:** `src/tools/{network,network_extra,network_more,extras,network_roadmap}.rs` | **CLI:** `src/main.rs`, `src/cli/net.rs` | **GUI:** `forms_network*`, `forms_extras`, `forms_roadmap`.
 
+Paylaşılan HTTP istemci havuzu (`shared_http_client`), sınırlı eşzamanlı `run_port_check` (`Semaphore(64)`) / `run_probe` (`Semaphore(16)`) ve `128 KiB` tamponlu akışlı `run_download` kullanılır.
+
 | Araç | Kısa Açıklama |
 | --- | --- |
 | `request` | `GET`/`POST`/`PUT`/`DELETE` HTTP istemcisi (`-H` başlıklar) |

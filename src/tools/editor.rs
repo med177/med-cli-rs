@@ -4,9 +4,12 @@
 //! dil tespiti, güvenli okuma, atomik kaydetme ve temel dosya/klasör işlemlerini sağlar.
 
 use anyhow::{bail, Context, Result};
+use ignore::{WalkBuilder, WalkState};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 /// Editörde tek seferde açılabilecek varsayılan maksimum dosya boyutu (5 MB).
 pub const DEFAULT_MAX_EDITOR_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -578,7 +581,7 @@ pub fn search_editor_files(
     Ok(results)
 }
 
-/// Proje kökündeki tüm dosyaları (gürültü/gizli filtrelerine uyarak) özyinelemeli listeler.
+/// Proje kökündeki tüm dosyaları (gürültü/gizli filtrelerine uyarak) çok çekirdekli paralel listeler.
 pub fn list_editor_files_recursive(
     root: &Path,
     max_files: usize,
@@ -592,46 +595,72 @@ pub fn list_editor_files_recursive(
         return Ok(Vec::new());
     }
 
-    let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
+    let files = Mutex::new(Vec::<EditorEntry>::new());
+    let file_count = AtomicUsize::new(0);
 
-    while let Some(current) = stack.pop() {
-        if files.len() >= max_files {
-            break;
-        }
-        let Ok(read) = fs::read_dir(&current) else {
-            continue;
-        };
-        for item in read.flatten() {
-            if files.len() >= max_files {
-                break;
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .ignore(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .parents(false)
+        .follow_links(false)
+        .filter_entry(move |entry| {
+            if entry.depth() == 0 {
+                return true;
             }
-            let path = item.path();
-            let name = item.file_name().to_string_lossy().to_string();
+            let name = entry.file_name().to_string_lossy();
             if !show_hidden && name.starts_with('.') {
-                continue;
+                return false;
             }
-            let Ok(meta) = item.metadata() else {
-                continue;
+            if entry.file_type().is_some_and(|ft| ft.is_dir())
+                && ignore_noisy_dirs
+                && is_ignored_editor_dir(&name)
+            {
+                return false;
+            }
+            true
+        })
+        .build_parallel();
+
+    walker.run(|| {
+        Box::new(|entry_res| {
+            if file_count.load(Ordering::Relaxed) >= max_files {
+                return WalkState::Quit;
+            }
+            let Ok(entry) = entry_res else {
+                return WalkState::Continue;
             };
-            let is_dir = meta.is_dir();
-            if is_dir {
-                if ignore_noisy_dirs && is_ignored_editor_dir(&name) {
-                    continue;
+            if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+                return WalkState::Continue;
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let name = entry.file_name().to_string_lossy().to_string();
+            let path = entry.into_path();
+            if let Ok(mut guard) = files.lock() {
+                if guard.len() >= max_files {
+                    file_count.store(max_files, Ordering::Relaxed);
+                    return WalkState::Quit;
                 }
-                stack.push(path);
-            } else {
-                files.push(EditorEntry {
+                guard.push(EditorEntry {
                     name,
                     path,
                     is_dir: false,
-                    size: meta.len(),
+                    size,
                 });
+                let len = guard.len();
+                file_count.store(len, Ordering::Relaxed);
+                if len >= max_files {
+                    return WalkState::Quit;
+                }
             }
-        }
-    }
+            WalkState::Continue
+        })
+    });
 
-    files.sort_by(|a, b| {
+    let mut out = files.into_inner().unwrap_or_default();
+    out.sort_by(|a, b| {
         let ra = a
             .path
             .strip_prefix(root)
@@ -646,7 +675,8 @@ pub fn list_editor_files_recursive(
             .to_lowercase();
         ra.cmp(&rb)
     });
-    Ok(files)
+    out.truncate(max_files);
+    Ok(out)
 }
 
 /// Küçük harf duyarsız basit fuzzy eşleştirme skoru (yüksek skor = daha iyi eşleşme).
@@ -827,74 +857,137 @@ pub fn search_editor_content_ex(
         return Ok(Vec::new());
     }
     let re = build_search_regex(query, opts)?;
-    let files = list_editor_files_recursive(root, 4000, show_hidden, ignore_noisy_dirs)?;
-    let mut hits = Vec::new();
+    let hits = Mutex::new(Vec::<GlobalSearchHit>::new());
+    let hit_count = AtomicUsize::new(0);
+    let seen_files = AtomicUsize::new(0);
+    const MAX_SCANNED_FILES: usize = 4000;
 
-    for entry in files {
-        if hits.len() >= max_hits {
-            break;
-        }
-        // Büyük veya ikili dosyaları hızlıca atla
-        if entry.size > 2 * 1024 * 1024 {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&entry.path) else {
-            continue;
-        };
-        if bytes.iter().take(1024).any(|&b| b == 0) {
-            continue;
-        }
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-
-        for (line_idx, line) in text.lines().enumerate() {
-            if hits.len() >= max_hits {
-                break;
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .ignore(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .parents(false)
+        .follow_links(false)
+        .filter_entry(move |entry| {
+            if entry.depth() == 0 {
+                return true;
             }
-            let Some(first_match) = re.find(line) else {
-                continue;
-            };
-            let col = line[..first_match.start()].chars().count() as u32 + 1;
-            let trimmed = line.trim();
-            let char_count = trimmed.chars().count();
-            let preview = if char_count > 140 {
-                // Eşleşme önizleme penceresinde mutlaka görünsün.
-                let lead_ws = line.len() - line.trim_start().len();
-                let rel_b = first_match.start().saturating_sub(lead_ws);
-                let match_char = trimmed
-                    .char_indices()
-                    .take_while(|(bi, _)| *bi < rel_b)
-                    .count();
-                let start_c = match_char.saturating_sub(40);
-                let end_c = (start_c + 120).min(char_count);
-                let slice: String = trimmed
-                    .chars()
-                    .skip(start_c)
-                    .take(end_c - start_c)
-                    .collect();
-                let prefix = if start_c > 0 { "…" } else { "" };
-                let suffix = if end_c < char_count { "…" } else { "" };
-                format!("{}{}{}", prefix, slice, suffix)
-            } else {
-                trimmed.to_string()
-            };
-            let match_ranges: Vec<(usize, usize)> = re
-                .find_iter(&preview)
-                .filter(|m| m.start() < m.end())
-                .map(|m| (m.start(), m.end()))
-                .collect();
-            hits.push(GlobalSearchHit {
-                path: entry.path.clone(),
-                line: line_idx as u32 + 1,
-                col,
-                preview,
-                match_ranges,
-            });
-        }
-    }
+            let name = entry.file_name().to_string_lossy();
+            if !show_hidden && name.starts_with('.') {
+                return false;
+            }
+            if entry.file_type().is_some_and(|ft| ft.is_dir())
+                && ignore_noisy_dirs
+                && is_ignored_editor_dir(&name)
+            {
+                return false;
+            }
+            true
+        })
+        .build_parallel();
 
-    Ok(hits)
+    walker.run(|| {
+        Box::new(|entry_res| {
+            if hit_count.load(Ordering::Relaxed) >= max_hits {
+                return WalkState::Quit;
+            }
+            let Ok(entry) = entry_res else {
+                return WalkState::Continue;
+            };
+            if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+                return WalkState::Continue;
+            }
+            if seen_files.fetch_add(1, Ordering::Relaxed) >= MAX_SCANNED_FILES {
+                return WalkState::Quit;
+            }
+            // Büyük veya ikili dosyaları hızlıca atla
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if size > 2 * 1024 * 1024 {
+                return WalkState::Continue;
+            }
+            let path = entry.into_path();
+            let Ok(bytes) = fs::read(&path) else {
+                return WalkState::Continue;
+            };
+            if bytes.iter().take(1024).any(|&b| b == 0) {
+                return WalkState::Continue;
+            }
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                return WalkState::Continue;
+            };
+
+            let mut local_hits = Vec::new();
+            for (line_idx, line) in text.lines().enumerate() {
+                if local_hits.len() >= max_hits {
+                    break;
+                }
+                let Some(first_match) = re.find(line) else {
+                    continue;
+                };
+                let col = line[..first_match.start()].chars().count() as u32 + 1;
+                let trimmed = line.trim();
+                let char_count = trimmed.chars().count();
+                let preview = if char_count > 140 {
+                    // Eşleşme önizleme penceresinde mutlaka görünsün.
+                    let lead_ws = line.len() - line.trim_start().len();
+                    let rel_b = first_match.start().saturating_sub(lead_ws);
+                    let match_char = trimmed
+                        .char_indices()
+                        .take_while(|(bi, _)| *bi < rel_b)
+                        .count();
+                    let start_c = match_char.saturating_sub(40);
+                    let end_c = (start_c + 120).min(char_count);
+                    let slice: String = trimmed
+                        .chars()
+                        .skip(start_c)
+                        .take(end_c - start_c)
+                        .collect();
+                    let prefix = if start_c > 0 { "…" } else { "" };
+                    let suffix = if end_c < char_count { "…" } else { "" };
+                    format!("{}{}{}", prefix, slice, suffix)
+                } else {
+                    trimmed.to_string()
+                };
+                let match_ranges: Vec<(usize, usize)> = re
+                    .find_iter(&preview)
+                    .filter(|m| m.start() < m.end())
+                    .map(|m| (m.start(), m.end()))
+                    .collect();
+                local_hits.push(GlobalSearchHit {
+                    path: path.clone(),
+                    line: line_idx as u32 + 1,
+                    col,
+                    preview,
+                    match_ranges,
+                });
+            }
+
+            if !local_hits.is_empty() {
+                if let Ok(mut guard) = hits.lock() {
+                    for h in local_hits {
+                        if guard.len() >= max_hits {
+                            hit_count.store(max_hits, Ordering::Relaxed);
+                            return WalkState::Quit;
+                        }
+                        guard.push(h);
+                    }
+                    let len = guard.len();
+                    hit_count.store(len, Ordering::Relaxed);
+                    if len >= max_hits {
+                        return WalkState::Quit;
+                    }
+                }
+            }
+            WalkState::Continue
+        })
+    });
+
+    let mut out = hits.into_inner().unwrap_or_default();
+    out.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.line.cmp(&b.line)));
+    out.truncate(max_hits);
+    Ok(out)
 }
 
 /// Proje kökündeki metin dosyalarında içerik araması yapar (`max_hits` sınırlı).
